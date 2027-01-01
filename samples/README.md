@@ -61,13 +61,16 @@ display lists. Each list points to the other. While ANTIC displays one,
 the CPU prepares the next frame in the other. Build with the default
 MIR6502 standalone settings and press any key to restore the previous display.
 
-`demoscene/unlimited-bobs.act` cycles four paths through three persistent ANTIC
-mode-E bitmaps, choosing a random non-grey hue and using palette fades for each
-animation. It uses continuous phase catch-up across its three buffers and a
-bottom text row showing the current animation and displayed bob count. The
-demo declares `ORG $8000`, keeping the program above its three fixed screen
-buffers. Compile with `--runtime standalone`; an explicit `--origin` remains
-available when deliberately overriding the source placement.
+[Unlimited Bobs](demoscene/unlimited-bobs.act) draws four animated trails
+across three persistent ANTIC mode-E bitmaps. Each animation has a random
+hue and fades to black before the next one starts. The three display lists
+share a status row showing the animation number and bob count.
+
+Generators build the lists, row offsets, sprite alignments, motion tables
+and both PAL and NTSC fades. The XEX loads the fixed tables at
+`$7000–$7FFF`, above the bitmaps. The program starts at `$8000` by default.
+Build with the default MIR6502 standalone settings. Reset the Atari or
+close the emulator to stop the demo.
 
 [Kefrens bars in ANTIC mode D](demoscene/kefrens.act) draws a
 four-color ribbon entirely in Action! using one 40-byte row. ANTIC

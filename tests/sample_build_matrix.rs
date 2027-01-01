@@ -169,6 +169,16 @@ fn sample_catalog() -> Vec<SampleSpec> {
         (0x6200, 0x62FF),
         (0x6400, 0x64FF),
     ];
+    const BOBS_DATA: &[(u16, u16)] = &[
+        (0x7000, 0x70CC),
+        (0x7100, 0x727F),
+        (0x7400, 0x74CC),
+        (0x7800, 0x78CC),
+        (0x7C00, 0x7CFF),
+        (0x7D00, 0x7DFF),
+        (0x7E00, 0x7EFF),
+        (0x7F00, 0x7FFF),
+    ];
 
     vec![
         executable(
@@ -449,14 +459,15 @@ fn sample_catalog() -> Vec<SampleSpec> {
         ),
         executable(
             "samples/demoscene/unlimited-bobs.act",
-            vec![
-                release(Optimized, Standalone)
-                    .requiring_segment_start(0x8000)
-                    .fitting_in(0x8000, 0xBFFF),
-                experimental(Standalone)
-                    .requiring_segment_start(0x8000)
-                    .fitting_in(0x8000, 0xBFFF),
-            ],
+            [release(Optimized, Standalone), experimental(Standalone)]
+                .into_iter()
+                .map(|build| {
+                    build
+                        .requiring_segment_start(0x8000)
+                        .fitting_in(0x7000, 0xBFFF)
+                        .with_data(BOBS_DATA)
+                })
+                .collect(),
         ),
         executable(
             "samples/graphics/fedora.act",

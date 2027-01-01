@@ -119,7 +119,14 @@ display lists use the same generator for the rows, then each initializer
 appends a jump to the other list. The lists remain writable so the CPU
 can change the address on each scanline of the inactive list.
 
-Kefrens places both tables at page-aligned offsets from `DATA_BASE`.
+[Unlimited Bobs](../../samples/demoscene/unlimited-bobs.act) combines a
+`CARD GENERATOR` for the 192 bitmap row offsets with byte generators for
+the lists, aligned sprites, paths and fades. Each fixed display list
+references the same movable status string with `<status+1 >status+1` to
+skip its length byte. Relocating the program changes those operands while
+each list's final jump still points back to its own fixed start.
+
+Kefrens places its two sine tables at page-aligned offsets from `DATA_BASE`.
 
 ```action
 CONST BYTE ARRAY fast AT DATA_BASE+$0500=[SineWave(13,22)]

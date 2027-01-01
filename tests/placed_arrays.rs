@@ -376,6 +376,85 @@ fn display_list_survives_numeric_only_hardware_use() {
 }
 
 #[atari_test::case]
+fn unlimited_bobs_keeps_fixed_tables_and_relocates_the_shared_status_row() {
+    let source = "samples/demoscene/unlimited-bobs.act";
+    let legacy =
+        CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(Runtime::Standalone);
+    let error = compile_file(source, &legacy).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("GENERATOR requires the modern profile")
+    );
+
+    for mode in MODES {
+        let options = CompileOptions::for_mode(mode)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(0xa000);
+        let program = compile_file(source, &options).unwrap();
+        let segments = records(program.object_bytes());
+        let segment = |address| segments.iter().find(|r| r.0 == address).unwrap().1;
+        let main = segment(0xa000);
+        assert!(main.len() <= 0x2000);
+        assert_eq!(segment(0x02e2), program.run_address().to_le_bytes());
+
+        let label =
+            b"      Animation #1/4    Bobs: 0000      ".map(|c| if c < 96 { c - 32 } else { c });
+        let offset = main.windows(label.len()).position(|w| w == label).unwrap();
+        let status = (0xa000 + offset as u16).to_le_bytes();
+        for i in 0..3u16 {
+            let screen = 0x1010 + i * 0x2000;
+            let list = 0x7000 + i * 0x400;
+            let mut expected = vec![0x70, 0x70, 0x70, 0x4e];
+            expected.extend(screen.to_le_bytes());
+            expected.extend([0x0e; 101]);
+            expected.push(0x4e);
+            expected.extend((screen + 4080).to_le_bytes());
+            expected.extend([0x0e; 88]);
+            expected.extend([0x8e, 0x42, status[0], status[1], 0x41]);
+            expected.extend(list.to_le_bytes());
+            assert_eq!(segment(list), expected);
+        }
+
+        let rows: Vec<_> = (0..192u16).flat_map(|y| (40 * y).to_le_bytes()).collect();
+        assert_eq!(segment(0x7100), rows);
+        for (addr, fill) in [(0x7c00, 0xffu8), (0x7d00, 0)] {
+            // Recreate the old one-pixel shift from the previous variant.
+            let page = segment(addr);
+            assert_eq!(page.len(), 256);
+            for (index, slot) in page.chunks_exact(64).enumerate() {
+                assert_eq!(&slot[48..], &[fill; 16]);
+                if index > 0 {
+                    let mut carry = fill << 6;
+                    let previous = &page[(index - 1) * 64..];
+                    for (&value, &byte) in previous.iter().zip(&slot[..48]) {
+                        assert_eq!(byte, (value >> 2) | carry);
+                        carry = value << 6;
+                    }
+                }
+            }
+        }
+
+        // The original samples match a 6.28-radian cycle with the X peak at 74.
+        let turn = 628.0 / 100.0;
+        for phase in 0..256 {
+            let wave = 1.0 + (turn * phase as f64 / 256.0).sin();
+            let x = if phase == 64 { 74 } else { (37.0 * wave) as u8 };
+            assert_eq!(segment(0x7e00)[phase], x, "X at phase {phase}");
+            assert_eq!(
+                segment(0x7f00)[phase],
+                (44.0 * wave).round() as u8,
+                "Y at phase {phase}"
+            );
+        }
+        for hz in [50, 60] {
+            let fade: Vec<_> = (0..=hz).map(|tick| ((tick * 12 / hz) & 14) as u8).collect();
+            assert!(main.windows(fade.len()).any(|w| w == fade), "{hz} Hz fade");
+        }
+    }
+}
+
+#[atari_test::case]
 fn malformed_placed_nir_is_rejected() {
     let sem = analyze(REFS, TargetId::Atari6502).unwrap();
     let valid = nir::lower_program(&sem);
