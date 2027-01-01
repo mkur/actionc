@@ -1,0 +1,70 @@
+; VBXE FX blit lists. Place consecutive Command records in mapped local RAM.
+; Addresses are split into a 64 KiB bank (0..7) and a byte offset.
+MODULE ATARI.VBXE.BLITTER
+
+USE ATARI.VBXE
+
+; Hardware layout, 21 bytes. Row steps count from the start of each row.
+PUBLIC TYPE Command=[
+  CARD src
+  BYTE srcBank
+  CARD srcStride
+  BYTE srcStep
+  CARD dst
+  BYTE dstBank
+  CARD dstStride
+  BYTE dstStep
+  CARD widthMinusOne
+  BYTE heightMinusOne,andMask,xorMask,collisionMask,zoom,pattern,control
+]
+
+PUBLIC CONST BYTE COPY=$00, OVERLAY=$01, MORE=$08
+
+; Set up a tightly packed source and a strided destination. Both start at
+; local address zero. Patch src, dst and their banks before running the list.
+PUBLIC BYTE FUNC Prepare(Command POINTER cmd CARD width,height,stride BYTE mode)
+  IF width=0 OR width>512 OR height=0 OR height>256 OR
+     stride<width OR stride>$FFF THEN RETURN(0) FI
+
+  cmd^.src=0
+  cmd^.srcBank=0
+  cmd^.srcStride=width
+  cmd^.srcStep=1
+  cmd^.dst=0
+  cmd^.dstBank=0
+  cmd^.dstStride=stride
+  cmd^.dstStep=1
+  cmd^.widthMinusOne=width-1
+  cmd^.heightMinusOne=height-1
+  cmd^.andMask=$FF
+  cmd^.xorMask=0
+  cmd^.collisionMask=0
+  cmd^.zoom=0
+  cmd^.pattern=0
+  cmd^.control=mode
+RETURN(1)
+
+; A copy with all source bits masked out writes a constant byte.
+PUBLIC BYTE FUNC Fill(Command POINTER cmd CARD width,height,stride BYTE color)
+  IF Prepare(cmd,width,height,stride,COPY)=0 THEN RETURN(0) FI
+  cmd^.andMask=0
+  cmd^.xorMask=color
+RETURN(1)
+
+PUBLIC PROC Wait()
+  ; Read returns $FF without a selected device, which would look busy.
+  IF VBXE.BasePage()=VBXE.NO_VBXE THEN RETURN FI
+  WHILE (VBXE.Read(VBXE.REG_BLITTER_BUSY)&VBXE.BLITTER_BUSY)#0 DO OD
+RETURN
+
+; Call after VBXE.Detect or SR320.Open. Set MORE on all but the last command.
+; The list and source images must remain unchanged until Wait returns.
+PUBLIC PROC Start(BYTE bank CARD offset)
+  Wait()
+  VBXE.Write(VBXE.REG_BL_ADR0,offset)
+  VBXE.Write(VBXE.REG_BL_ADR1,offset RSH 8)
+  VBXE.Write(VBXE.REG_BL_ADR2,bank)
+  VBXE.Write(VBXE.REG_BLITTER_START,VBXE.BLITTER_START)
+RETURN
+
+ENDMODULE
