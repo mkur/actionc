@@ -223,3 +223,30 @@ fn exhaustive_nested_dispatch_checks_only_the_selected_payload_once() {
         }
     }
 }
+
+#[test]
+fn returning_case_has_no_empty_aggregate_exit() {
+    let source = include_str!("../fixtures/nir/case_aggregate_return.act");
+    for target in TARGETS {
+        let (_, mut raw) = lower(source, target);
+        // A genuine empty exit is still illegal even in a terminating CASE.
+        let pick = raw.routines.iter_mut().find(|r| r.name == "Pick").unwrap();
+        let returned = pick
+            .blocks
+            .iter_mut()
+            .find(|b| matches!(b.terminator, NirTerminator::Return(Some(_))))
+            .unwrap();
+        returned.terminator = NirTerminator::Fallthrough;
+        assert!(nir::verify_program(&raw).is_err());
+    }
+
+    let missing = source.replace("RETURN(fallback)", "PrintCE(fallback.y)");
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(&missing).unwrap()).unwrap();
+    let errors = semantic::analyze_with_options(&ast, SemanticOptions::modern()).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.contains("may exit without RETURN")),
+        "{errors:?}"
+    );
+}

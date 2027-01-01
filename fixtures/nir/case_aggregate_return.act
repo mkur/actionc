@@ -1,0 +1,15 @@
+TYPE Point=[BYTE x CARD y]
+TYPE MaybePoint=VARIANT [NONE SOME [Point value]]
+
+Point FUNC Pick(MaybePoint item Point fallback)
+  CASE item OF
+    WHEN MaybePoint.SOME(p) THEN RETURN(p)
+    WHEN MaybePoint.NONE THEN RETURN(fallback)
+  ESAC
+
+PROC Main()
+  Point a,b
+  a.x=1 a.y=258 b.x=3 b.y=516
+  LET v=Pick(MaybePoint.SOME(a),b)
+  PrintCE(v.y)
+RETURN
