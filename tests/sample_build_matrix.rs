@@ -22,6 +22,7 @@ struct BuildCase {
     module_paths: Vec<&'static str>,
     required_segment_start: Option<u16>,
     forbidden_ranges: Vec<(u16, u16)>,
+    data_segments: &'static [(u16, u16)],
     program_range: Option<(u16, u16)>,
 }
 
@@ -52,6 +53,7 @@ fn release(mode: CompileMode, runtime: Runtime) -> BuildCase {
         module_paths: Vec::new(),
         required_segment_start: None,
         forbidden_ranges: Vec::new(),
+        data_segments: &[],
         program_range: None,
     }
 }
@@ -72,6 +74,11 @@ impl BuildCase {
 
     fn requiring_segment_start(mut self, address: u16) -> Self {
         self.required_segment_start = Some(address);
+        self
+    }
+
+    fn with_data(mut self, segments: &'static [(u16, u16)]) -> Self {
+        self.data_segments = segments;
         self
     }
 
@@ -405,6 +412,32 @@ fn sample_catalog() -> Vec<SampleSpec> {
                     .avoiding(0x8000, 0x9FFF),
             ],
         ),
+        SampleSpec {
+            path: "samples/demoscene/kefrens-bars.act",
+            role: SampleRole::Executable {
+                builds: vec![
+                    experimental(ActionCart).avoiding(0x5000, 0x5AFF),
+                    experimental(Standalone).avoiding(0x5000, 0x5AFF),
+                ],
+                mir6502_only_reason: Some(
+                    "The inline raster loop and frame setup are timed for MIR6502 on PAL and NTSC.",
+                ),
+            },
+        },
+        SampleSpec {
+            path: "samples/demoscene/kefrens-mode-d.act",
+            role: SampleRole::Executable {
+                builds: vec![
+                    experimental(ActionCart).avoiding(0x5000, 0x5FFF)
+                        .with_data(&[(0x5000, 0x5125), (0x5500, 0x55FF), (0x5700, 0x57FF)]),
+                    experimental(Standalone).avoiding(0x5000, 0x5FFF)
+                        .with_data(&[(0x5000, 0x5125), (0x5500, 0x55FF), (0x5700, 0x57FF)]),
+                ],
+                mir6502_only_reason: Some(
+                    "The Action! raster loop must paint each stroke during the repeated scanline.",
+                ),
+            },
+        },
         executable(
             "samples/demoscene/plasma.act",
             vec![release(Optimized, ActionCart), experimental(ActionCart)],
@@ -1138,10 +1171,17 @@ fn validate_compiled_program(compiled: &CompiledProgram, build: &BuildCase) -> R
             "no program segment starts at required address ${required_start:04X}"
         ));
     }
+    if !build.data_segments.is_empty() {
+        let extra = program_segments.iter().skip(1).map(|s| (s.start,s.end)).collect::<Vec<_>>();
+        if extra != build.data_segments {
+            return Err(format!("unexpected data load ranges {extra:04X?}"));
+        }
+    }
     for &(forbidden_start, forbidden_end) in &build.forbidden_ranges {
-        if let Some(segment) = program_segments
-            .iter()
-            .find(|segment| segment.overlaps(forbidden_start, forbidden_end))
+        if let Some((_, segment)) = program_segments
+            .iter().enumerate()
+            .find(|(i, segment)| segment.overlaps(forbidden_start, forbidden_end)
+                && (*i == 0 || !build.data_segments.contains(&(segment.start, segment.end))))
         {
             return Err(format!(
                 "segment ${:04X}-${:04X} overlaps forbidden range ${forbidden_start:04X}-${forbidden_end:04X}",

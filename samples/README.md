@@ -9,6 +9,7 @@ amiga/      MC68000 Shell console, arrays, sorting and fault examples
 sio/        Atari OS serial-device requests with typed transfer/results
 fujinet/    FujiNet network streams through Atari SIO
 benchmarks/ compiler benchmark suite and its benchmark modules
+demoscene/  Atari raster effects and animation
 graphics/   graphics demonstrations
 mr-robot/   PAL platform game with a practice room and a local disk importer
 music/      Atari music players and playback assets
@@ -53,6 +54,50 @@ instructions.
 `demoscene/midpoint-displacement.act` generates a one-dimensional midpoint-
 displacement landscape using integer arithmetic and draws it in high-resolution
 graphics mode.
+
+[Kefrens bars in ANTIC mode D](demoscene/kefrens-mode-d.act) draws a
+four-color ribbon entirely in Action! using one 40-byte row. ANTIC
+fetches the row once and displays it twice. While ANTIC repeats the
+row from its internal buffer, the CPU paints the next stroke in RAM.
+The compiler builds the display list and both sine tables with
+`GENERATOR` and `YIELD`. Three `CONST` arrays place them at `$5000`,
+`$5500` and `$5700` in the XEX.
+See the [stroke layout and timing notes](../docs/KEFRENS_MODE_D.md).
+Use MIR6502 at the default origin to leave `$5000–$5FFF` free for the
+display list, row and lookup tables. Press any key to exit.
+
+```sh
+cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \
+  -o kefrens-mode-d.xex samples/demoscene/kefrens-mode-d.act
+atari800 -xl -nobasic -run kefrens-mode-d.xex
+```
+
+[Mirrored Kefrens bars](demoscene/kefrens-bars.act) draws a ribbon that folds up
+from the bottom of the screen and opens out again. The bright ridges,
+pinstripes and moving reflection take inspiration from the Amstrad CPC
+intro [Wunderbar by Arkos and Benediction](https://demozoo.org/productions/170884/).
+
+Action! combines two travelling waves and cycles the colors of a GTIA
+mode 10 stroke. The inline 6502 loop paints eight pixels every two
+scanlines. ANTIC reads one 40-byte row while the CPU updates the other.
+Each stroke leaves earlier strokes visible on either side. To draw the
+reflection, the loop restores the four bytes each stroke covered, working
+backwards from the fold.
+
+Use MIR6502 for the scanline timing. The default origin leaves room for
+the display list, both rows, wave tables and saved bytes at `$5000–$5AFF`.
+The wave pointers use `$E0–$E3`. Press any key to restore the previous display.
+
+```sh
+cargo run --release --bin actionc -- --mode mir6502 --runtime standalone \
+  -o kefrens.xex samples/demoscene/kefrens-bars.act
+atari800 -xl -nobasic -run kefrens.xex
+```
+
+The [VM test](../tools/vm-runtime-tests/tests/kefrens.rs) checks the display
+list, palette and all 192 scanlines against a reference image for each of
+256 frames. It also checks the setup and WSYNC cycle budgets and display
+restoration on cartridge and standalone.
 
 [Unlimited Bobs](demoscene/unlimited-bobs.act) draws a broad ribbon,
 stacked coils, a twelve-petal rosette and a tilted spiral. Eight bobs per

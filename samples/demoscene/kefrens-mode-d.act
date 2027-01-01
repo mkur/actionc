@@ -1,0 +1,212 @@
+; Single-pixel Kefrens bars in ANTIC mode D. Press any key to leave.
+; Build with --mode mir6502 --runtime standalone -O2 at the default origin.
+
+MODULE KEFRENS
+
+USE ATARI.ANTIC
+USE ATARI.GTIA
+USE ATARI.OS
+
+CONST BYTE BLANKS=3, FIRST_LINE=8+8*BLANKS, ROWS=96, WIDTH=40
+CONST CARD LIST_BASE=$5000, LINE_BASE=$5400, PAGE_SIZE=256
+
+CONST CARD LIST_SIZE=BLANKS+3*ROWS+3
+
+BYTE GENERATOR RepeatedRows(BYTE count, CARD screen)
+  BYTE i
+  FOR i=1 TO count DO
+    YIELD(ANTIC.MODE_D+ANTIC.DL_LMS)
+    YIELD(BYTE(screen))
+    YIELD(BYTE(screen RSH 8))
+  OD
+RETURN
+
+CONST BYTE ARRAY displayList(LIST_SIZE) AT LIST_BASE=[
+  ANTIC.BLANK_8 ANTIC.BLANK_8 ANTIC.BLANK_8
+  RepeatedRows(ROWS,LINE_BASE)
+  ANTIC.JVB <displayList >displayList
+]
+; Four views of one display row let Raster write a stroke at one column.
+BYTE ARRAY line0(WIDTH)=LINE_BASE,line1(WIDTH-1)=LINE_BASE+1,
+           line2(WIDTH-2)=LINE_BASE+2,line3(WIDTH-3)=LINE_BASE+3
+BYTE ARRAY positions(ROWS)=$5440
+
+; Precompute the stroke tables for each horizontal position.
+; Page alignment keeps every indexed read at four cycles.
+CONST BYTE POSITION_COUNT=137, MARGIN=6
+BYTE ARRAY byteColumn(POSITION_COUNT)=$5900
+
+; leftMask and rightMask are AND masks for the first and last bytes.
+; For each pixel, 11 keeps the old color and 00 clears it for the stroke.
+BYTE ARRAY leftMask(POSITION_COUNT)=$5A00,rightMask(POSITION_COUNT)=$5B00
+
+; stroke0(x) through stroke3(x) hold the four bytes of the stroke shifted
+; into place for position x. Each byte packs four 2-bit color indices.
+; The GTIA palette registers set the actual colors.
+BYTE ARRAY stroke0(POSITION_COUNT)=$5C00,stroke1(POSITION_COUNT)=$5D00,
+           stroke2(POSITION_COUNT)=$5E00,stroke3(POSITION_COUNT)=$5F00
+
+; Each odd stride visits all 256 phases before the byte wraps.
+BYTE GENERATOR SineWave(BYTE stride,radius)
+  BYTE phase
+  phase=0
+  DO
+    YIELD(BYTE(INT(radius)+SIN256(phase,radius)))
+    phase==+stride
+  UNTIL phase=0
+  OD
+RETURN
+
+CONST BYTE ARRAY fast(PAGE_SIZE) AT $5500=[SineWave(13,22)]
+CONST BYTE ARRAY slow(PAGE_SIZE) AT $5700=[SineWave(3,46)]
+BYTE fastPhase,frame
+
+BYTE shadow,body
+
+CARD oldList
+BYTE oldDMA,oldMode
+
+; The three zeros on either side provide padding for all four alignments.
+; A white rim, a colored body and a darker edge.
+BYTE ARRAY stroke(19)=[
+  0 0 0
+  3 3 3 3 2 2 2 2 2 1 1 1 1
+  0 0 0
+]
+
+; Pack four 2-bit pixels starting at stroke(i) into one screen byte.
+BYTE FUNC Pack4(BYTE i)
+RETURN((stroke(i)   LSH 6) %
+       (stroke(i+1) LSH 4) %
+       (stroke(i+2) LSH 2) %
+        stroke(i+3))
+
+PROC BuildStrokes()
+  BYTE ARRAY left(4)=[$00 $C0 $F0 $FC],right(4)=[$3F $0F $03 $00]
+  BYTE i,x,shift,start,b0,b1,b2,b3
+
+  ; Pack each alignment once. Repeat it every four pixels to let the
+  ; raster use the pixel position directly as its only table index.
+  FOR i=0 TO 3 DO
+    shift=(i+MARGIN) AND 3
+    start=3-shift
+    b0=Pack4(start)
+    b1=Pack4(start+4)
+    b2=Pack4(start+8)
+    b3=Pack4(start+12)
+
+    FOR x=i TO POSITION_COUNT-1 STEP 4 DO
+      byteColumn(x)=(x+MARGIN) RSH 2
+      leftMask(x)=left(shift)
+      rightMask(x)=right(shift)
+      stroke0(x)=b0
+      stroke1(x)=b1
+      stroke2(x)=b2
+      stroke3(x)=b3
+    OD
+  OD
+RETURN
+
+PROC ClearLine()
+  BYTE i
+
+  FOR i=0 TO WIDTH-1 DO
+    line0(i)=0
+  OD
+RETURN
+
+; Select the next stroke while ANTIC fetches the current row. Paint
+; during the repeat, when ANTIC reads from its own line buffer.
+PROC Raster()
+  BYTE row,x,col
+
+  FOR row=0 TO ROWS-1 DO
+    x=positions(row)
+    col=byteColumn(x)
+
+    ANTIC.WSYNC=x
+
+    line0(col)=(line0(col) AND leftMask(x))%stroke0(x)
+    line1(col)=stroke1(x)
+    line2(col)=stroke2(x)
+    line3(col)=(line3(col) AND rightMask(x))%stroke3(x)
+
+    ANTIC.WSYNC=col
+  OD
+  ANTIC.WSYNC=0
+RETURN
+
+PROC PrepareFrame()
+  BYTE i,ripple,swell
+
+  ClearLine()
+  ripple=fastPhase
+  swell=frame
+  FOR i=0 TO ROWS-1 DO
+    positions(i)=fast(ripple)+slow(swell)
+    ripple==+1
+    swell==+1
+  OD
+
+  ; Let the shadow change hue a little ahead of the body.
+  body=(frame AND $F0)%$08
+  shadow=((frame+40) AND $F0)%$04
+
+  ; 13*59 = 3*256-1. The fast wave backs up one angle unit while
+  ; the slow wave advances three. Both return home after 256 frames.
+  fastPhase==+59
+  frame==+1
+RETURN
+
+PROC Run()
+  BYTE tick
+
+  fastPhase=0
+  frame=0
+  OS.CH=OS.NO_KEY
+  ; Let the OS install the new display list before the first stroke.
+  tick=OS.RTCLOK_LO
+  WHILE OS.RTCLOK_LO=tick DO OD
+  WHILE OS.CH=OS.NO_KEY DO
+    PrepareFrame()
+
+    ; Catch the change to the lead pair by polling VCOUNT directly.
+    ; Right after WSYNC, VCOUNT can still report the preceding pair.
+    WHILE ANTIC.VCOUNT=FIRST_LINE/2-2 DO OD
+    WHILE ANTIC.VCOUNT<>FIRST_LINE/2-2 DO OD
+
+    ; The OS refreshes the hardware colors at vertical blank. Leave
+    ; its palette shadows alone and load ours in the blank lines.
+    GTIA.COLBAK=0
+    GTIA.COLPF0=shadow
+    ANTIC.WSYNC=0
+    GTIA.COLPF1=body
+    GTIA.COLPF2=$0E
+    ANTIC.WSYNC=0
+    Raster()
+    ANTIC.WSYNC=0
+  OD
+  OS.CH=OS.NO_KEY
+RETURN
+
+PROC Main()
+  oldList=OS.SDLST
+  oldDMA=OS.SDMCTL
+  oldMode=OS.GPRIOR
+  OS.SDMCTL=0
+  ANTIC.DMACTL=0
+
+  BuildStrokes()
+  OS.SDLST=LIST_BASE
+  OS.GPRIOR=0
+  OS.SDMCTL=ANTIC.NORMAL_PLAYFIELD_DMA
+  Run()
+
+  OS.SDMCTL=0
+  ANTIC.DMACTL=0
+  OS.SDLST=oldList
+  OS.GPRIOR=oldMode
+  OS.SDMCTL=oldDMA
+RETURN
+
+ENDMODULE

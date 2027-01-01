@@ -253,6 +253,75 @@ During play you need only read `height(col)`.
 > The ship starts at height 8. After column 23 the next lookup
 > wraps from index 31 to index 0.
 
+## Generating a table
+
+You can have the compiler calculate the 32 heights in listing 9–4.
+Replace the `height` declaration and its list of numbers with this code.
+
+```text
+BYTE GENERATOR SineWave(BYTE stride,radius)
+  BYTE phase
+  phase=0
+  DO
+    YIELD(BYTE(INT(radius)+SIN256(phase,radius)))
+    phase==+stride
+  UNTIL phase=0
+  OD
+RETURN
+
+CONST BYTE ARRAY height(32)=[SineWave(8,4)]
+```
+
+One turn has 256 phases. Starting at zero and adding eight visits
+32 phases before the byte wraps to zero. Each `YIELD` supplies the
+next height. At phase 64, `SIN256(64,4)` gives 4. Adding the radius
+gives 8, the height in column 8. The Atari loads the finished table.
+It never runs the loop that calculated it.
+
+`SIN256` and `COS256` take a byte phase and amplitude and return a
+signed `INT` rounded to the nearest integer, with ties away from zero.
+Cosine leads sine by 64 phases. Both functions require values the
+compiler can calculate. The `BYTE` conversion in this example is safe
+because the sum stays between 0 and 8.
+
+The `CONST` makes the array read-only. You can read `height(col)`
+and take its numeric address. You cannot assign to an element,
+redirect the array or pass it as a writable pointer or array.
+Omit `CONST` to edit the heights during play. A second name for the
+same RAM, a machine routine or a device can still change those bytes.
+
+### Choosing an Atari address
+
+Here are two alternative declarations for the same address.
+
+```text
+BYTE ARRAY heights(32)=$5500
+CONST BYTE ARRAY heights(32) AT $5500=[SineWave(8,4)]
+```
+
+The first declaration gives a name to bytes already in memory.
+The second loads the 32 heights at `$5500–$551F`. Moving the main
+program leaves the table in place. The [Kefrens demo](../../samples/demoscene/kefrens-mode-d.act)
+uses two such tables and a generated display list. Its final three
+bytes are `ANTIC.JVB <displayList >displayList`. The last two bytes
+point back to the first instruction.
+
+**Limits.** Use modern Action! and declare a one-dimensional array
+at module scope. Give its count explicitly. The generator and array
+must agree on `BYTE`, `CHAR`, `CARD` or `INT`. You can mix calls,
+literals and address selectors. A generated list, a `CONST` array
+or an initialized `AT` array must supply exactly the declared count
+and occupy 1 to 65,535 bytes. The compiler reports short or long
+lists and stops an initializer after 1,000,000 evaluation steps.
+Use constant arguments, scalar locals, arithmetic, tests and loops.
+Runtime calls and reads from changing memory are errors.
+
+Generated tables and `CONST` arrays work on the Atari, 65816 and
+68000 targets. Initialized `AT` arrays require Atari XEX output.
+Choose free RAM. The compiler rejects wrapping ranges and conflicts
+with another loaded array, the program or loader vectors. It cannot
+tell which memory your own hardware or machine routines use.
+
 ## Declaring a buffer
 
 | Declaration | What it provides |

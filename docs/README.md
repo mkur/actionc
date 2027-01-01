@@ -248,6 +248,13 @@ crowding the active reference set.
 - [MIR6502 register-resident loop counters](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
   - implemented X and Y selection for byte loops, with separate pointer
     safety checks and measurements against Mad Pascal.
+- [MIR6502 indexed byte copies and register retention](MIR6502_INDEXED_REGISTER_RETENTION_DESIGN.md)
+  - redundant index loads in ordinary stores, with separate measurements
+    for standard and mirrored Kefrens bars.
+- [MIR6502 copies and masked updates between static byte arrays](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
+  - direct array operands and two data indices
+    in X and Y, with [ANTIC mode D timings](KEFRENS_MODE_D.md#timing-and-checks).
+  - [Implementation plan and measured results](MIR6502_STATIC_BYTE_ARRAY_UPDATES_IMPLEMENTATION_PLAN.md)
 - [MIR6502 loop layout with the entry test preserved](MIR6502_LOOP_LAYOUT_DESIGN.md)
   - move the jump to loop entry and check branch costs at the linked
     address. The [release comparison](benchmarks/6502-release-quality/INSPECTION.md#controlled-native-comparisons)
@@ -460,8 +467,8 @@ crowding the active reference set.
 ## Language And Runtime Reference
 
 - [Compile-time generators](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md) -
-  `GENERATOR` and `YIELD` for writable array initializers, with proposals
-  for integer sine tables, read-only arrays and initialized placement.
+  `GENERATOR` and `YIELD` for display lists and integer sine tables,
+  `CONST` arrays and initialized Atari XEX placement with `AT`.
   - [Implementation plan](Action_2027/COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md) -
     compiler changes, validation and the Kefrens Mode D migration.
 - [Signed Q8.8 fixed point](FIXED_POINT_Q8_8.md) - embedded library using INT
