@@ -6677,6 +6677,17 @@ fn emit_compare(
 ) {
     match dst {
         MirCondDest::Flags => {
+            if !signed
+                && let (MirValue::Def(MirDef::Reg(MirReg::X)), MirValue::PointerCell(mem)) =
+                    (left, right)
+            {
+                if let Some(mem) = ctx.layout.direct_mem(routine, mem) {
+                    emitter.emit_cpx_abs(resolved_mem_absolute(mem));
+                } else {
+                    unsupported(ctx, routine, block, "compare right source is not placed");
+                }
+                return;
+            }
             let _ = emit_compare_flags(ctx, routine, block, op, left, right, emitter);
         }
         MirCondDest::Temp(id) => {
@@ -7455,6 +7466,48 @@ mod tests {
                 0x40
             ]
         );
+    }
+
+    #[test]
+    fn direct_cpx_preserves_a_and_keeps_relocatable_operands_wide() {
+        use crate::mir6502::analysis::effects::classify_op;
+
+        let mir = MirProgram {
+            statics: vec![], globals: vec![], routines: vec![],
+            machine_blocks: vec![], runtime_helpers: vec![],
+        };
+        let mut ctx = MirEmitContext::with_layout(
+            &mir, 0x3000, MirObjectLayout::default(), MirBranchRelaxationPlan::default(),
+        );
+        let mut emitter = TrackedEmitter::with_origin(0x3000);
+        let left = MirValue::Def(MirDef::Reg(MirReg::X));
+        for address in [0x00ff, 0x0100] {
+            let right = MirValue::PointerCell(MirMem::Absolute(address));
+            let effects = classify_op(&MirOp::Compare {
+                dst: MirCondDest::Flags,
+                left: left.clone(),
+                right: right.clone(),
+                op: MirCompareOp::Ge,
+                width: MirWidth::Byte,
+                signed: false,
+            });
+            assert!(effects.reads_reg(MirReg::X));
+            assert!(!effects.may_clobber_reg_compat(MirReg::A));
+            assert!(!effects.may_clobber_reg_compat(MirReg::X));
+            let flags = effects.machine.flag_writes;
+            assert!(flags.n && flags.z && flags.c && !flags.v);
+            emit_compare(
+                &mut ctx, RoutineId(0), MirBlockId(0), &MirCondDest::Flags,
+                MirCompareOp::Ge, &left, &right, false, &mut emitter,
+            );
+        }
+        emitter.emit_cpx_abs(Absolute::output_relative(0x3010));
+        let out = emitter.finish_with_relocations().unwrap();
+        assert!(ctx.diagnostics.is_empty());
+        assert_eq!(out.bytes, [0xe4, 0xff, 0xec, 0, 1, 0xec, 0x10, 0x30]);
+        assert_eq!(out.relocations.len(), 1);
+        assert_eq!(out.relocations[0].value_offset, 6);
+        assert_eq!(out.relocations[0].kind, CodegenRelocationKind::Word16);
     }
 
     #[test]

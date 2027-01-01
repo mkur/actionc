@@ -798,8 +798,13 @@ pub(in crate::mir6502) fn classify_op(op: &MirOp) -> MirOpEffectSummary {
                     summary.machine.register_writes.a = true;
                     summary.machine.flag_clobbers.c = true;
                 } else {
-                    let index_compare = matches!(left, MirValue::Def(MirDef::Reg(MirReg::X | MirReg::Y)))
-                        && byte_constant(right).is_some();
+                    // CPX supports immediate and direct operands. Comparing Y
+                    // with memory still goes through TYA and CMP, defining A.
+                    let index_compare = match left {
+                        MirValue::Def(MirDef::Reg(MirReg::X)) => true,
+                        MirValue::Def(MirDef::Reg(MirReg::Y)) => byte_constant(right).is_some(),
+                        _ => false,
+                    };
                     let omitted_zero_cmp = !index_compare && matches!(op, MirCompareOp::Eq | MirCompareOp::Ne)
                         && byte_constant(right) == Some(0);
                     summary.machine.flag_writes.c = !omitted_zero_cmp;

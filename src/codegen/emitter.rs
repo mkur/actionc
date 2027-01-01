@@ -637,6 +637,16 @@ impl Emitter {
         self.emit_u8(value);
     }
 
+    pub(crate) fn emit_cpx_absolute(&mut self, address: Absolute) {
+        self.opcode(opcode::CPX_ABS);
+        self.emit_absolute_operand(address);
+    }
+
+    pub(crate) fn emit_cpx_zero_page(&mut self, address: ZeroPage) {
+        self.opcode(opcode::CPX_ZP);
+        self.emit_u8(address.address());
+    }
+
     pub fn emit_cpx_imm(&mut self, value: u8) {
         self.opcode(opcode::CPX_IMM);
         self.emit_u8(value);
@@ -2368,6 +2378,8 @@ pub mod opcode {
     pub const CMP_ABS_X: u8 = 0xDD;
     pub const CMP_IZY: u8 = 0xD1;
     pub const CPX_IMM: u8 = 0xE0;
+    pub const CPX_ZP: u8 = 0xE4;
+    pub const CPX_ABS: u8 = 0xEC;
     pub const SBC_IMM: u8 = 0xE9;
     pub const SBC_ZP: u8 = 0xE5;
     pub const SBC_IZX: u8 = 0xE1;

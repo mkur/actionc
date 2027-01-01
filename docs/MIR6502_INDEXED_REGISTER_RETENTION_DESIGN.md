@@ -198,14 +198,37 @@ additional source annotations or new NIR operation.
 
 ### Machine instructions
 
-Cross-register loads are implemented. The memory-bound comparison
-remains a proposal for a separate loop shape. The [mode D loop](../samples/demoscene/kefrens.act)
-compares its row counter with the immediate bound 96.
+Cross-register loads and direct memory comparisons with X are implemented.
+The [mode D loop](../samples/demoscene/kefrens.act) compares its row counter
+with the immediate bound 96.
 
 | Operation | Selection and proof |
 | --- | --- |
 | `LDX table,Y` or `LDY table,X` | [Indexed loads](../src/mir6502/emit.rs#L2945) read the index and one byte of memory, define the other register and N/Z, and preserve A, C and V. Same-register indexed loads are invalid. Page crossings cost one extra cycle. |
-| `CPY bound` or `CPX bound` | [Register comparisons](../src/mir6502/emit.rs#L7080) currently handle immediate bounds directly and use A for a memory comparison. Admit a direct byte in zero page or absolute memory. Preserve A and both indices, define N/Z/C, and keep the bound read at its original site. |
+| `CPX bound` | [Flags-only comparisons](../src/mir6502/emit.rs#L6667-L6694) accept an immediate, zero-page or absolute byte. Preserve A and both indices, define N/Z/C, and keep the bound read at its original site. |
+| `CPY bound` | Immediate bounds use CPY. Direct memory operands still use TYA followed by CMP. |
+
+### Captured limit in X
+
+After spill coloring, [register selection](../src/mir6502/materialize/limit_register.rs)
+can keep a private byte in X across several blocks. A single physical
+spill can hold successive limits. Check every definition and use before
+retiring the cell. Select at most one cell per routine.
+
+* Each entry must end with a direct byte load and store to the spill,
+  then jump unconditionally to the test. LDX reads the same byte at
+  the original point. Require X to be dead there.
+* Follow the spill's liveness through every branch and backedge. Reject
+  entry-live or exposed storage, additional uses, calls, machine blocks,
+  barriers and any path that uses or clobbers X during that lifetime.
+* The header reloads A and performs an unsigned byte comparison. If
+  both outgoing paths can discard A, compare X directly with the counter.
+  Otherwise TXA restores the original value before CMP. Treat A and X
+  as observable at return.
+
+The entry value remains a snapshot even when the body changes the source.
+This choice requires no zero-page reservation and grants no additional
+sharing across callbacks.
 
 ## Keep the comparison on the right scanline
 

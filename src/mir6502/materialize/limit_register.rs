@@ -32,7 +32,8 @@ fn tested_spill(block: &MirBlock) -> Option<MirSpillId> {
     else {
         return None;
     };
-    matches!(block.terminator, MirTerminator::Branch { .. }).then_some(*id)
+    (matches!(block.terminator, MirTerminator::Branch { .. }) && plain_edge(&block.terminator))
+        .then_some(*id)
 }
 
 fn preserves_x(op: &MirOp) -> bool {
@@ -80,8 +81,8 @@ fn capture(
     else {
         return false;
     };
-    // The unconditional successor reloads A before any use. LDX sets
-    // the same N/Z as LDA, and TXA reproduces the old header load.
+    // The unconditional successor reloads A before any use. LDX sets the
+    // same N/Z as LDA. The test can drop TXA only when A dies on both edges.
     *dst == id
         && edge.args.is_empty()
         && layout.mem_allows_pure_read_reordering(source)
@@ -105,7 +106,7 @@ fn plain_edge(end: &MirTerminator) -> bool {
 #[derive(Default)]
 struct Plan {
     captures: Vec<usize>,
-    tests: Vec<usize>,
+    tests: Vec<(usize, bool)>,
 }
 
 fn plan(
@@ -145,7 +146,9 @@ fn plan(
             result.captures.push(index);
         } else if reads {
             valid = op_index == 0 && tested_spill(block) == Some(id);
-            result.tests.push(index);
+            let end = MirSite::Terminator { block: block.id };
+            let direct = machine.register_dead_after(MirReg::A, end) == Ok(true);
+            result.tests.push((index, direct));
         } else {
             valid = preserves_x(&block.ops[op_index]);
         }
@@ -167,12 +170,13 @@ pub(super) fn select(p: &mut MirProgram, layout: &MaterializeLayout, stats: &mut
             continue;
         };
         let live = std::cell::LazyCell::new(|| MirHomeLiveness::analyze(r, &cfg));
-        // Preserve X even on exits where it is not an ABI result.
+        // Keep both registers observable at returns, including implicit results.
         let machine = std::cell::LazyCell::new(|| {
             MirMachineLiveness::analyze_with_return_registers(
                 r,
                 &cfg,
                 MirRegisterSet {
+                    a: true,
                     x: true,
                     ..Default::default()
                 },
@@ -182,8 +186,8 @@ pub(super) fn select(p: &mut MirProgram, layout: &MaterializeLayout, stats: &mut
         let mut seen = std::collections::BTreeSet::new();
         for id in r.blocks.iter().filter_map(tested_spill) {
             if seen.insert(id)
-                && ownership.role(r.id, &MirMem::Spill { id, offset: 0 }) == StorageRole::Temporary
                 && let Some(plan) = plan(r, id, layout, &cfg, &live, &machine)
+                && ownership.role(r.id, &MirMem::Spill { id, offset: 0 }) == StorageRole::Temporary
             {
                 plans.push((index, plan));
                 break;
@@ -201,12 +205,22 @@ pub(super) fn select(p: &mut MirProgram, layout: &MaterializeLayout, stats: &mut
             };
             *dst = MirDef::Reg(MirReg::X);
         }
-        for header in plan.tests {
-            r.blocks[header].ops[0] = MirOp::Move {
-                dst: MirDef::Reg(MirReg::A),
-                src: MirValue::Def(MirDef::Reg(MirReg::X)),
-                width: MirWidth::Byte,
-            };
+        for (header, direct) in plan.tests {
+            let ops = &mut r.blocks[header].ops;
+            let x = MirValue::Def(MirDef::Reg(MirReg::X));
+            if direct {
+                ops.remove(0);
+                let MirOp::Compare { left, .. } = &mut ops[0] else {
+                    unreachable!()
+                };
+                *left = x;
+            } else {
+                ops[0] = MirOp::Move {
+                    dst: MirDef::Reg(MirReg::A),
+                    src: x,
+                    width: MirWidth::Byte,
+                };
+            }
         }
         spills::prune_unused_spills_traced(r, &stats.trace);
     }

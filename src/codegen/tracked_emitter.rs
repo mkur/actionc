@@ -628,6 +628,17 @@ impl TrackedEmitter {
         self.state.invalidate_flags();
     }
 
+    pub(crate) fn emit_cpx_abs(&mut self, address: Absolute) {
+        if !address.is_output_relative()
+            && let Some(zp) = direct_zero_page(address.address())
+        {
+            self.emitter.emit_cpx_zero_page(zp);
+        } else {
+            self.emitter.emit_cpx_absolute(address);
+        }
+        self.state.invalidate_flags();
+    }
+
     pub(crate) fn emit_cpx_imm(&mut self, value: u8) {
         self.emitter.emit_cpx_imm(value);
         self.state.invalidate_flags();

@@ -1269,8 +1269,13 @@ masks establish neither incidental output flag values nor a weaker ABI
 preservation contract.
 
 Selected unsigned byte CMP/CPX/CPY comparisons establish C/N/Z and preserve V.
-The supported direct-memory and indirect comparisons use the same rule. For
-A equality/inequality with zero, emission may reuse existing N/Z instead of
+A flags-only comparison of X against a direct byte uses CPX. It reads X and
+the byte once, preserving A, X and Y. Both fixed zero-page and absolute
+addresses are supported. Output-relative references retain the full
+relocatable operand. Comparing Y against direct memory still transfers
+Y to A first. Immediate CPX and CPY preserve A.
+
+For A equality/inequality with zero, emission may reuse existing N/Z instead of
 executing CMP: N/Z have the comparison postcondition, but C is only possibly
 changed. Folded Boolean compares establish A and N/Z, without guaranteeing C.
 Unselected word recipes do not promise physical definitions; their selected

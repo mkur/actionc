@@ -72,7 +72,10 @@ fn loops() -> MirProgram {
     }
     r.blocks.push(block(
         6,
-        vec![load(MirReg::X, MirMem::Absolute(0x70))],
+        vec![
+            load(MirReg::X, MirMem::Absolute(0x70)),
+            load(MirReg::A, MirMem::Absolute(0x71)),
+        ],
         MirTerminator::Return,
     ));
     p
@@ -95,12 +98,12 @@ fn captured_limit_in_x_retires_the_complete_shared_cell() {
             [load(MirReg::X, MirMem::Absolute(0x50 + i as u16))]
         );
         assert!(matches!(
-            r.blocks[i + 1].ops[0],
-            MirOp::Move {
-                dst: MirDef::Reg(MirReg::A),
-                src: MirValue::Def(MirDef::Reg(MirReg::X)),
+            r.blocks[i + 1].ops.as_slice(),
+            [MirOp::Compare {
+                left: MirValue::Def(MirDef::Reg(MirReg::X)),
+                right: MirValue::PointerCell(MirMem::Absolute(0x60)),
                 ..
-            }
+            }]
         ));
     }
 }
@@ -138,6 +141,12 @@ fn captured_limit_in_x_keeps_shared_cell_on_one_unsafe_path() {
         unchanged(p);
     }
     let mut p = loops();
+    let MirTerminator::Branch { cond, .. } = &mut p.routines[0].blocks[4].terminator else {
+        unreachable!()
+    };
+    *cond = MirCond::BoolValue(MirValue::Def(MirDef::Reg(MirReg::A)));
+    unchanged(p);
+    let mut p = loops();
     p.routines[0].blocks[6].ops.clear(); // X is observable at return.
     unchanged(p);
     let mut p = loops();
@@ -153,4 +162,37 @@ fn captured_limit_in_x_keeps_shared_cell_on_one_unsafe_path() {
         width: MirWidth::Byte,
     });
     unchanged(p);
+}
+
+#[test]
+fn captured_limit_in_x_restores_a_when_either_edge_reads_it() {
+    for successor in [2, 3] {
+        let mut p = loops();
+        p.routines[0].blocks[successor].ops.insert(
+            0,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x69)),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        );
+        select(&mut p);
+        let r = &p.routines[0];
+        assert!(r.frame.spills.is_empty());
+        assert!(matches!(
+            r.blocks[1].ops.as_slice(),
+            [
+                MirOp::Move {
+                    dst: MirDef::Reg(MirReg::A),
+                    src: MirValue::Def(MirDef::Reg(MirReg::X)),
+                    ..
+                },
+                MirOp::Compare {
+                    left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                    ..
+                }
+            ]
+        ));
+        assert_eq!(r.blocks[4].ops.len(), 1);
+    }
 }
