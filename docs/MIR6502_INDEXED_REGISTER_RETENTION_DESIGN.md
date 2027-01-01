@@ -210,10 +210,25 @@ with the immediate bound 96.
 
 ### Captured limit in X
 
-After spill coloring, [register selection](../src/mir6502/materialize/limit_register.rs)
-can keep a private byte in X across several blocks. A single physical
-spill can hold successive limits. Check every definition and use before
-retiring the cell. Select at most one cell per routine.
+[Register selection](../src/mir6502/materialize/limit_register.rs) can keep
+a private byte in X across several blocks. The right time to choose X
+depends on how the byte is loaded.
+
+**Indirect reads at routine entry.** A leaf with the ordinary Action
+byte result ABI can use X before parameter forwarding and publication
+of callee register facts. Keep the indirect read at offset zero and
+replace its spill store with TAX. Require a single entry with no incoming
+edges, an unconditional jump to the unsigned test, and no other uses
+of the private cell. Reject calls, barriers, machine code, explicit X
+preservation and any use or clobber of X after the entry block.
+The [comparison rule](../src/mir6502/materialize/compare_branch.rs#L4272-L4320)
+requires A, N and C to be dead on both successors before changing
+`counter <= limit` to `CPX counter` with a carry-set branch. Callers
+then see the selected register effects from the first analysis.
+
+**Direct loads after spill coloring.** A single physical spill can hold
+successive limits. Check every definition and use before retiring
+the cell. Select at most one such cell per routine.
 
 * Each entry must end with a direct byte load and store to the spill,
   then jump unconditionally to the test. LDX reads the same byte at
@@ -229,6 +244,13 @@ retiring the cell. Select at most one cell per routine.
 The entry value remains a snapshot even when the body changes the source.
 This choice requires no zero-page reservation and grants no additional
 sharing across callbacks.
+
+**Pointer copies in indexed scans.** When parameter forwarding uses X
+for the high byte of a scratch pair, [pointer retention](../src/mir6502/materialize/pointer_retention/direct.rs)
+can use the resident pair directly. For a read in a later block, require
+an entry store of X to the high byte, a stable X and no other writes to
+that physical byte on any path. Keep the Y load and the indirect read.
+The usual scratch liveness and physical observer checks still apply.
 
 ## Keep the comparison on the right scanline
 

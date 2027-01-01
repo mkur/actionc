@@ -1,5 +1,6 @@
 //! Keep a captured byte in X between its entry load and its loop tests.
-//! Work on colored spills so a shared cell is retired only as a whole.
+//! Entry scans select X before parameter forwarding. A later selection
+//! handles direct loads and retires a shared colored spill only as a whole.
 use super::{MaterializeLayout, MirPeepholeStats, spills};
 use crate::mir6502::{
     analysis::{
@@ -224,4 +225,116 @@ pub(super) fn select(p: &mut MirProgram, layout: &MaterializeLayout, stats: &mut
         }
         spills::prune_unused_spills_traced(r, &stats.trace);
     }
+}
+
+/// Assign X before parameter forwarding can use it for the high lane of
+/// a pointer copy and before callers learn which registers the leaf saves.
+/// The Action byte result has no X lane. Keep the indirect read in place.
+pub(super) fn select_entry_scan(r: &mut MirRoutine, layout: &MaterializeLayout) -> bool {
+    use crate::mir6502::analysis::{
+        effects::classify_terminator, posthome::PostHomeAnalysisSnapshot,
+        sites::MirRoutineGeneration,
+    };
+    use crate::mir6502::rewrite::context::PostHomeRewriteContext;
+
+    let Some(entry) = r.blocks.first() else {
+        return false;
+    };
+    let [
+        ..,
+        MirOp::LoadIndirect {
+            consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { .. }),
+            dst: MirDef::Reg(MirReg::A),
+            offset: 0,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Spill { id, offset: 0 }),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        },
+    ] = entry.ops.as_slice()
+    else {
+        return false;
+    };
+    let MirTerminator::Jump(edge) = &entry.terminator else {
+        return false;
+    };
+    let id = *id;
+    if r.abi != MirRoutineAbi::Action
+        || r.direct_result_abi != Some(MirDirectResultAbi::Scalar(MirAbiIntegerWidth::Byte))
+        || r.effects.preserves.x
+        || !edge.args.is_empty()
+        || !super::cfg::early_loop_register_candidate(r)
+        || !r.frame.spills.contains(&id)
+        || r.frame
+            .params
+            .iter()
+            .chain(&r.frame.locals)
+            .any(|s| s.base == MirStorageBase::Spill(id))
+    {
+        return false;
+    }
+    let Ok(snapshot) = PostHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()) else {
+        return false;
+    };
+    let Some(test) = snapshot.cfg().block_index(edge.target) else {
+        return false;
+    };
+    let context = PostHomeRewriteContext::new(&snapshot);
+    let Some((counter, saved)) =
+        super::compare_branch::reversible_spilled_limit(&r.blocks[test], &context, layout)
+    else {
+        return false;
+    };
+    if saved != id || !snapshot.cfg().predecessors(entry.id).is_empty() {
+        return false;
+    }
+
+    // Only the entry store and the test may mention this private byte.
+    // X must stay free even on a path that leaves the loop early.
+    let mentions = |m: &MirMem| matches!(m, MirMem::Spill { id: other, .. } if *other == id);
+    for (index, b) in r.blocks.iter().enumerate() {
+        let end = classify_terminator(&b.terminator);
+        if end.projected_spill_reads.contains(&id)
+            || end.memory.address_references.iter().any(mentions)
+            || end.machine.register_reads.x
+        {
+            return false;
+        }
+        for (i, op) in b.ops.iter().enumerate() {
+            if (index == 0 && i + 1 == b.ops.len()) || (index == test && i == 1) {
+                continue;
+            }
+            let e = classify_op(op);
+            if e.memory.opaque
+                || e.projected_spill_reads.contains(&id)
+                || e.projected_spill_writes.contains(&id)
+                || e.memory.address_references.iter().any(mentions)
+                || (index != 0 && (e.reads_reg(MirReg::X) || e.may_clobber_reg_compat(MirReg::X)))
+            {
+                return false;
+            }
+        }
+    }
+
+    let comparison = MirOp::Compare {
+        dst: MirCondDest::Flags,
+        op: MirCompareOp::Ge,
+        left: MirValue::Def(MirDef::Reg(MirReg::X)),
+        right: MirValue::PointerCell(counter.clone()),
+        width: MirWidth::Byte,
+        signed: false,
+    };
+    *r.blocks[0].ops.last_mut().unwrap() = MirOp::Move {
+        dst: MirDef::Reg(MirReg::X),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    };
+    let header = &mut r.blocks[test];
+    header.ops = vec![comparison];
+    let MirTerminator::Branch { cond, .. } = &mut header.terminator else {
+        unreachable!()
+    };
+    *cond = MirCond::FlagTest(MirFlagTest::CSet);
+    true
 }

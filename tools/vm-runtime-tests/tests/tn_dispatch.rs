@@ -536,6 +536,7 @@ fn standalone_tndbg_preserves_panels_and_file_copy() {
     )
     .unwrap();
     check_placement_image(&compiled, true);
+    check_instr_reads(&compiled);
     panels::check(&compiled, true);
     directory::check(&compiled, load_tn);
     copy::check(&compiled, true);
@@ -965,6 +966,7 @@ mod selection;
 #[ignore = "requires a captured standalone TN image"]
 fn standalone_selected_directory_panels_and_copy() {
     let compiled = selection::image("tn-standalone");
+    check_instr_reads(&compiled);
     window::check_borders(&compiled);
     directory::check(&compiled, load_tn);
     panels::check(&compiled, false);

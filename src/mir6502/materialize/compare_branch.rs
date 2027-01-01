@@ -4264,63 +4264,59 @@ fn spilled_limit_reversals(
     context: &PostHomeRewriteContext<'_, '_>,
     layout: &MaterializeLayout,
 ) -> Vec<usize> {
-    let mut selected = Vec::new();
-    for (index, block) in routine.blocks.iter().enumerate() {
-        let MirTerminator::Branch {
-            cond: MirCond::AnyFlagTest([MirFlagTest::CClear, MirFlagTest::ZSet]),
-            then_edge,
-            else_edge,
-        } = &block.terminator
-        else {
-            continue;
-        };
-        let [
-            MirOp::Load {
-                dst: MirDef::Reg(MirReg::A),
-                src: MirAddr::Direct(counter),
-                width: MirWidth::Byte,
-            },
-            MirOp::Compare {
-                dst: MirCondDest::Flags,
-                op: MirCompareOp::Le,
-                left: MirValue::Def(MirDef::Reg(MirReg::A)),
-                right: MirValue::PointerCell(MirMem::Spill { offset: 0, .. }),
-                width: MirWidth::Byte,
-                signed: false,
-            },
-        ] = block.ops.as_slice()
-        else {
-            continue;
-        };
-        if !matches!(
-            counter,
-            MirMem::Param { offset: 0, .. }
-                | MirMem::Local { offset: 0, .. }
-                | MirMem::Global { offset: 0, .. }
-                | MirMem::Absolute(_)
-        ) || !layout.mem_allows_compare_operand_reordering(counter)
-            || !then_edge.args.is_empty()
-            || !else_edge.args.is_empty()
-        {
-            continue;
-        }
-        let exit = context.point(MirSite::Terminator { block: block.id });
-        if context.register_dead_after(MirReg::A, exit).is_proven()
-            && context
-                .flags_dead_after(
-                    MirFlagSet {
-                        n: true,
-                        c: true,
-                        ..Default::default()
-                    },
-                    exit,
-                )
-                .is_proven()
-        {
-            selected.push(index);
-        }
+    routine.blocks.iter().enumerate().filter_map(|(index, block)| {
+        reversible_spilled_limit(block, context, layout).map(|_| index)
+    }).collect()
+}
+
+pub(super) fn reversible_spilled_limit<'a>(
+    block: &'a MirBlock,
+    context: &PostHomeRewriteContext<'_, '_>,
+    layout: &MaterializeLayout,
+) -> Option<(&'a MirMem, crate::mir6502::ir::MirSpillId)> {
+    let MirTerminator::Branch {
+        cond: MirCond::AnyFlagTest([MirFlagTest::CClear, MirFlagTest::ZSet]),
+        then_edge,
+        else_edge,
+    } = &block.terminator
+    else {
+        return None;
+    };
+    let [
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(counter),
+            width: MirWidth::Byte,
+        },
+        MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Le,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::PointerCell(MirMem::Spill { id, offset: 0 }),
+            width: MirWidth::Byte,
+            signed: false,
+        },
+    ] = block.ops.as_slice()
+    else {
+        return None;
+    };
+    if !matches!(
+        counter,
+        MirMem::Param { offset: 0, .. }
+            | MirMem::Local { offset: 0, .. }
+            | MirMem::Global { offset: 0, .. }
+            | MirMem::Absolute(_)
+    ) || !layout.mem_allows_compare_operand_reordering(counter)
+        || !then_edge.args.is_empty()
+        || !else_edge.args.is_empty()
+    {
+        return None;
     }
-    selected
+    let exit = context.point(MirSite::Terminator { block: block.id });
+    let changed = MirFlagSet { n: true, c: true, ..Default::default() };
+    (context.register_dead_after(MirReg::A, exit).is_proven()
+        && context.flags_dead_after(changed, exit).is_proven())
+        .then_some((counter, *id))
 }
 
 /// In binary mode CMP and SEC/SBC agree on C, N and Z. CMP leaves A and
