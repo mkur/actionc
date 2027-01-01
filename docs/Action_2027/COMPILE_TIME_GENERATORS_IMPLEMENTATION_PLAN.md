@@ -45,7 +45,8 @@ modern profile without adding a CLI switch. Commit each slice separately.
   than 256 bytes. Check that the selectors name the first element even
   when the array has a descriptor.
 - Preserve [listing 9–4](../../manual/chapters/09-arrays.md#plotting-an-enemy-flight-path)
-  and [Plasma](../../samples/demoscene/plasma.act) as literal references.
+  and the [original Plasma tables](../../fixtures/runtime/plasma_startup.act)
+  as literal references.
   Record existing single-payload XEX bytes with and without the wait-for-key
   launcher. Keep pre-existing test failures separate from regressions.
 

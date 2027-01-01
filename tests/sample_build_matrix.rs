@@ -161,6 +161,15 @@ fn sample_catalog() -> Vec<SampleSpec> {
     use CompileMode::{Compatibility, Optimized};
     use Runtime::{ActionCart, Standalone};
 
+    const PLASMA_DATA: &[(u16, u16)] = &[
+        (0x5000, 0x51E6),
+        (0x5400, 0x55E6),
+        (0x6000, 0x60FF),
+        (0x6100, 0x61FF),
+        (0x6200, 0x62FF),
+        (0x6400, 0x64FF),
+    ];
+
     vec![
         executable(
             "samples/graphics/koala/high-level.act",
@@ -428,7 +437,15 @@ fn sample_catalog() -> Vec<SampleSpec> {
         },
         executable(
             "samples/demoscene/plasma.act",
-            vec![release(Optimized, ActionCart), experimental(ActionCart)],
+            [
+                release(Optimized, ActionCart),
+                release(Optimized, Standalone),
+                experimental(ActionCart),
+                experimental(Standalone),
+            ]
+            .into_iter()
+            .map(|build| build.avoiding(0x5000, 0x64FF).with_data(PLASMA_DATA))
+            .collect(),
         ),
         executable(
             "samples/demoscene/unlimited-bobs.act",

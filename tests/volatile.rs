@@ -205,7 +205,7 @@ RETURN
 }
 
 #[test]
-fn plasma_uses_hardware_modules_in_every_public_mode() {
+fn plasma_uses_hardware_modules_in_both_modern_modes() {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("samples")
         .join("demoscene")
@@ -226,12 +226,14 @@ fn plasma_uses_hardware_modules_in_every_public_mode() {
     assert!(!source.contains("VOLATILE CARD SDLSTL"));
     assert!(!source.contains("VOLATILE BYTE SDMCTL"));
 
-    for mode in [
-        CompileMode::Compatibility,
-        CompileMode::Optimized,
-        CompileMode::Mir6502,
-    ] {
+    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
         compile_file(&sample, &CompileOptions::for_mode(mode))
             .unwrap_or_else(|err| panic!("compile plasma in {mode:?}: {err}"));
     }
+    let err = compile_file(&sample, &CompileOptions::for_mode(CompileMode::Compatibility))
+        .expect_err("Plasma generators require the modern profile");
+    assert!(
+        err.to_string()
+            .contains("GENERATOR requires the modern profile")
+    );
 }

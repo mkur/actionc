@@ -55,6 +55,12 @@ instructions.
 displacement landscape using integer arithmetic and draws it in high-resolution
 graphics mode.
 
+[Plasma in GTIA mode 9](demoscene/plasma.act) uses compile-time generators
+for two luminance ramps, a sine table, a hue table and two writable ANTIC
+display lists. Each list points to the other. While ANTIC displays one,
+the CPU prepares the next frame in the other. Build with the default
+MIR6502 standalone settings and press any key to restore the previous display.
+
 `demoscene/unlimited-bobs.act` cycles four paths through three persistent ANTIC
 mode-E bitmaps, choosing a random non-grey hue and using palette fades for each
 animation. It uses continuous phase catch-up across its three buffers and a

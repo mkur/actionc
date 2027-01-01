@@ -108,9 +108,16 @@ and stops. The radius is also the vertical offset. Radii through 127 keep
 the entire wave in byte range. The explicit `BYTE` cast wraps larger sums.
 
 These arrays reproduce the literal bytes in [manual listing 9–4](../../manual/chapters/09-arrays.md#plotting-an-enemy-flight-path)
-and [Plasma](../../samples/demoscene/plasma.act). To duplicate a period,
+and the [original Plasma table](../../fixtures/runtime/plasma_startup.act). To duplicate a period,
 write `[SineWave(13,22) SineWave(13,22)]` in a 512-element array.
 Each call starts with fresh locals.
+
+[Plasma](../../samples/demoscene/plasma.act) generates a full page of four
+64-sample cycles so its two byte indices can wrap independently. It also
+generates the two luminance ramps and hue page as `CONST` arrays. Both
+display lists use the same generator for the rows, then each initializer
+appends a jump to the other list. The lists remain writable so the CPU
+can change the address on each scanline of the inactive list.
 
 Kefrens places both tables at page-aligned offsets from `DATA_BASE`.
 

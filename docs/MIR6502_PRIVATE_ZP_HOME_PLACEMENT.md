@@ -311,7 +311,7 @@ through. It records the relocated instruction bytes as observations in both
 layouts. A numeric write into the program image, stack or cartridge bank
 window invalidates the layout proof. A symbolic write into the image must fit
 inside the emitted storage for the named ordinary global. A stale review keeps
-the affected homes inline. [Plasma kernels](../samples/demoscene/plasma.act#L205) ·
+the affected homes inline. [Plasma kernels](../samples/demoscene/plasma.act#L159) ·
 [Bob compositor](../samples/demoscene/unlimited-bobs.act#L480)
 
 ## Lifetime-aware spill placement

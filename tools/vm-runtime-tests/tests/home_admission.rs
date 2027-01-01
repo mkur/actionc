@@ -250,23 +250,37 @@ fn check_lipsum_at_origin(program: &actionc::nir::NirProgram, stock_display: boo
 }
 
 #[atari_test::case]
-fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
+fn plasma_matches_runtime_setup_and_updates_only_the_selected_display_list() {
     use actionc::codegen::CodegenSymbolScope;
 
-    let source = root().join("samples/demoscene/plasma.act");
-    let loaded = actionc::includes::load_compilation(&source, &Default::default()).unwrap();
-    let model = actionc::semantic::analyze_compilation_with_options(
-        &loaded,
-        actionc::semantic::SemanticOptions::modern(),
-    )
-    .unwrap();
-    let program = actionc::nir::optimize_program(&actionc::nir::lower_program(
-        &actionc::semantic::ir::lower_compilation(&loaded, &model),
-    ))
-    .unwrap();
+    let program = nir(include_str!("../../../samples/demoscene/plasma.act"));
+    let setup = nir(include_str!("../../../fixtures/runtime/plasma_startup.act"));
     let name = |part: &str| format!("M_PLASMA_{part}_");
-    let startup = [("BUILDHUES", 3), ("FILLPAGE", 5), ("BUILDDLIST", 5)];
+    let check_homes = |output: &actionc::codegen::CodegenOutput, in_zp: bool| {
+        for (part, count) in [("BUILDHUES", 3), ("FILLPAGE", 5), ("BUILDDLIST", 5)] {
+            let prefix = name(part);
+            let symbols: Vec<_> = output.map.storage_symbols.iter().filter(|s| {
+                matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&prefix))
+            }).collect();
+            assert_eq!(symbols.len(), count, "{part}");
+            assert!(symbols.iter().all(|s| (s.address < 256) == in_zp), "{symbols:?}");
+        }
+    };
     for runtime in atari_test::runtimes!(Runtime) {
+        let reference = mir6502::generate_output_with_config_and_runtime(
+            &setup,
+            0x3000,
+            &Mir6502Config::optimized(),
+            runtime,
+        )
+        .unwrap();
+        check_homes(&reference, true);
+        let (mut original, profile) = support::vm_for(runtime);
+        original
+            .load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&reference))
+            .unwrap();
+        let original = machine::call(original, &mut Observe, reference.run_address, &[]);
+
         let out = mir6502::generate_output_with_config_and_runtime(
             &program,
             0x3000,
@@ -281,16 +295,6 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
                 .unwrap()
                 .address
         };
-        for (part, count) in startup {
-            let symbols: Vec<_> = out.map.storage_symbols.iter().filter(|s| {
-                matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&name(part)))
-            }).collect();
-            assert_eq!(symbols.len(), count, "{runtime:?} {part}");
-            assert!(
-                symbols.iter().all(|s| s.address < 256),
-                "{runtime:?} {symbols:?}"
-            );
-        }
         let inactive = out
             .map
             .storage_symbols
@@ -304,6 +308,17 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
             .unwrap();
+        // All six regions must be ready before the first instruction runs.
+        for (base, size) in [
+            (0x5000, 487), (0x5400, 487), (0x6000, 256),
+            (0x6100, 256), (0x6200, 256), (0x6400, 256),
+        ] {
+            assert_eq!(
+                machine::bytes(&vm, base, size),
+                machine::bytes(&original, base, size),
+                "{runtime:?} at ${base:04X}"
+            );
+        }
         let mut vm = machine::call(vm, &mut Observe, entry("INITPLASMA"), &[]);
         let mut flat_list = vec![0x70; 4];
         flat_list.extend((0..160).flat_map(|_| [0x4f, 0, 0x60]));
@@ -345,18 +360,12 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
         }
     }
 
-    // Relocation over a display list makes the patched data writes overlap
-    // the image. The home trial must roll back in that layout.
+    // The reference uses absolute views, so its code can overlap the patched
+    // store's destination at $5005. The demo's AT segments forbid this.
     let overlap = mir6502::generate_output_with_config_and_runtime(
-        &program, 0x4f80, &Mir6502Config::optimized(), Runtime::Standalone,
+        &setup, 0x4f80, &Mir6502Config::optimized(), Runtime::Standalone,
     ).unwrap();
-    for (part, count) in startup {
-        let symbols: Vec<_> = overlap.map.storage_symbols.iter().filter(|s| {
-            matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&name(part)))
-        }).collect();
-        assert_eq!(symbols.len(), count, "{part}");
-        assert!(symbols.iter().all(|s| s.address >= 256), "{symbols:?}");
-    }
+    check_homes(&overlap, false);
 }
 
 #[atari_test::case]

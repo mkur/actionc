@@ -589,9 +589,9 @@ fn sine_tables_match_manual_and_plasma_without_runtime_code() {
             .0
     }
     let manual = include_str!("../manual/chapters/09-arrays.md").replace("\r\n", "\n");
-    let plasma = include_str!("../samples/demoscene/plasma.act").replace("\r\n", "\n");
+    let plasma = include_str!("../fixtures/runtime/plasma_startup.act").replace("\r\n", "\n");
     let height = listing(&manual, "BYTE ARRAY height(32)=[");
-    let sine64 = listing(&plasma, "BYTE ARRAY sine64(SINE_PERIOD)=[");
+    let sine64 = listing(&plasma, "BYTE ARRAY sine64(64)=[");
     let generated = WAVES.replace("\r\n", "\n");
     let literal = format!(
         "BYTE ARRAY height(32)=[{height}]

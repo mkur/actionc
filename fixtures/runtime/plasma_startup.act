@@ -1,0 +1,97 @@
+; Reference for Plasma before its tables moved to compile time.
+; Keep runtime initialization here for the zero-page placement regression.
+MODULE PLASMA
+USE ATARI.ANTIC
+
+BYTE ARRAY patternA(28)=[$FF $EE $DD $CC $BB $AA $99
+  $88 $77 $66 $55 $44 $33 $22 $11 $22 $33 $44 $55 $66
+  $77 $88 $99 $AA $BB $CC $DD $EE]
+BYTE ARRAY patternB(28)=[$FE $ED $DC $CB $BA $A9 $98
+  $87 $76 $65 $54 $43 $32 $21 $12 $23 $34 $45 $56 $67
+  $78 $89 $9A $AB $BC $CD $DE $EF]
+BYTE ARRAY sine64(64)=[$30 $35 $39 $3E $42 $47 $4B $4E
+  $52 $55 $58 $5A $5C $5E $5F $60
+  $60 $60 $5F $5E $5C $5A $58 $55
+  $52 $4E $4B $47 $42 $3E $39 $35
+  $30 $2B $27 $22 $1E $19 $15 $12
+  $0E $0B $08 $06 $04 $02 $01 $00
+  $00 $00 $01 $02 $04 $06 $08 $0B
+  $0E $12 $15 $19 $1E $22 $27 $2B]
+BYTE ARRAY rampA(256)=$6000,rampB(256)=$6100,sines(256)=$6200,hues(256)=$6400
+BYTE ARRAY dlist_A(1024)=$5000,dlist_B(1024)=$5400
+
+PROC BuildHues()
+  BYTE index,hue,count
+  index=0
+  hue=1
+  WHILE hue<16 DO
+    count=0
+    WHILE count<17 DO
+      hues(index)=hue LSH 4
+      index==+1
+      count==+1
+    OD
+    hue==+1
+  OD
+  hues(index)=$10
+RETURN
+
+PROC FillPage(BYTE ARRAY dst, BYTE ARRAY src, BYTE len)
+  BYTE di,si
+  di=0
+  si=0
+  DO
+    dst(di)=src(si)
+    si==+1
+    IF si=len THEN si=0 FI
+    di==+1
+  UNTIL di=0 OD
+RETURN
+
+PROC BuildDList(BYTE ARRAY dl,CARD nxt)
+  CARD pos
+  BYTE row,blanks
+  pos=0
+  row=0
+  blanks=0
+  WHILE blanks<4 DO
+    dl(pos)=ANTIC.BLANK_8
+    pos==+1
+    blanks==+1
+  OD
+  WHILE row<160 DO
+    dl(pos)=ANTIC.MODE_F_LMS
+    pos==+1
+    dl(pos)=0
+    pos==+1
+    dl(pos)=@rampA RSH 8
+    pos==+1
+    row==+1
+  OD
+  dl(pos)=ANTIC.JVB
+  pos==+1
+  dl(pos)=nxt
+  pos==+1
+  dl(pos)=nxt RSH 8
+RETURN
+
+PROC Main()
+  BuildHues()
+  FillPage(sines,sine64,64)
+  FillPage(rampA,patternA,28)
+  FillPage(rampB,patternB,28)
+  BuildDList(dlist_A,@dlist_B)
+  BuildDList(dlist_B,@dlist_A)
+
+  ; A minimal ApplyWave store. Select list A by patching the high byte
+  ; and write the flat wave's zero displacement to the first LMS operand.
+ASM OPAQUE
+;@actionc reviewed-block-6502 00b781093c62abfc clobbers A
+;@actionc patched-writes $5005
+    lda #$50
+    sta destination+1
+    lda #0
+    sta destination:$5405
+ENDASM
+RETURN
+ENDMODULE
