@@ -469,6 +469,11 @@ crowding the active reference set.
 
 ## Language And Runtime Reference
 
+- [Compile-time generators](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md) -
+  proposed `GENERATOR` and `YIELD` syntax for display lists and sine tables,
+  with read-only arrays and explicit placement of initialized data.
+  - [Implementation plan](Action_2027/COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md) -
+    compiler changes, validation and the Kefrens Mode D migration.
 - [Signed Q8.8 fixed point](FIXED_POINT_Q8_8.md) - embedded library using INT
   storage and LONGINT intermediates, with explicit rounding, wrapping, and
   division faults across all six compiler mode/runtime combinations.
