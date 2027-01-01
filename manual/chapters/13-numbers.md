@@ -64,9 +64,7 @@ MODULE SCOREBOARD
 USE SYS
 
 PROC ShowScore(REAL POINTER points)
-  CARD rounded
-  rounded=CARD(points^)
-  SYS.PrintCE(rounded)
+  SYS.PrintCE(CARD(points^))
 RETURN
 
 PROC Main()
@@ -86,8 +84,9 @@ ENDMODULE
 
 `ShowScore` receives the address of `average`. The expression
 `points^` reads the six bytes there. `CARD(points^)` rounds the
-value to the nearest integer. Only `rounded` gets the whole number,
-so the second line still shows the fraction.
+value to the nearest integer. The printer receives 667. The
+conversion leaves `average` alone, so the second line still
+shows the fraction.
 
 > **Try it.** Replace `2000.0/3` with `666.5`. The scoreboard
 > still shows 667. The second line now reads 666.5.
@@ -103,10 +102,6 @@ is 666.
 The compiler rejects a conversion it can evaluate in advance if
 the constant has a fractional part. For example, `CARD(666.5)`
 is an error. Write `667` if that’s the value you want.
-
-> **Compiler limitation.** In optimized mode, converting a real
-> inside `SYS.PrintCE` can print the wrong score. Assign the result
-> to `rounded` first, as above. See [Appendix H](../resources.md#h-known-limits).
 
 ## Keeping a fraction of a pixel
 

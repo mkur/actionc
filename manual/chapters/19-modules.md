@@ -43,7 +43,7 @@ SCORE 950
 In the project directory, compile just the **root file**, `main.act`.
 
 ```sh
-actionc --wait-for-key ./main.act
+actionc --wait-for-key main.act
 ```
 
 The compiler follows `USE GAME.SCORE` to `game/score.act`.
@@ -54,10 +54,6 @@ Run `main.xex`. As in [Chapter 4](04-structure.md#where-execution-begins),
 the last procedure with code in the root file runs first. `Main` adds
 50 to 900 and passes 950 to `Show`. You get the same line as in
 Chapter 12. This time only `GAME.SCORE` needs `USE SYS`.
-
-> **Compiler limitation.** In both modern modes, `actionc main.act`
-> can report “cannot find module” for a local file. Use `./main.act`
-> as above. See [Appendix H](../resources.md#h-known-limits).
 
 > **Try it.** Change `"SCORE "` to `"POINTS "` in `game/score.act`.
 > Rebuild without editing `main.act`. The line now reads POINTS 950.
@@ -151,7 +147,7 @@ type the command on one line and leave out the backslash.
 
 ```sh
 actionc --module-path ../shared \
-  --wait-for-key ./main.act
+  --wait-for-key main.act
 ```
 
 For `USE GAME.SCORE`, the compiler converts the name to lowercase,

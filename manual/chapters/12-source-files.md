@@ -38,7 +38,7 @@ In the directory containing both files, compile just the **root file**,
 `main.act`. Use this command for each program in this chapter.
 
 ```sh
-actionc --wait-for-key ./main.act
+actionc --wait-for-key main.act
 ```
 
 `INCLUDE` is a **directive**, an instruction to the compiler. The
@@ -226,7 +226,7 @@ Build the program with a listing. Use the default MIR6502 mode
 and standalone runtime.
 
 ```sh
-actionc --wait-for-key --listing main.asm ./main.act
+actionc --wait-for-key --listing main.asm main.act
 ```
 
 Open `main.asm` in a text editor. Find these three entries.
@@ -241,7 +241,7 @@ Why doesn’t `Main` start at `$4000`? With `--wait-for-key` the first
 instructions call `Main`, wait for a key when it returns and then
 return to the loader.
 
-> **Try it.** Add `--origin 0x3800` before `./main.act`, leaving
+> **Try it.** Add `--origin 0x3800` before `main.act`, leaving
 > `ORG $4000` in the file. The listing now gives `$3800` as the origin.
 > Run the new `main.xex`. You should see `BELOW $4000` and 950.
 > Remove the override before using that area for a display.
@@ -283,10 +283,10 @@ root file’s top-level declarations. The first available setting wins.
    code pointer (`$E`) and code base (`$491`).
 4. The Atari default, `$3000`.
 
-> **Compiler limitation.** In optimized mode with the standalone
-> runtime and `--wait-for-key`, a program using `SET $E=$4000` and
-> `SET $491=$4000` can fail to build. Replace that pair with
-> `ORG $4000`. See [Appendix H](../resources.md#h-known-limits).
+In a traditional program, `SET $E=$4000` and `SET $491=$4000`
+set the load address to `$4000`. With `--wait-for-key` the
+launcher starts there. The program’s code and data follow it,
+just as in [Listing 12–4](#choosing-the-load-address).
 
 **Fixed addresses.** Moving the program moves its code and data.
 An address you supply yourself, as in [`BYTE shade=$02C6`](05-variables.md#choosing-storage),

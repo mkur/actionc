@@ -20,23 +20,14 @@ For other targets, see the [65816 emission contract](../docs/MIR65816_EMISSION_C
 
 ## H. Known limits
 
-**Rounding inside a print call.** In [Listing 13–2](chapters/13-numbers.md#getting-a-whole-number),
-replacing the assignment and print call with `SYS.PrintCE(CARD(points^))`
-prints an incorrect score in `--mode optimized` with either runtime.
-MIR6502 prints 667. In both modes, `rounded=CARD(points^)` followed
-by `SYS.PrintCE(rounded)` gives 667 and leaves the average intact.
+**Loop limits.** The backends can differ in when they read a
+variable `FOR` limit. Save a fixed limit with `LET` before the loop.
+Use `WHILE` for a limit that changes during the loop. See
+[Appendix F](action-36.md#loop-limits).
 
-**Local imports.** If `actionc main.act` reports “cannot find module”
-in [Listing 19–1](chapters/19-modules.md#building-the-project),
-use `./main.act` or add `--module-path .` to search the current
-directory. Both work in either modern mode with either runtime.
-
-**Traditional load addresses.** With `--mode optimized --runtime standalone`
-and `--wait-for-key`, inferring the origin from `SET` can produce
-“classic standalone output lost application entry `Main`”. Keep
-`Main` in place. Replace the code pointer and code base settings
-with one [`ORG` directive in the root file](chapters/12-source-files.md#choosing-the-load-address).
-For example, `SET $E=$4000` and `SET $491=$4000` become `ORG $4000`.
+**Checked results.** On the Atari, `?` and `ON` need MIR6502.
+To handle a failure in either modern mode, match the result with
+`CASE` as in [Listing 16–6](chapters/16-variants.md#returning-a-variant-from-a-function).
 
 ## I. Command-line options
 

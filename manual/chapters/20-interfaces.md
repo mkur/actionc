@@ -7,7 +7,7 @@ direct access to the record?
 Keep `best` private. The three routines marked `PUBLIC` form the
 module’s **public interface**. As in [Listing 19–1](19-modules.md),
 save each file under the name in its `; File` comment and compile
-`./main.act`.
+`main.act`.
 
 ### **Listing 20–1.** Keep the highest score
 

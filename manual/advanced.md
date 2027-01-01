@@ -46,5 +46,5 @@ when a new player takes a turn.
 
 > **Building the examples.** Use `actionc --wait-for-key`.
 > In the last two chapters, each `; File` comment starts a new file.
-> Save the files in the directories shown and compile `./main.act`.
+> Save the files in the directories shown and compile `main.act`.
 > Each numbered listing is a separate program.
