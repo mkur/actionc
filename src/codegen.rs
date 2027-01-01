@@ -416,7 +416,7 @@ mod program;
 
 mod output;
 use output::*;
-pub(crate) use output::{WaitForKey, load_file_len};
+pub(crate) use output::{CodeOrigin, WaitForKey, load_file_len};
 pub use output::{format_hex, format_load_file};
 
 mod slot;

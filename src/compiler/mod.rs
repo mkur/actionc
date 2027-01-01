@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::codegen::{
-    CODE_ORIGIN, CodegenOutput, CodegenProfile, format_load_file,
+    CODE_ORIGIN, CodeOrigin, CodegenOutput, CodegenProfile, format_load_file,
     generate_profile_with_origin_and_semir_facts, generate_semir_profile_at_origin,
     generate_semir_profile_with_origin, generate_semir_standalone_profile_at_origin,
 };
@@ -161,7 +161,7 @@ struct ResolvedCompileRequest {
     integer_card_output: bool,
     wait_for_key: bool,
     codegen_source: CodegenSource,
-    origin: Option<u16>,
+    origin: Option<CodeOrigin>,
     target: TargetId,
 }
 
@@ -442,6 +442,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
     let launcher = if request.wait_for_key {
         let origin = request
             .origin
+            .map(|origin| origin.load)
             .unwrap_or_else(|| program_default_origin_from_semir(&semir, CODE_ORIGIN));
         let launcher = crate::codegen::WaitForKey::new(origin);
         let start = launcher.program_origin().map_err(CompileError::configuration)?;
@@ -607,7 +608,7 @@ fn compile_classic(
     if request.runtime == Runtime::Standalone {
         let origin = request
             .origin
-            .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN));
+            .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN).into());
         let mut output =
             generate_semir_standalone_profile_at_origin(semir, origin, request.profile).map_err(
                 |diagnostics| {
@@ -684,6 +685,7 @@ fn compile_mir6502(
 
     let origin = request
         .origin
+        .map(|origin| origin.program)
         .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN));
     let (_, nir) = linked::prepare(semir, plan, request.profile == CodegenProfile::Modern)
         .map_err(CompileError::from_nir_diagnostics)?;
@@ -799,7 +801,7 @@ fn resolve_request(
         backend,
         runtime: request.runtime,
         codegen_source: request.codegen_source,
-        origin: request.origin,
+        origin: request.origin.map(CodeOrigin::from),
         target,
     })
 }

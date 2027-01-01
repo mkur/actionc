@@ -73,13 +73,20 @@ fn start_program(vm: &mut CompilerVm, entry: u16, input: &[u8]) {
     }
 }
 
-fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &str) {
+fn check_program(
+    root: &Path,
+    label: &str,
+    program: &str,
+    input: &str,
+    output: &str,
+    modes: &[CompileMode],
+) {
     let project = Project::write(program);
     let source = project.0.join("main.act");
     let input = atascii_lines(input);
     let expected = atascii_lines(output);
     let mir_only = program.starts_with("; MIR6502\n");
-    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+    for &mode in modes {
         for runtime in atari_test::runtimes!(Runtime) {
             if mir_only && (mode != CompileMode::Mir6502 || runtime != Runtime::Standalone) {
                 continue;
@@ -172,6 +179,24 @@ fn listings(markdown: &str) -> impl Iterator<Item = (&str, String, String)> {
 }
 
 #[atari_test::case]
+fn traditional_load_address_keeps_the_entry_and_data_after_the_launcher() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    check_program(
+        &root,
+        "Chapter 12 SET origin",
+        "SET $E=$4000\nSET $491=$4000\nCARD score=[950]\n\
+         PROC Main()\n  PrintCE(score)\nRETURN\n",
+        "",
+        "950\n",
+        &[
+            CompileMode::Compatibility,
+            CompileMode::Optimized,
+            CompileMode::Mir6502,
+        ],
+    );
+}
+
+#[atari_test::case]
 fn modern_listings_print_the_documented_results() {
     check_listings(false);
 }
@@ -221,6 +246,7 @@ fn check_listings(mir_only: bool) {
                     program,
                     &input,
                     &output,
+                    &[CompileMode::Optimized, CompileMode::Mir6502],
                 );
                 checked += 1;
             }

@@ -325,6 +325,22 @@ pub fn format_hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
+/// The application starts after any launcher reserved at the load address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CodeOrigin {
+    pub(crate) load: u16,
+    pub(crate) program: u16,
+}
+
+impl From<u16> for CodeOrigin {
+    fn from(address: u16) -> Self {
+        Self {
+            load: address,
+            program: address,
+        }
+    }
+}
+
 /// Reserve the launcher before layout. Uninitialized arrays can occupy the
 /// addresses immediately following the last byte of the emitted program.
 pub(crate) struct WaitForKey(Emitter);
@@ -348,11 +364,12 @@ impl WaitForKey {
         Self(code)
     }
 
-    pub(crate) fn program_origin(&self) -> Result<u16, &'static str> {
-        self.0
-            .origin
+    pub(crate) fn program_origin(&self) -> Result<CodeOrigin, &'static str> {
+        let load = self.0.origin;
+        let program = load
             .checked_add(self.0.position() as u16)
-            .ok_or(Self::OVERFLOW)
+            .ok_or(Self::OVERFLOW)?;
+        Ok(CodeOrigin { load, program })
     }
 
     pub(crate) fn prepend(self, output: &mut CodegenOutput) -> Result<(), &'static str> {
