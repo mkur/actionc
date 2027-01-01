@@ -1,6 +1,6 @@
 //! Focused VBXE model driven by actual VM bus events: revision reads,
-//! MEMAC A's 8KB CPU window and palette autoincrement. Scanout, blitting,
-//! interrupts and other MEMAC modes are outside this model.
+//! MEMAC A's 8KB CPU window, palette autoincrement and blitter handshaking.
+//! Pixel transfers, scanout, interrupts and other MEMAC modes are not modeled.
 use actionc_vm::{AddressRange, BusAccess, CompilerVm, VmRunHooks};
 use std::collections::BTreeSet;
 
@@ -11,6 +11,7 @@ pub struct Vbxe {
     pub writes: Vec<(u16, u8)>,
     pub reads: BTreeSet<u16>,
     pub banks: BTreeSet<u8>,
+    pub blitter_status_reads: Vec<u8>,
     device: Option<(u16, u8)>,
     mapped: Option<usize>,
     backing: Vec<u8>,
@@ -26,6 +27,7 @@ impl Vbxe {
         if let Some((base, minor)) = device {
             vm.bus_mut().write(base, 0x10);
             vm.bus_mut().write(base + 1, minor);
+            vm.bus_mut().write(base + 0x13, 0);
         }
         // Preserve ordinary RAM under the window, with BASIC initially enabled.
         vm.bus_mut().write(0xD301, 0xFD);
@@ -43,6 +45,7 @@ impl Vbxe {
             writes: Vec::new(),
             reads: BTreeSet::new(),
             banks: BTreeSet::new(),
+            blitter_status_reads: Vec::new(),
             device,
             mapped: None,
             backing,
@@ -128,14 +131,31 @@ impl VmRunHooks for Vbxe {
         let events = vm.bus().events().to_vec();
         vm.bus_mut().clear_events();
         let (mut remap, mut revisions) = (false, false);
+        let mut blitter_status = None;
         for event in events {
             if event.access == BusAccess::Write {
                 let offset = self.register_write(event.address, event.value)?;
                 remap |= matches!(offset, 0x1E | 0x1F);
                 revisions |= matches!(offset, 0 | 1);
+                if offset == 0x13 {
+                    // START and BUSY share an address but use different bits.
+                    blitter_status = Some((event.value & 1) << 1);
+                }
             } else {
                 self.reads.insert(event.address);
+                if self
+                    .device
+                    .is_some_and(|(base, _)| event.address == base + 0x13)
+                {
+                    self.blitter_status_reads.push(event.value);
+                    // Stay busy for one poll, independent of host timing.
+                    blitter_status = Some(0);
+                }
             }
+        }
+        if let Some(status) = blitter_status {
+            vm.bus_mut().write(self.device.unwrap().0 + 0x13, status);
+            vm.bus_mut().clear_events();
         }
         if revisions {
             // Read/write aliases: video control and XDL ADR0 writes must not

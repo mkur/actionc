@@ -1,38 +1,71 @@
-"""Optional regression test. Requires py65. Tests the 6502 code alone."""
-from py65.devices.mpu6502 import MPU
-from player import BASE, HERE, build, word
-import zlib
+"""Check the compact player and optionally the VBXE Bobs VBI against the stereo stream."""
+from pathlib import Path
 import statistics
+import struct
+import sys
+import zlib
+
+from py65.devices.mpu6502 import MPU
+from player import BASE, HERE, action_include, build, word
 
 raw=zlib.decompress((HERE/'stereo.z').read_bytes())
 segment=build(raw)
 assert segment==(HERE/'stereo.obx').read_bytes()
+assert action_include(raw)==(HERE/'stereo.inc').read_text(encoding='ascii')
+
 class Memory(list):
     def __setitem__(self,k,v):
         if isinstance(k,int) and 0xd200<=k<0xd220:
             self.trace.append((k-0xd200,v))
         super().__setitem__(k,v)
 
-def check(ntsc):
+def check(ntsc, demo=None):
     mem=Memory([0]*65536)
     cpu=MPU(memory=mem)
-    mem[BASE:BASE+len(segment)-6]=segment[6:]
     mem[0xd014]=15 if ntsc else 1
-    def call(addr):
+    def run(start, stop, limit=1500):
         mem.trace=[]
-        mem[0x600:0x603]=bytes([0x20])+word(addr)
-        cpu.pc=0x600
-        start=cpu.processorCycles
-        while cpu.pc!=0x603:
+        cpu.pc=start
+        before=cpu.processorCycles
+        while cpu.pc!=stop:
             cpu.step()
-            assert cpu.processorCycles-start<1500
-        return cpu.processorCycles-start
-    call(BASE)
+            assert cpu.processorCycles-before<limit, hex(cpu.pc)
+        return cpu.processorCycles-before
+
+    if demo is None:
+        mem[BASE:BASE+len(segment)-6]=segment[6:]
+        mem[0x600:0x603]=bytes([0x20])+word(BASE)
+        run(0x600,0x603)
+        assert not any(mem[:256])
+        mem[0x601:0x603]=word(BASE+3)
+        tick_start,tick_stop=0x600,0x603
+    else:
+        # Boot the actual XEX up to SETVBV. X/Y supply the installed address.
+        image=demo.read_bytes()
+        marker,first,last=struct.unpack_from('<HHH',image)
+        assert marker==0xffff
+        assert 0x2000==first<=last<0x9c00  # ANTIC display list
+        # Only the revision and idle status are needed to reach SETVBV.
+        # Pixel transfers and scanout are outside this player test.
+        mem[0xd640:0xd642]=[0x10,0x26]
+        payload=image[6:-6]
+        assert len(payload)==last-first+1
+        assert image[-6:-2]==word(0x2e2)+word(0x2e3)
+        mem[first:last+1]=payload
+        mem[0x11]=0xff  # BREAK key released
+        run(int.from_bytes(image[-2:],'little'),0xe45c,3_000_000)
+        assert cpu.a==6
+        # No foreground frames: even a repeated picture must play a tick.
+        tick_start,tick_stop=cpu.x*256+cpu.y,0xe45f
+
     assert mem.trace==[(1,0),(17,0),(15,3),(31,3)]
+    saved_zp=mem[:256]
+    saved_sp=cpu.sp
     times=[]
     f=0
     for i in range(2*8160*(6 if ntsc else 5)//5):
-        cost=call(BASE+3)
+        cost=run(tick_start,tick_stop)
+        assert cpu.sp==saved_sp
         if ntsc and i%6==5:
             assert not mem.trace
             continue
@@ -44,7 +77,12 @@ def check(ntsc):
         assert mem.trace==expected,(i,f,mem.trace,expected)
         f+=1
         times.append(cost)
-    assert f==16320 and not any(mem[:256])
-    print('NTSC' if ntsc else 'PAL',f,'music ticks, min / mean / max',min(times),round(statistics.mean(times),2),max(times))
-check(False)
-check(True)
+    assert f==16320 and mem[:256]==saved_zp
+    print(demo.name if demo else 'stereo.obx','NTSC' if ntsc else 'PAL',f,
+          'music ticks, min / mean / max',min(times),round(statistics.mean(times),2),max(times))
+
+if __name__ == '__main__':
+    demos = [Path(p) for p in sys.argv[1:]]
+    for image in [None, *demos]:
+        for ntsc in (False, True):
+            check(ntsc, image)

@@ -31,7 +31,8 @@ You can also [build the tools from source](docs/DEVELOPMENT.md).
 
 Download an XEX and load it on your Atari or in an emulator with BASIC
 disabled. You can try these demos without installing the compiler.
-For Spheres, [enable VBXE](samples/vbxe/README.md).
+[Enable VBXE](samples/vbxe/README.md) for Spheres and the VBXE edition of
+Unlimited Bobs. For stereo sound, enable a second POKEY at `$D210`.
 
 <!-- demos:start -->
 
@@ -41,6 +42,7 @@ For Spheres, [enable VBXE](samples/vbxe/README.md).
 |---|---|---|
 | [Kefrens Bars](samples/demoscene/kefrens.act) | Atari XL/XE | [kefrens.xex](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
 | [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Atari XL/XE | [unlimited-bobs.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs.xex) |
+| [Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) | VBXE FX 1.2x, stereo POKEY | [unlimited-bobs-vbxe.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex) |
 | [Plasma](samples/demoscene/plasma.act) | Atari XL/XE | [plasma.xex](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
 | [Landscape](samples/graphics/landscape.act) | Atari XL/XE | [landscape.xex](https://github.com/mkur/actionc/releases/download/nightly/landscape.xex) |
 | [Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) | VBXE FX 1.2x | [spheres_raytracer.xex](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex) |
@@ -142,6 +144,7 @@ or pick a project to explore.
 | [Atari Fuji](samples/atari-fuji-logo.act) | Drawing a logo with lines |
 | [Rainbow](samples/rainbow.act) | Changing colors as the screen is drawn |
 | [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Building animated trails with three screen buffers |
+| [Unlimited Bobs for VBXE](samples/vbxe/README.md#unlimited-bobs) | Drawing 15 patterns with the hardware blitter and playing stereo music |
 | [Mr. Robot](samples/mr-robot/README.md) | Joystick controls, collision detection and sound |
 | [TOMS Navigator](samples/tn/README.md) | A full two-panel file manager |
 | [VBXE ray tracers](samples/vbxe/README.md) | Lighting and reflections on a VBXE-equipped Atari or emulator |

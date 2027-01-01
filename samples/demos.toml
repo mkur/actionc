@@ -8,6 +8,11 @@ name = "Unlimited Bobs"
 source = "demoscene/unlimited-bobs.act"
 
 [[demo]]
+name = "Unlimited Bobs for VBXE"
+source = "demoscene/unlimited-bobs-vbxe.act"
+hardware = "VBXE FX 1.2x, stereo POKEY"
+
+[[demo]]
 name = "Plasma"
 source = "demoscene/plasma.act"
 

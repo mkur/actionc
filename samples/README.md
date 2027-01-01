@@ -72,6 +72,11 @@ and both PAL and NTSC fades. The XEX loads the fixed tables at
 Build with the default MIR6502 standalone settings. Reset the Atari or
 close the emulator to stop the demo.
 
+[Unlimited Bobs for VBXE](demoscene/unlimited-bobs-vbxe.act) draws 15
+patterns across six pages using the VBXE blitter. The live counter sits
+below the overlay, and a second POKEY at `$D210` provides stereo sound.
+See the [screenshots and build instructions](vbxe/README.md#unlimited-bobs).
+
 [Kefrens bars in ANTIC mode D](demoscene/kefrens.act) draws a
 four-color ribbon entirely in Action! using one 40-byte row. ANTIC
 fetches the row once and displays it twice. While ANTIC repeats the
