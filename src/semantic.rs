@@ -5279,6 +5279,7 @@ impl Analyzer {
     fn validate_initializer_elements(&mut self, scope: ScopeId, decl: &VarDecl, entry: &DeclEntry, element_type: ValueType) {
         let errors_before = self.diagnostics.len();
         let exact_array = decl.qualifiers.is_const_array || entry.placement.is_some();
+        let mut placement = None;
         if exact_array {
             if !self.options.compile_time_generators {
                 self.diagnostics.push(Diagnostic::new(entry.span, "CONST arrays and initialized AT arrays require the modern profile"));
@@ -5300,14 +5301,7 @@ impl Analyzer {
                     self.diagnostics.push(Diagnostic::new(address.span, "AT requires a constant 16-bit address"));
                     return;
                 };
-                if let Some(&count) = self.array_lengths.get(&id)
-                    && let Some(width) = self.value_storage_width(&element_type)
-                    && u64::from(base) + u64::from(count) * u64::from(width) > 65536
-                {
-                    self.diagnostics.push(Diagnostic::new(address.span, "initialized AT array crosses the end of the address space"));
-                    return;
-                }
-                self.fixed_array_backing_addresses.insert(id, base);
+                placement = Some((base, address.span));
             }
         }
         let Some(initializer) = &entry.initializer else {
@@ -5595,9 +5589,21 @@ impl Analyzer {
                     return;
                 }
                 if let Some((symbol, values)) = expansion {
+                    // The list now has its final size, including generated values
+                    // and address fragments. A last byte at $FFFF is legal.
+                    let count = values.len() as u32;
+                    if let Some((base, span)) = placement {
+                        let width = self.value_storage_width(&element_type)
+                            .expect("validated generator element type");
+                        if u64::from(base) + u64::from(count) * u64::from(width) > 65536 {
+                            self.diagnostics.push(Diagnostic::new(span,
+                                "initialized AT array crosses the end of the address space"));
+                            return;
+                        }
+                        self.fixed_array_backing_addresses.insert(symbol, base);
+                    }
                     if entry.size.is_none() {
-                        // Expansion checked the byte limit before each append.
-                        self.array_lengths.insert(symbol, values.len() as u32);
+                        self.array_lengths.insert(symbol, count);
                     }
                     self.expanded_initializers.insert(symbol, Expr {
                         kind: ExprKind::InitializerList(values),

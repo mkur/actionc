@@ -534,9 +534,10 @@ or array parameter. Preserve numeric hardware addresses and static address
 selectors. A raw alias, machine block or device can still modify RAM.
 A read-only binding alone never justifies folding or moving a load.
 
-`AT` resolves the constant address of element zero on Atari XEX. Like
-`CONST`, it requires the same explicit count, supported scalar element
-type and exact bracketed list as a generated initializer. A view declared
+`AT` resolves the constant address of element zero on Atari XEX. It uses
+the same inferred or exact count and scalar element types as a generated
+initializer. Check the exclusive end of the completed image against 65,536
+before recording ownership, including for literal-only lists. A view declared
 with `=address` owns no image. A placed declaration remains live even if
 only a numeric address reaches hardware. The verifier checks image extent
 and ownership. Emission checks final collisions with program storage,

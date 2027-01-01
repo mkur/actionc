@@ -240,6 +240,54 @@ fn placement_is_contextual_and_requires_exact_static_images() {
 }
 
 #[atari_test::case]
+fn inferred_placement_matches_the_explicit_image_at_each_origin() {
+    let explicit = include_str!("../fixtures/nir/placed_arrays.act");
+    let inferred = explicit.replace("dataTable(4) AT", "dataTable AT");
+    assert_ne!(explicit, inferred);
+    for mode in MODES {
+        for origin in [0x3000, 0x4234] {
+            let options = || {
+                CompileOptions::for_mode(mode)
+                    .with_runtime(Runtime::Standalone)
+                    .with_origin(origin)
+            };
+            let control = compile(explicit, options()).unwrap();
+            let program = compile(&inferred, options()).unwrap();
+            assert_eq!(program.object_bytes(), control.object_bytes());
+            assert_eq!(
+                records(program.object_bytes())[1],
+                (0x5000, &[1, 2, 0, 0x50][..])
+            );
+            assert!(program.source_listing().contains("ORG $5000"));
+        }
+    }
+    assert!(
+        analyze(&inferred, TargetId::Motorola68000)
+            .unwrap_err()
+            .contains("Atari XEX")
+    );
+}
+
+#[atari_test::case]
+fn inferred_placement_checks_the_exclusive_end_after_expansion() {
+    let source = |tail| {
+        format!(
+            "BYTE GENERATOR Pair() YIELD(7) YIELD(9) RETURN
+         CONST BYTE ARRAY last AT $FFFE=[Pair() {tail}] PROC Main() RETURN"
+        )
+    };
+    let program = compile(&source(""), CompileOptions::for_mode(CompileMode::Mir6502)).unwrap();
+    assert_eq!(records(program.object_bytes())[1], (0xfffe, &[7, 9][..]));
+    for bad in [
+        source("0"),
+        "CARD ARRAY words AT $FFFD=[1 2] PROC Main() RETURN".to_string(),
+    ] {
+        let error = analyze(&bad, TargetId::Atari6502).unwrap_err();
+        assert!(error.contains("crosses the end"), "{error}");
+    }
+}
+
+#[atari_test::case]
 fn final_layout_rejects_collisions_but_permits_views_and_adjacent_records() {
     for mode in MODES {
         let program = |decl: &str, wait| {
@@ -252,6 +300,8 @@ fn final_layout_rejects_collisions_but_permits_views_and_adjacent_records() {
         };
         for (decl, wait) in [
             ("BYTE ARRAY a(2) AT $5000=[1 2], b(1) AT $5001=[3]", false),
+            ("BYTE ARRAY a AT $5000=[1 2], b AT $5001=[3]", false),
+            ("BYTE ARRAY a AT $02E2=[1]", false),
             ("BYTE ARRAY a(1) AT $3000=[1]", false),
             ("BYTE ARRAY a(1) AT $3001=[1]", true),
             ("BYTE ARRAY a(1) AT $02E2=[1]", false),
@@ -268,7 +318,7 @@ fn final_layout_rejects_collisions_but_permits_views_and_adjacent_records() {
             );
         }
         let p = program(
-            "BYTE ARRAY a(2) AT $5000=[1 2], b(1) AT $5002=[3], view(3)=$5000",
+            "BYTE ARRAY a AT $5000=[1 2], b(1) AT $5002=[3], view(3)=$5000",
             false,
         )
         .unwrap();

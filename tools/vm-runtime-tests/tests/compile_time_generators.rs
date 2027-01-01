@@ -86,9 +86,9 @@ fn const_array_reads_observe_external_writes_and_placed_mutable_data_can_change(
     // The second name and the machine block model agents outside the
     // read-only source binding. Neither load may be replaced by a literal.
     let src = "
-CONST BYTE ARRAY data(2) AT $5000=[11 23]
+CONST BYTE ARRAY data AT $5000=[11 23]
 BYTE ARRAY view(2)=$5000
-BYTE ARRAY writable(2) AT $5100=[31 47]
+BYTE ARRAY writable AT $5100=[31 47]
 BYTE i=$600, first=$601, second=$602, third=$603
 PROC Touch()
   view(i)=71
@@ -139,7 +139,7 @@ RETURN";
 fn rebinding_a_placed_word_array_changes_only_its_descriptor() {
     let file = support::Source::new(
         "
-CARD ARRAY table(2) AT $5200=[$2345 $4567]
+CARD ARRAY table AT $5200=[$2345 $4567]
 BYTE ARRAY adr(2) AT $5300=[<table >table]
 CARD before=$0600, after=$0602
 BYTE i=$0604

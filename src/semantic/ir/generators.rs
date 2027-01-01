@@ -395,12 +395,6 @@ impl Analyzer {
                 return None;
             };
             Some(count as usize)
-        } else if entry.placement.is_some() {
-            self.diagnostics.push(Diagnostic::new(
-                span,
-                "initialized AT array requires an explicit constant array size",
-            ));
-            return None;
         } else {
             None
         };
