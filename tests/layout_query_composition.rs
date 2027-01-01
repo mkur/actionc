@@ -62,3 +62,72 @@ fn composed_layout_queries_match_literals_without_folding_runtime_calls() {
         }
     }
 }
+
+#[atari_test::case]
+fn literal_counts_fold_without_resizing_unsized_descriptors() {
+    use actionc::target::TargetId;
+    use actionc::{lexer, nir, parser, semantic};
+
+    let src = format!(
+        "BYTE ARRAY colors=[2 4 6], full=[{}], longer=[{}], padded(4)=[1 2]
+         CARD ARRAY goals=[250 600 900]
+         CONST Count=ELEMENTS(goals), Extent=SIZEOF(goals), Slots=ELEMENTS(padded)
+         CONST AtPage=ELEMENTS(full), PastPage=SIZEOF(longer)
+         PROC Main() colors=padded full=padded longer=padded RETURN",
+        "1 ".repeat(256),
+        "2 ".repeat(257),
+    );
+    let ast = parser::parse(&lexer::tokenize(&src).unwrap()).unwrap();
+    for target in [
+        TargetId::Atari6502,
+        TargetId::Wdc65816Small,
+        TargetId::Wdc65816Native,
+        TargetId::Motorola68000,
+    ] {
+        let options = semantic::SemanticOptions::modern().with_target(target);
+        let model = semantic::analyze_with_options(&ast, options).unwrap();
+        for (name, expected) in [
+            ("Count", 3),
+            ("Extent", 6),
+            ("Slots", 4),
+            ("AtPage", 256),
+            ("PastPage", 257),
+        ] {
+            let id = model
+                .symbols
+                .lookup(model.symbols.global_scope(), name)
+                .unwrap();
+            assert_eq!(model.constants[&id].bits, expected, "{name}");
+        }
+        let program = nir::lower_program(&semantic::ir::lower_program(&ast, &model));
+        nir::verify_program(&program).unwrap();
+        for name in ["goals", "colors", "full", "longer"] {
+            let global = program.globals.iter().find(|g| g.name == name).unwrap();
+            let Some(nir::NirGlobalInit::Descriptor {
+                descriptor_size,
+                size_word,
+                ..
+            }) = &global.init
+            else {
+                panic!("expected pointer cell for {name}");
+            };
+            assert_eq!(
+                *descriptor_size,
+                model.target_layout.data_pointer.size_bytes
+            );
+            assert_eq!(*size_word, None);
+        }
+    }
+}
+
+#[test]
+fn compatibility_keeps_literal_lists_unsized() {
+    let source = "BYTE ARRAY data=[1 2] CARD n PROC Main() n=ELEMENTS(data) RETURN";
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+    let errors = actionc::semantic::analyze(&ast).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.contains("unsized or pointer-backed"))
+    );
+}

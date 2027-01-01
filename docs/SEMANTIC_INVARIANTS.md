@@ -553,6 +553,13 @@ arrays with an explicit length through 256 have an inline base. SemIR marks
 rebound larger arrays, word arrays and initialized unsized arrays with
 `mutable_descriptor` so their initial backing can be replaced at runtime.
 
+For ordinary modern scalar arrays initialized by a bracketed literal
+list without a bound, `ELEMENTS` counts the initial elements and `SIZEOF`
+counts their bytes. Both fold during semantic analysis. Keep that count
+separate from the storage bound. An existing pointer cell stays assignable
+and keeps its original width. After rebinding, neither query establishes
+the capacity of the new destination.
+
 Indexing an array produces an assignable element place:
 
 - `a(i)` / indexed syntax over a `BYTE ARRAY` has type `BYTE`;

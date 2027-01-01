@@ -736,6 +736,9 @@ struct Analyzer {
     lexical_blocks: Vec<SemanticLexicalBlock>,
     array_symbols: HashSet<SymbolId>,
     array_lengths: HashMap<SymbolId, u32>,
+    // Omitted bounds on ordinary lists retain their unsized descriptor and
+    // rebindable base. Only layout queries refer to the initial element count.
+    literal_array_counts: HashMap<SymbolId, u32>,
     array_shapes: HashMap<SymbolId, ArrayShape>,
     fields: Vec<SemanticField>,
     field_lookup: HashMap<String, HashMap<String, FieldId>>,
@@ -830,6 +833,7 @@ impl Analyzer {
             lexical_blocks: Vec::new(),
             array_symbols: HashSet::new(),
             array_lengths: HashMap::new(),
+            literal_array_counts: HashMap::new(),
             array_shapes: HashMap::new(),
             fields: Vec::new(),
             field_lookup: HashMap::new(),
@@ -3247,6 +3251,12 @@ impl Analyzer {
         })
     }
 
+    fn array_query_count(&self, symbol: SymbolId) -> Option<u32> {
+        self.array_lengths.get(&symbol)
+            .or_else(|| self.literal_array_counts.get(&symbol))
+            .copied()
+    }
+
     fn layout_size_of(&mut self, scope: ScopeId, operand: &Expr) -> Option<u64> {
         match self.classify_subject(scope, operand) {
             subject::SemSubject::TypeRef(type_ref) => self
@@ -3262,7 +3272,7 @@ impl Analyzer {
                 if let subject::SemPlaceKind::Symbol(symbol) = place.kind
                     && self.array_symbols.contains(&symbol)
                 {
-                    let Some(length) = self.array_lengths.get(&symbol).copied() else {
+                    let Some(length) = self.array_query_count(symbol) else {
                         self.diagnostics.push(Diagnostic::new(
                             operand.span,
                             "SIZEOF requires a statically sized array object",
@@ -3314,9 +3324,7 @@ impl Analyzer {
             ));
             return None;
         }
-        self.array_lengths
-            .get(&symbol)
-            .copied()
+        self.array_query_count(symbol)
             .map(u64::from)
             .or_else(|| {
                 self.diagnostics.push(Diagnostic::new(
@@ -5269,6 +5277,7 @@ impl Analyzer {
     }
 
     fn validate_initializer_elements(&mut self, scope: ScopeId, decl: &VarDecl, entry: &DeclEntry, element_type: ValueType) {
+        let errors_before = self.diagnostics.len();
         let exact_array = decl.qualifiers.is_const_array || entry.placement.is_some();
         if exact_array {
             if !self.options.compile_time_generators {
@@ -5588,6 +5597,16 @@ impl Analyzer {
                         span: initializer.span,
                         text: initializer.text.clone(),
                     });
+                } else if self.options.compile_time_generators
+                    && decl.storage == VarStorage::Array
+                    && entry.size.is_none() && entry.dimensions.is_empty()
+                    && element_type.as_scalar().is_some()
+                    && self.diagnostics.len() == errors_before
+                    && let Some(id) = self.symbols.lookup_exact(scope, &entry.name)
+                    && self.symbols.symbols[id.0].class == SymbolClass::Array
+                {
+                    // The initializer byte extent was checked above.
+                    self.literal_array_counts.insert(id, elements.len() as u32);
                 }
             }
             ExprKind::CString(bytes) if decl.storage == VarStorage::Array => {
