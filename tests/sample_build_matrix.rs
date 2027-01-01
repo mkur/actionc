@@ -425,7 +425,7 @@ fn sample_catalog() -> Vec<SampleSpec> {
             },
         },
         SampleSpec {
-            path: "samples/demoscene/kefrens-mode-d.act",
+            path: "samples/demoscene/kefrens.act",
             role: SampleRole::Executable {
                 builds: vec![
                     experimental(ActionCart).avoiding(0x5000, 0x5FFF)

@@ -301,7 +301,7 @@ CONST BYTE ARRAY heights(32) AT $5500=[SineWave(8,4)]
 
 The first declaration gives a name to bytes already in memory.
 The second loads the 32 heights at `$5500–$551F`. Moving the main
-program leaves the table in place. The [Kefrens demo](../../samples/demoscene/kefrens-mode-d.act)
+program leaves the table in place. The [Kefrens demo](../../samples/demoscene/kefrens.act)
 uses two such tables and a generated display list. Its final three
 bytes are `ANTIC.JVB <displayList >displayList`. The last two bytes
 point back to the first instruction.

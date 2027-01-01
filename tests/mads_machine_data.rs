@@ -136,7 +136,7 @@ fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
 #[ignore = "requires MADS on PATH or ACTIONC_MADS"]
 fn numeric_display_list_preserves_relative_bytes_and_split_address() {
     check_relocated_display_list("fixtures/listing/mads_display_list.act");
-    check_relocated_display_list("samples/demoscene/kefrens-mode-d.act");
+    check_relocated_display_list("samples/demoscene/kefrens.act");
     check_relocated_display_list("samples/toolkit/modern/MUSIC.DEM");
 }
 

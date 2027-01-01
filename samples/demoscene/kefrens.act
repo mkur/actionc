@@ -7,10 +7,13 @@ USE ATARI.ANTIC
 USE ATARI.GTIA
 USE ATARI.OS
 
-CONST BYTE BLANKS=3, FIRST_LINE=8+8*BLANKS, ROWS=96, WIDTH=40
-CONST CARD LIST_BASE=$5000, LINE_BASE=$5400, PAGE_SIZE=256
+; Choose a free 4 KiB block on a 1 KiB boundary for the display list,
+; scanline, positions and lookup tables.
+CONST CARD DATA_BASE=$5000
+CONST CARD LIST_BASE=DATA_BASE, LINE_BASE=DATA_BASE+$0400
 
-CONST CARD LIST_SIZE=BLANKS+3*ROWS+3
+CONST BYTE BLANKS=3, FIRST_LINE=8+8*BLANKS, ROWS=96, WIDTH=40
+CONST CARD LIST_SIZE=BLANKS+3*ROWS+3, PAGE_SIZE=256
 
 BYTE GENERATOR RepeatedRows(BYTE count, CARD screen)
   BYTE i
@@ -29,22 +32,25 @@ CONST BYTE ARRAY displayList(LIST_SIZE) AT LIST_BASE=[
 ; Four views of one display row let Raster write a stroke at one column.
 BYTE ARRAY line0(WIDTH)=LINE_BASE,line1(WIDTH-1)=LINE_BASE+1,
            line2(WIDTH-2)=LINE_BASE+2,line3(WIDTH-3)=LINE_BASE+3
-BYTE ARRAY positions(ROWS)=$5440
+BYTE ARRAY positions(ROWS)=DATA_BASE+$0440
 
 ; Precompute the stroke tables for each horizontal position.
 ; Page alignment keeps every indexed read at four cycles.
 CONST BYTE POSITION_COUNT=137, MARGIN=6
-BYTE ARRAY byteColumn(POSITION_COUNT)=$5900
+BYTE ARRAY byteColumn(POSITION_COUNT)=DATA_BASE+$0900
 
 ; leftMask and rightMask are AND masks for the first and last bytes.
 ; For each pixel, 11 keeps the old color and 00 clears it for the stroke.
-BYTE ARRAY leftMask(POSITION_COUNT)=$5A00,rightMask(POSITION_COUNT)=$5B00
+BYTE ARRAY leftMask(POSITION_COUNT)=DATA_BASE+$0A00,
+           rightMask(POSITION_COUNT)=DATA_BASE+$0B00
 
 ; stroke0(x) through stroke3(x) hold the four bytes of the stroke shifted
 ; into place for position x. Each byte packs four 2-bit color indices.
 ; The GTIA palette registers set the actual colors.
-BYTE ARRAY stroke0(POSITION_COUNT)=$5C00,stroke1(POSITION_COUNT)=$5D00,
-           stroke2(POSITION_COUNT)=$5E00,stroke3(POSITION_COUNT)=$5F00
+BYTE ARRAY stroke0(POSITION_COUNT)=DATA_BASE+$0C00,
+           stroke1(POSITION_COUNT)=DATA_BASE+$0D00,
+           stroke2(POSITION_COUNT)=DATA_BASE+$0E00,
+           stroke3(POSITION_COUNT)=DATA_BASE+$0F00
 
 ; Each odd stride visits all 256 phases before the byte wraps.
 BYTE GENERATOR SineWave(BYTE stride,radius)
@@ -57,8 +63,8 @@ BYTE GENERATOR SineWave(BYTE stride,radius)
   OD
 RETURN
 
-CONST BYTE ARRAY fast(PAGE_SIZE) AT $5500=[SineWave(13,22)]
-CONST BYTE ARRAY slow(PAGE_SIZE) AT $5700=[SineWave(3,46)]
+CONST BYTE ARRAY fast(PAGE_SIZE) AT DATA_BASE+$0500=[SineWave(13,22)]
+CONST BYTE ARRAY slow(PAGE_SIZE) AT DATA_BASE+$0700=[SineWave(3,46)]
 BYTE fastPhase,frame
 
 BYTE shadow,body

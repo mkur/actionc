@@ -200,7 +200,7 @@ additional source annotations or new NIR operation.
 ### Machine instructions
 
 Cross-register loads are implemented. The memory-bound comparison
-remains a proposal for a separate loop shape. The [mode D loop](../samples/demoscene/kefrens-mode-d.act)
+remains a proposal for a separate loop shape. The [mode D loop](../samples/demoscene/kefrens.act)
 compares its row counter with the immediate bound 96. The
 [mode E experiment](../experiments/kefrens-mode-e/README.md) also uses
 an immediate comparison.

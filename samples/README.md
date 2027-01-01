@@ -63,7 +63,7 @@ demo declares `ORG $8000`, keeping the program above its three fixed screen
 buffers. Compile with `--runtime standalone`; an explicit `--origin` remains
 available when deliberately overriding the source placement.
 
-[Kefrens bars in ANTIC mode D](demoscene/kefrens-mode-d.act) draws a
+[Kefrens bars in ANTIC mode D](demoscene/kefrens.act) draws a
 four-color ribbon entirely in Action! using one 40-byte row. ANTIC
 fetches the row once and displays it twice. While ANTIC repeats the
 row from its internal buffer, the CPU paints the next stroke in RAM.
@@ -71,13 +71,14 @@ The compiler builds the display list and both sine tables with
 `GENERATOR` and `YIELD`. Three `CONST` arrays place them at `$5000`,
 `$5500` and `$5700` in the XEX.
 See the [stroke layout and timing notes](../docs/KEFRENS_MODE_D.md).
-Use MIR6502 at the default origin to leave `$5000–$5FFF` free for the
-display list, row and lookup tables. Press any key to exit.
+The default layout reserves `$5000–$5FFF` for display data. To move it,
+set `DATA_BASE` to the start of a free 4 KiB block aligned to 1 KiB.
+Press any key to exit.
 
 ```sh
 cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \
-  -o kefrens-mode-d.xex samples/demoscene/kefrens-mode-d.act
-atari800 -xl -nobasic -run kefrens-mode-d.xex
+  -o kefrens.xex samples/demoscene/kefrens.act
+atari800 -xl -nobasic -run kefrens.xex
 ```
 
 [Mirrored Kefrens bars](demoscene/kefrens-bars.act) draws a ribbon that folds up
@@ -98,8 +99,8 @@ The wave pointers use `$E0–$E3`. Press any key to restore the previous display
 
 ```sh
 cargo run --release --bin actionc -- --mode mir6502 --runtime standalone \
-  -o kefrens.xex samples/demoscene/kefrens-bars.act
-atari800 -xl -nobasic -run kefrens.xex
+  -o kefrens-bars.xex samples/demoscene/kefrens-bars.act
+atari800 -xl -nobasic -run kefrens-bars.xex
 ```
 
 The [VM test](../tools/vm-runtime-tests/tests/kefrens.rs) checks the display

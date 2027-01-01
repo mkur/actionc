@@ -2,7 +2,7 @@
 
 **Status — slices 0–7 implemented.** The modern profile supports generated
 initializers and read-only arrays across targets. Initialized `AT` placement
-uses Atari XEX records. The [Mode D demo](../../samples/demoscene/kefrens-mode-d.act)
+uses Atari XEX records. The [Mode D demo](../../samples/demoscene/kefrens.act)
 loads a 294-byte display list and two 256-byte sine tables directly.
 See the [measurements](../KEFRENS_MODE_D.md#timing-and-checks) and
 [placement tests](../../tests/placed_arrays.rs).
@@ -212,7 +212,7 @@ The baseline is `feature/kefrens-bars` at `95d277a6`, including the
 from `0869c066`. Keep the mirrored GTIA demo and its tests intact.
 
 1. **Display list only.** Replace the view and `BuildList` in
-   `samples/demoscene/kefrens-mode-d.act` with the placed read-only list.
+   `samples/demoscene/kefrens.act` with the placed read-only list.
    Keep the original motion and pixel reference. Assert the one-KiB ANTIC
    boundary in the demo test. Extend the range checks in
    `tests/sample_build_matrix.rs` to allow exactly the expected data

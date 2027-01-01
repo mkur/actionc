@@ -274,7 +274,7 @@ fn run_cycle(demo: Demo, options: CompileOptions) -> (usize, Timing) {
     // The mirrored loop starts painting immediately. The pixel loops
     // issue their third wait inside Raster after selecting the first stroke.
     let (file, mode, priority, lead_waits) = match demo {
-        Demo::GeneratedD => ("samples/demoscene/kefrens-mode-d.act", 0x4d, 0, 2),
+        Demo::GeneratedD => ("samples/demoscene/kefrens.act", 0x4d, 0, 2),
         Demo::ExperimentalD => ("experiments/kefrens-mode-e/kefrens-mode-d.act", 0x4d, 0, 2),
         Demo::ExperimentalE => ("experiments/kefrens-mode-e/kefrens-mode-e.act", 0x4e, 0, 2),
         Demo::Mirrored => ("samples/demoscene/kefrens-bars.act", 0x4f, 0x80, 3),

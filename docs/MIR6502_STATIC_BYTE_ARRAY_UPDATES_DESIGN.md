@@ -184,6 +184,6 @@ lookups, takes at most 40 cycles.
    and `-O3`. Require all 192 visible lines over 256 frames, the exact
    source wait values, display restoration, no interval above 60 cycles
    and matching PAL and NTSC output before retiring the assembly.
-5. Check the [mode D raster](../samples/demoscene/kefrens-mode-d.act)
+5. Check the [mode D raster](../samples/demoscene/kefrens.act)
    against its separate budgets for repeat and fetch. Require all four
    writes during the repeat and none during the fetch.

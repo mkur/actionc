@@ -5,7 +5,7 @@ Each `YIELD` contributes one value. The first consumer is a bracketed array
 initializer, which runs the generator during compilation. The
 [writable display list](../../fixtures/runtime/compile_time_generators.act)
 and [integer sine tables](../../fixtures/runtime/generated_sine.act)
-use ordinary writable storage. [Kefrens Mode D](../../samples/demoscene/kefrens-mode-d.act)
+use ordinary writable storage. [Kefrens Mode D](../../samples/demoscene/kefrens.act)
 combines `CONST` arrays and `AT` placement in an Atari XEX.
 
 The [implementation plan](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md)
@@ -36,7 +36,8 @@ CPU a scanline to paint the next stroke.
 ```action
 USE ATARI.ANTIC
 
-CONST CARD LIST_BASE=$5000, LINE_BASE=$5400
+CONST CARD DATA_BASE=$5000
+CONST CARD LIST_BASE=DATA_BASE, LINE_BASE=DATA_BASE+$0400
 CONST BYTE BLANKS=3, ROWS=96
 CONST CARD LIST_SIZE=BLANKS+3*ROWS+3
 
@@ -68,9 +69,9 @@ also allocates a descriptor for the array.
 | 3–290 | 288 | `4D 00 54` repeated 96 times |
 | 291–293 | 3 | `41 00 50` |
 
-Moving the list to `$6000` changes the last three bytes to `41 00 60`.
-All 96 row addresses still point at `$5400`. The generator never needs
-the list's final address.
+Changing `DATA_BASE` to `$6000` moves the row to `$6400`. The generator
+then emits `4D 00 64` for each row, and the address selectors change the
+last three bytes to `41 00 60`. The generator only needs the row address.
 
 At the original base of `$5000`, the last byte is at `$5125`. The entire list fits in one 1 KiB ANTIC
 display-list region. Checking that hardware constraint belongs to the
@@ -111,11 +112,11 @@ and [Plasma](../../samples/demoscene/plasma.act). To duplicate a period,
 write `[SineWave(13,22) SineWave(13,22)]` in a 512-element array.
 Each call starts with fresh locals.
 
-Kefrens uses the same generator at two fixed addresses.
+Kefrens places both tables at page-aligned offsets from `DATA_BASE`.
 
 ```action
-CONST BYTE ARRAY fast(256) AT $5500=[SineWave(13,22)]
-CONST BYTE ARRAY slow(256) AT $5700=[SineWave(3,46)]
+CONST BYTE ARRAY fast(256) AT DATA_BASE+$0500=[SineWave(13,22)]
+CONST BYTE ARRAY slow(256) AT DATA_BASE+$0700=[SineWave(3,46)]
 ```
 
 ### Integer trigonometry
@@ -178,7 +179,7 @@ occupies 1,492 XEX bytes. The two 256-byte tables and the 294-byte list
 load directly into their final locations.
 
 The following **literal-array experiments** used the Mode D sample at
-`95d277a6` on `feature/kefrens-bars`, in `samples/demoscene/kefrens-mode-d.act`.
+`95d277a6` on `feature/kefrens-bars`.
 The display list was still built at startup. The compiler chose the literal
 tables' addresses. These results isolate the wave-table decision and give
 no size guarantee for the final placed program.

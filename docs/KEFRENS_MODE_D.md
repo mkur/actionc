@@ -1,10 +1,15 @@
 # Kefrens bars in ANTIC mode D
 
-The [pure Action! sample](../samples/demoscene/kefrens-mode-d.act) draws a
+The [pure Action! sample](../samples/demoscene/kefrens.act) draws a
 four-color ribbon on 192 scanlines using one 40-byte row at `$5400`.
 Each of the 96 display list entries points to this row. ANTIC fetches
 it once and repeats it from its internal buffer. This gives the CPU
 time to paint the next stroke in RAM while the current one is visible.
+
+To move the display data, change `DATA_BASE` in the sample. Choose a free
+4 KiB block starting on a 1 KiB boundary. This keeps the display list
+inside one ANTIC block and the lookup tables on page boundaries.
+The addresses below use the default `DATA_BASE` of `$5000`.
 
 ## Drawing a stroke
 
