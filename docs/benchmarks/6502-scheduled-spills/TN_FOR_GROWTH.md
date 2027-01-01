@@ -12,8 +12,9 @@ recovered **36 bytes** while keeping all 15 captures. The subsequent
 [scratch fix](TN_FOR_LIMIT.md#standalone-results) saved four more,
 leaving [101 extra bytes](#remaining-101-bytes) at `46047633`.
 [Keeping Window's limits in X](#window-limits-in-x) recovered another
-19 bytes. TN now occupies **9,275 bytes** at `-O2`, **82 bytes** above
-the 9,193-byte pre-capture image.
+19 bytes. [The two Instr changes](#instr-scans-with-a-register-limit)
+saved 12 more. TN now occupies **9,263 bytes** at `-O2`, **70 bytes**
+above the 9,193-byte pre-capture image.
 
 The [FOR optimization plan](../../FOR_LOOP_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
 also examines when the compiler can omit a wrap guard or reuse the
@@ -190,7 +191,7 @@ were 568.1 → 564.8 ms and 876.4 → 879.8 ms respectively.
 
 At `$2C00` the final TN image matched the selective cycle counts above.
 At `$2C24` the 64-file panel test again took 634,097 cycles. The
-[Instr watchpoints](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs#L976-L1004)
+[Instr watchpoints](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs#L980-L1008)
 checked the length read and every character through the first match
 or the end, including a 255-byte string crossing a page. TN menu,
 directory, panel and copy checks passed in all three modes. At this point
@@ -284,3 +285,79 @@ four cases. These cycle counts use standalone TN at `-O2` and origin `$2C00`.
 Code placement affects the timings outside `Window`. Moving the smaller
 image forward 19 bytes to `$2C13` restored the old panel and copy counts.
 The menu replay then took 60,331 cycles and the 12 × 6 window took 5,893.
+
+## Instr scans with a register limit
+
+[Instr](../../../samples/tn/modern/TN.ACT#L94-L100) reads the length byte
+once, then reads each character up to the first match or the end of
+the string. It returns zero on a miss. The VM cases below start the
+string at `$71FE` to exercise indexing across a page.
+
+1. With `8a7f2613`, the [pointer matcher](../../../src/mir6502/materialize/pointer_retention/direct.rs#L124-L242)
+   can use the parameter pair directly when X still holds its high
+   byte. Removing `LDA s`, `STA $AC` and `STX $AD` from the loop saves
+   six bytes and nine cycles per character.
+2. With `9999fef4`, [early register selection](../../../src/mir6502/materialize/limit_register.rs#L230-L340)
+   keeps the length in X. The entry store becomes TAX, the test loses
+   its absolute reload and the private cell disappears. That saves
+   five more code bytes and one data byte.
+
+The order matters. After pointer retention the compiler already treats
+X as preserved by `Instr`. Its caller `Handle` has a path where the compiler
+cannot prove X dead. Choosing X before publishing callee facts lets
+callers account for the clobber. It also stops parameter forwarding
+from using X for the pointer high byte in the loop. The ordinary
+two-byte pointer matcher can then remove the complete copy. The first
+rule remains available to scans that keep the pointer high byte in X.
+
+```asm
+    LDY #0
+    LDA (param_Instr_s),Y
+    TAX
+test
+    CPX global_i
+    BCC miss
+    LDY global_i
+    LDA (param_Instr_s),Y
+```
+
+At `-O2` and origin `$2C00`, `Instr` went from 59 to 53 to 48 code bytes.
+The [watchpoints](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs#L980-L1008)
+checked each address in order, the number of reads and the return value.
+The overflow guard still stops the counter at 255.
+
+| Scan in VM cycles | Before | Direct pointer | Direct pointer and X |
+|---|---:|---:|---:|
+| Empty | 46 | 46 | 40 |
+| One character, match | 68 | 59 | 53 |
+| 16 characters, match at 3 | 162 | 135 | 121 |
+| 254 characters, miss | 11,984 | 9,698 | 8,676 |
+| 255 characters, match at 255 | 12,006 | 9,711 | 8,689 |
+| 255 characters, miss | 12,014 | 9,719 | 8,697 |
+
+| Standalone XEX | `d05457a1` | `8a7f2613` | `9999fef4` |
+|---|---:|---:|---:|
+| TN `-Os` | 8,928 | 8,922 | 8,916 |
+| TN `-O2` | 9,275 | 9,269 | 9,263 |
+| TN `-O3` | 9,266 | 9,259 | 9,253 |
+| TNDBG `-Os` | 11,563 | 11,557 | 11,551 |
+| TNDBG `-O2` | 12,285 | 12,279 | 12,273 |
+| TNDBG `-O3` | 12,277 | 12,270 | 12,264 |
+
+At `-O3` the layout also shortened `Path` in TN and `Draw` in TNDBG by
+one byte each. The other 90 standalone builds stayed byte-identical.
+The optimized NIR listings matched for all 32 programs at `-O2`.
+TN and TNDBG still used one materialization each, with no zero-page
+fallbacks, inlining trials or loop layout trials. A standalone replay
+of the command dispatch cases passed for both programs at all three
+optimization levels, including the empty directory and repeated commands.
+
+The menu replay still took 60,403 cycles. Panel setup saved 40 cycles
+and the long copy saved 28. A 12 × 6 window took 5,915 cycles, up 11.
+Changing the origin to `$2C0C` brought that window down to 5,897 and
+restored the earlier panel and copy counts. The scan timings held
+at both origins.
+
+The remaining **70 bytes** at `-O2` comprise 59 bytes of code and
+eleven data bytes. All 15 limits retain single evaluation. Four use
+X, including the three in `Window`.
