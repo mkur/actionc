@@ -1,0 +1,46 @@
+TYPE Node=VARIANT [END LINK [BYTE value Node POINTER tail]]
+TYPE Item=[BYTE value]
+TYPE Slot=[BYTE before Item item BYTE after]
+Node first,second,stop
+Node POINTER root
+Slot ARRAY output(2)
+BYTE count,total
+
+PROC Walk()
+  Node POINTER cursor
+  cursor=root
+  DO
+    IF cursor=NULL THEN RETURN FI
+    CASE cursor^ OF
+    WHEN Node.END THEN RETURN
+    WHEN Node.LINK(v,next) THEN
+      total==+v
+      cursor=next
+    ESAC
+  OD
+RETURN
+
+PROC Fill()
+  Slot POINTER dest
+  Item source
+  BYTE i
+  dest=@output(0)
+  i=0
+  WHILE i<count DO
+    IF dest=NULL THEN RETURN FI
+    source.value=total+i
+    dest(i).item=source
+    i==+1
+  OD
+RETURN
+
+PROC Main()
+  stop=Node.END
+  second=Node.LINK(3,@stop)
+  first=Node.LINK(4,@second)
+  IF count=0 THEN root=NULL
+  ELSEIF count=1 THEN root=@second
+  ELSE root=@first FI
+  Walk()
+  Fill()
+RETURN

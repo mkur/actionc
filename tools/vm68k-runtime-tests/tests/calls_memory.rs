@@ -319,3 +319,73 @@ fn array_indices_keep_all_32_bits_above_64k() {
         assert_eq!(vm.read_scalar(image.symbol("result").unwrap()).unwrap(), 77);
     }
 }
+
+#[test]
+fn raw_card_and_native_pointer_results_keep_their_full_address() {
+    let source = common::Source::new(
+        r#"
+CONST CARD NIL=0
+CONST CARD HIGH_BIT=$8001
+BYTE storage,calls
+CARD input
+BYTE POINTER empty,contextual,high,direct,indirect,realAddress
+BYTE POINTER FUNC POINTER callback()
+CARD FUNC Read()
+  calls==+1
+RETURN(input)
+BYTE POINTER FUNC FromCard() RETURN(Read())
+BYTE POINTER FUNC FromConstant() RETURN(HIGH_BIT)
+BYTE POINTER FUNC None() RETURN(NIL)
+BYTE POINTER FUNC NullValue() RETURN(NULL)
+BYTE POINTER FUNC Address() RETURN(@storage)
+PROC Main()
+  empty=None()
+  contextual=NullValue()
+  high=FromConstant()
+  direct=FromCard()
+  callback=@FromCard
+  indirect=callback()
+  callback=@Address
+  realAddress=callback()
+RETURN
+"#,
+    );
+    for optimize in [false, true] {
+        let image = compile_file(
+            &source.0,
+            &NativeCompileOptions {
+                optimize,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .image;
+        let address = image.symbol("storage").unwrap().address().unwrap();
+        assert!(address > 0xffff);
+        for input in [0, 0x8001, 0xffff] {
+            let mut vm = Machine::from_image(&image).unwrap();
+            vm.write_scalar(image.symbol("input").unwrap(), input)
+                .unwrap();
+            for name in ["empty", "contextual", "direct", "indirect"] {
+                vm.write_scalar(image.symbol(name).unwrap(), u32::MAX)
+                    .unwrap();
+            }
+            vm.run(10_000).assert_completed();
+            for (name, expected) in [
+                ("empty", 0),
+                ("contextual", 0),
+                ("high", 0x8001),
+                ("direct", input),
+                ("indirect", input),
+                ("realAddress", address),
+                ("calls", 2),
+            ] {
+                assert_eq!(
+                    vm.read_scalar(image.symbol(name).unwrap()).unwrap(),
+                    expected,
+                    "{optimize}/{input:#x}/{name}"
+                );
+            }
+        }
+    }
+}

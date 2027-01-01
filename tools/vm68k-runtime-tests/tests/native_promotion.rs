@@ -96,3 +96,44 @@ PROC Main() result=Sum(count) RETURN\n",
         }
     }
 }
+
+#[test]
+fn aggregate_copy_loops_preserve_cursor_index_and_neighboring_bytes() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/native/promotion_copies.act");
+    for (optimize, promotion) in [
+        (false, NirPromotionPolicy::NativeLoops),
+        (true, NirPromotionPolicy::Conservative),
+        (true, NirPromotionPolicy::NativeLoops),
+    ] {
+        let image = compile_file(
+            &source,
+            &NativeCompileOptions {
+                optimize,
+                promotion,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .image;
+        let output = image.symbol("output").unwrap().array.as_ref().unwrap();
+        assert_eq!((output.count, output.stride), (Some(2), 3));
+        let base = output.backing_address.unwrap();
+        for (count, total, first, second) in [(0, 0, 11, 12), (1, 3, 3, 12), (2, 7, 7, 8)] {
+            let mut vm = Machine::from_image(&image).unwrap();
+            vm.write_scalar(image.symbol("count").unwrap(), count)
+                .unwrap();
+            vm.cpu.mem.write(base, &[41, 11, 42, 43, 12, 44]).unwrap();
+            vm.run(10_000).assert_completed();
+            assert_eq!(
+                vm.read_scalar(image.symbol("total").unwrap()).unwrap(),
+                total
+            );
+            assert_eq!(
+                vm.cpu.mem.bytes(base, 6).unwrap(),
+                [41, first, 42, 43, second, 44],
+                "{optimize}/{promotion:?}/{count}"
+            );
+        }
+    }
+}

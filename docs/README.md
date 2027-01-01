@@ -136,6 +136,9 @@ crowding the active reference set.
     P0 and P1 priorities, runtime gaps and code size measurements.
 - [MIR68K_EXECUTION_CONTRACT.md](MIR68K_EXECUTION_CONTRACT.md)
   - stable storage and control-flow facts, native ABI metadata, and verifier guarantees.
+- [MIR68K_MODERN_LANGUAGE_QUALIFICATION_PLAN.md](MIR68K_MODERN_LANGUAGE_QUALIFICATION_PLAN.md)
+  - P0 fixes for aggregate copies during loop promotion and native pointer
+    returns, with permanent bare and Amiga execution tests.
 - [MIR68K_AMIGA_EXECUTABLE_IMPLEMENTATION_PLAN.md](MIR68K_AMIGA_EXECUTABLE_IMPLEMENTATION_PLAN.md)
   - implemented runtime adapters, relocatable HUNK output, Shell startup and
     console I/O; the AmigaOS 3.1 smoke run passed in vAmiga.

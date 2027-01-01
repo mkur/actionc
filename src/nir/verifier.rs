@@ -971,6 +971,22 @@ impl NirVerifier {
                     &temp_facts,
                 );
             }
+            if routine.activation == NirActivationModel::NativeReentrant
+                && let NirTerminator::Return(result) = &block.terminator
+                && let Some(expected) = routine.signature.result.as_ref().filter(|ty| ty.kind.is_pointer())
+                && !matches!(result,
+                    Some(NirValue::Null { ty }
+                        | NirValue::AddressConst { ty, .. }
+                        | NirValue::StaticAddr { ty, .. }
+                        | NirValue::Temp { ty, .. })
+                        if ty.kind == expected.kind && ty.width == expected.width)
+            {
+                self.diagnostics.push(NirDiagnostic::block(
+                    &routine.name,
+                    &block.label,
+                    "native data-pointer return requires a typed pointer matching the routine result",
+                ));
+            }
             match &block.terminator {
                 NirTerminator::Open => self.diagnostics.push(NirDiagnostic::block(
                     &routine.name,

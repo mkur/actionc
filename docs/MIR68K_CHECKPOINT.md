@@ -115,6 +115,10 @@ output and the 68K variant fault adapter are already implemented.
 
 ## Resume priorities
 
+The [P0 qualification](MIR68K_MODERN_LANGUAGE_QUALIFICATION_PLAN.md)
+completed the first item on 1 January 2027 and records the sample results
+for both NIR modes.
+
 1. Add permanent 68K aggregate execution tests: records/unions/variants through
    direct and indirect calls, source independence, nested payloads, recursion,
    invalid tags and raw/optimized code. Reuse compiler symbols and the existing

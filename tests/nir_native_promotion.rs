@@ -236,3 +236,77 @@ fn native_pointer_identity_promotion_keeps_storage_and_operation_boundaries() {
     assert!(r.blocks[0].ops.iter().any(|op| matches!(op, nir::NirOp::Store { place: nir::NirPlace { kind: nir::NirPlaceKind::Param { .. }, .. }, .. })));
     actionc::mir65816::emit::materialize(&actionc::mir65816::lower_program(&promoted).unwrap()).unwrap();
 }
+
+#[test]
+fn promotion_rewrites_both_copy_addresses_including_indexed_fields() {
+    use nir::{NirOp, NirPlaceKind, NirValue};
+
+    let source = include_str!("../fixtures/native/promotion_copies.act");
+    for (target, policy) in [
+        (TargetId::Motorola68000, NirPromotionPolicy::NativeLoops),
+        (TargetId::Wdc65816Native, NirPromotionPolicy::Native65816),
+        (TargetId::Wdc65816Small, NirPromotionPolicy::NativeLoops),
+    ] {
+        let input = lower(source, target);
+        nir::verify_program(&input).unwrap();
+        let mut promoted = nir::optimize_program_with_promotion(&input, policy).unwrap();
+        nir::verify_program(&promoted).unwrap();
+
+        // Both loads of cursor are gone. CASE must snapshot through the
+        // loop-carried pointer, including after advancing to the next node.
+        let walk = promoted.routines.iter().find(|r| r.name == "Walk").unwrap();
+        let cursor = walk
+            .blocks
+            .iter()
+            .flat_map(|b| &b.params)
+            .find(|p| matches!(p.ty.kind, NirTypeKind::Pointer { .. }))
+            .expect("loop-carried cursor");
+        assert!(
+            walk.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+                matches!(op, NirOp::CopyBytes { source, .. }
+                if matches!(&source.kind, NirPlaceKind::Deref { addr: NirValue::Temp { id, .. } }
+                    if *id == cursor.dest))
+            }),
+            "{}",
+            nir::format_program(&promoted)
+        );
+
+        let fill = promoted.routines.iter().find(|r| r.name == "Fill").unwrap();
+        assert!(
+            !fill
+                .locals
+                .iter()
+                .any(|l| matches!(l.name.as_str(), "dest" | "i"))
+        );
+        let index = promoted
+            .routines
+            .iter_mut()
+            .filter(|r| r.name == "Fill")
+            .flat_map(|r| &mut r.blocks)
+            .flat_map(|b| &mut b.ops)
+            .find_map(|op| {
+                let NirOp::CopyBytes { destination, .. } = op else {
+                    return None;
+                };
+                let NirPlaceKind::Field { base, .. } = &mut destination.kind else {
+                    return None;
+                };
+                let NirPlaceKind::Index {
+                    index: NirValue::Temp { id, .. },
+                    ..
+                } = &mut base.kind
+                else {
+                    return None;
+                };
+                Some(id)
+            })
+            .expect("copy into an indexed field");
+        *index = nir::TempId(u32::MAX);
+        let errors = nir::verify_program(&promoted).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("copy destination uses undefined temp"))
+        );
+    }
+}

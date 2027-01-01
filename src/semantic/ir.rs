@@ -3609,7 +3609,7 @@ impl<'a> IrBuilder<'a> {
                     return self.lower_aggregate_return(scope, &ty, value, *span);
                 }
                 vec![SemStmt::Return {
-                    value: expr.as_ref().map(|expr| self.lower_expr(scope, expr)),
+                    value: expr.as_ref().map(|expr| self.lower_return_value(scope, expr)),
                     span: *span,
                 }]
             }
@@ -3920,6 +3920,26 @@ impl<'a> IrBuilder<'a> {
                     .map(|symbol| SemMachineSymbolRef { item_index, symbol })
             })
             .collect()
+    }
+
+    fn lower_return_value(&mut self, scope: ScopeId, expr: &Expr) -> SemExpr {
+        let value = self.lower_expr(scope, expr);
+        // Return validation admits CARD as a raw data address. On native
+        // targets only a typed pointer may cross the result boundary.
+        if self.model.target_layout.target != crate::target::TargetId::Atari6502
+            && value.ty.as_scalar() == Some(ScalarType::Card)
+            && let Some(result) = self.routine_result.clone().filter(ValueType::is_pointer)
+        {
+            // Literal casts lower directly to typed null or address constants.
+            // A computed CARD must first widen as an unsigned ADDRESS.
+            let address = if matches!(value.kind, SemExprKind::Literal(_)) {
+                value
+            } else {
+                self.coerce_scalar_expr_for_expected_type(value, &ValueType::scalar(ScalarType::Address))
+            };
+            return self.coerce_scalar_expr_for_expected_type(address, &result);
+        }
+        value
     }
 
     fn lower_expr(&mut self, scope: ScopeId, expr: &Expr) -> SemExpr {

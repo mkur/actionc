@@ -601,6 +601,14 @@ by this extension; use pointer declarations or address-valued list leaves.
 Plain scalar variables do not decay to pointers. A pointer can still be
 assigned a `CARD` value as an explicit raw-address escape hatch.
 
+A data-pointer function may likewise return a `CARD` raw address. On
+native targets SemIR converts the result to the declared pointer type
+after evaluating the expression once. A computed `CARD` first widens
+unsigned to `ADDRESS`, preserving all 16 bits even when bit 15 is set.
+Zero denotes a null pointer. The rule depends on the type of the expression,
+so a constant named `NIL` has no special status. Contextual `NULL` already
+has the expected pointer type. Callable signature checks are unchanged.
+
 ## Aggregate Static Initializers
 
 A bracketed initializer for a record or an array of records is a flat source

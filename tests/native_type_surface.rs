@@ -869,3 +869,108 @@ fn wide_add_sub_lower_to_four_explicit_carry_lanes() {
         actionc::mir6502::materialize_program(mir.clone(), &config).unwrap();
     }
 }
+
+#[test]
+fn card_returns_are_normalized_at_native_data_pointer_boundaries() {
+    let source = r#"
+CONST CARD NIL=0
+CONST CARD RAW=$8001
+BYTE POINTER FUNC Empty() RETURN(NIL)
+BYTE POINTER FUNC Fixed() RETURN(RAW)
+BYTE POINTER FUNC Dynamic(CARD n) RETURN(n)
+BYTE POINTER address
+PROC Main() address=Empty() address=Fixed() address=Dynamic(42) RETURN
+"#;
+    for target in [
+        TargetId::Atari6502,
+        TargetId::Wdc65816Small,
+        TargetId::Wdc65816Native,
+        TargetId::Motorola68000,
+    ] {
+        let raw = lower(source, target);
+        for program in [&raw, &nir::optimize_program(&raw).unwrap()] {
+            nir::verify_program(program).unwrap();
+            if target == TargetId::Atari6502 {
+                actionc::mir6502::lower_program(program).unwrap();
+                continue;
+            }
+            let result = |name: &str| {
+                let routine = program.routines.iter().find(|r| r.name == name).unwrap();
+                let nir::NirTerminator::Return(Some(value)) = &routine.blocks[0].terminator else {
+                    panic!("expected a direct return in {name}")
+                };
+                value
+            };
+            assert!(matches!(result("Empty"), NirValue::Null { .. }));
+            assert!(
+                matches!(result("Fixed"), NirValue::AddressConst { address, .. }
+                if *address == nir::AddressValue::data(0x8001))
+            );
+            let dynamic = program
+                .routines
+                .iter()
+                .find(|r| r.name == "Dynamic")
+                .unwrap();
+            assert!(dynamic.blocks[0].ops.iter().any(|op| matches!(op,
+                NirOp::Cast { from, to, kind: nir::NirCastKind::IntegerToPointer, .. }
+                    if from.kind == NirTypeKind::Integer(NirIntegerType::address(program.target_layout.address_integer_bits))
+                        && to.width == Some(program.target_layout.data_pointer.size_bytes))));
+            if target == TargetId::Motorola68000 {
+                mir68k::lower_program(program).unwrap();
+            } else {
+                mir65816::lower_program(program).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn raw_card_returns_do_not_relax_other_data_pointer_type_checks() {
+    for ty in ["INT", "LONGCARD", "CARD POINTER", "PROC POINTER"] {
+        let source = format!("{ty} raw BYTE POINTER FUNC Bad() RETURN(raw) PROC Main() RETURN");
+        let program = parse(&tokenize(&source).unwrap()).unwrap();
+        let errors = analyze_with_options(
+            &program,
+            SemanticOptions::modern().with_target(TargetId::Motorola68000),
+        )
+        .expect_err("incompatible raw address");
+        assert!(
+            errors.iter().any(|e| e.message.contains("cannot return")),
+            "{ty}: {errors:#?}"
+        );
+    }
+}
+
+#[test]
+fn native_pointer_returns_reject_unconverted_integers_and_code_addresses() {
+    let mut program = lower(
+        "PROC POINTER callback BYTE POINTER FUNC Empty() RETURN(NULL) PROC Main() RETURN",
+        TargetId::Motorola68000,
+    );
+    let code = program
+        .globals
+        .iter()
+        .find(|g| g.name == "callback")
+        .unwrap()
+        .ty
+        .clone()
+        .unwrap();
+    let mut narrow = program.routines[0].signature.result.clone().unwrap();
+    assert_eq!(code.width, narrow.width);
+    narrow.width = Some(nir::ByteSize::new(2));
+    for malformed in [
+        None,
+        Some(NirValue::ConstU16(0)),
+        Some(NirValue::integer_const(0, NirIntegerType::U32)),
+        Some(NirValue::Null { ty: narrow }),
+        Some(NirValue::Null { ty: code }),
+    ] {
+        program.routines[0].blocks[0].terminator = nir::NirTerminator::Return(malformed);
+        let errors = nir::verify_program(&program).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("native data-pointer return"))
+        );
+    }
+}

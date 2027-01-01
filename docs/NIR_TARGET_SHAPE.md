@@ -453,6 +453,13 @@ order and effects; this does not forward pointee loads. Existing home elision
 removes unused local storage. Other targets receive only `NativeLoops` behavior
 when this policy is requested; physical placement remains a MIR responsibility.
 
+When promotion removes a load, the replacement must reach every use,
+including the source and destination of `CopyBytes`. Both places can
+contain a captured pointer or index under field projections. Rewrite
+those values without reevaluating either address or changing the copy's
+position, extent or volatility. The verifier checks definition and dominance
+for both operands.
+
 Action! scalar meaning remains fixed: `BYTE` and `CHAR` are 8-bit, `CARD` and
 `INT` are 16-bit, and `LONGINT` and `LONGCARD` are 32-bit. `ADDRESS` and `SIZE` are
 distinct unsigned integer roles whose widths come from the selected target
@@ -466,6 +473,13 @@ Pointer and callable widths are selected by their address spaces and
 are not aliases for `CARD` on native 65816 or 68k targets. The classic Atari
 ABI may retain the historical 16-bit pointer/`CARD` interoperability as an
 explicit compatibility rule.
+
+For a native data-pointer function, each explicit `Return` must carry a
+pointer with the signature's kind and width. The verifier rejects a missing
+value, an unconverted integer, a callable address or an incompatible pointer
+even when the byte counts agree. Accepted raw `CARD` returns reach NIR as
+typed `Null` or `AddressConst` values for literals, or as a conversion via
+target-sized `ADDRESS` and `IntegerToPointer` for computed values.
 
 Explicit named pointer conversions such as `Link POINTER(address)` and
 `Module.Link POINTER(address)` parse as casts, including through generic type
