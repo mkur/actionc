@@ -1,3 +1,4 @@
+mod byte_loops;
 mod static_arguments;
 use super::*;
 
