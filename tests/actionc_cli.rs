@@ -236,6 +236,52 @@ fn lexical_block_listings_use_readable_scope_paths() {
 }
 
 #[test]
+fn bare_root_filename_finds_local_modules_before_module_paths() {
+    let temp = TestDir::new();
+    fs::create_dir(temp.path().join("game")).unwrap();
+    fs::create_dir_all(temp.path().join("fallback/game")).unwrap();
+    fs::write(
+        temp.path().join("main.act"),
+        "MODULE APP\nUSE GAME.SCORE\nPROC Main()\n  SCORE.Show()\nRETURN\nENDMODULE\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("game/score.act"),
+        "MODULE GAME.SCORE\nPUBLIC PROC Show()\nRETURN\nENDMODULE\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("fallback/game/score.act"),
+        "MODULE WRONG\nENDMODULE\n",
+    )
+    .unwrap();
+
+    for mode in ["optimized", "mir6502"] {
+        let compile = |source: &str, paths: &[&str]| {
+            let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
+                .current_dir(temp.path())
+                .args(["--mode", mode, "-o", "game.xex"])
+                .args(paths)
+                .arg(source)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{mode} {source}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            fs::read(temp.path().join("game.xex")).unwrap()
+        };
+        let expected = compile("./main.act", &[]);
+        assert_eq!(compile("main.act", &[]), expected);
+        assert_eq!(
+            compile("main.act", &["--module-path", "fallback"]),
+            expected
+        );
+    }
+}
+
+#[test]
 fn repeatable_module_paths_are_used_by_compile_and_emit_commands() {
     let temp = TestDir::new();
     let root = temp.path().join("app.act");
