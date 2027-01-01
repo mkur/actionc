@@ -3357,7 +3357,7 @@ fn run_posthome_word_relations(
     enable_peepholes: bool,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
-    let (direct_relations, overflow_corrections, compares) =
+    let (direct_relations, overflow_corrections, compares, reversals) =
         fold_posthome_word_relations(routine, layout, known_callees, enable_peepholes).map_err(
             |_| {
                 vec![MirDiagnostic::routine(
@@ -3377,6 +3377,7 @@ fn run_posthome_word_relations(
         overflow_corrections,
     );
     peephole_stats.record_many(routine.id, "carry-branch-subtract-to-compare", compares);
+    peephole_stats.record_many(routine.id, "spilled-limit-compare-reversal", reversals);
     Ok(())
 }
 

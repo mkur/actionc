@@ -519,6 +519,7 @@ fn standalone_tn_toggles_tags_updates_panel_counts_and_copies_files() {
     )
     .unwrap();
     check_placement_image(&compiled, false);
+    check_instr_reads(&compiled);
     menus::check_range(&compiled, load_tn);
     panels::check(&compiled, false);
     directory::check(&compiled, load_tn);
@@ -971,3 +972,33 @@ fn standalone_selected_directory_panels_and_copy() {
 
 #[path = "support/window.rs"]
 mod window;
+
+fn check_instr_reads(compiled: &CompiledProgram) {
+    use actionc_vm::{AddressRange, BusAccess};
+    let instr = routine_address(&compiled.source_listing(), "Instr");
+    let mut vm = load_tn(compiled);
+    let start = 0x71feu16;
+    let [lo, hi] = start.to_le_bytes();
+    vm.bus_mut().add_watch_range(AddressRange {
+        start,
+        end: start + 255,
+    });
+    for (length, found) in [(0u8, 0u8), (1, 1), (16, 3), (254, 0), (255, 255), (255, 0)] {
+        let mut text = [b'A'; 256];
+        text[0] = length;
+        if found != 0 {
+            text[usize::from(found)] = b'B';
+        }
+        vm.bus_mut().ram_mut().map(start, &text).unwrap();
+        vm.bus_mut().clear_events();
+        vm = machine::call(vm, &mut Direct, instr, &[lo, hi, b'B']);
+        assert_eq!(vm.bus().ram().read(0xa0), found);
+        // Read the length once, then each character up to the match or end.
+        let last = if found == 0 { length } else { found };
+        let accesses = vm.bus().events().iter().map(|e| (e.access, e.address));
+        assert!(
+            accesses.eq((0..=last).map(|i| (BusAccess::Read, start + u16::from(i)))),
+            "Instr length {length}, match {found}"
+        );
+    }
+}

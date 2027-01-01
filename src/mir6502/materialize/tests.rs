@@ -2256,6 +2256,100 @@ fn byte_constant_compare_blocks(op: MirCompareOp, right: u8) -> Vec<MirBlock> {
 }
 
 #[test]
+fn spilled_limit_reversal_preserves_live_counter_and_flags_on_both_edges() {
+    let layout = MaterializeLayout::new(&empty_test_program(), 0x3000);
+    let known = MirKnownCalleeSummaries::default();
+    let mut r = ssa_lite_edge_test_routine(byte_constant_compare_blocks(MirCompareOp::Le, 0));
+    let a = MirDef::Reg(MirReg::A);
+    let saved = MirMem::Spill {
+        id: MirSpillId(0),
+        offset: 0,
+    };
+    r.blocks[0].ops = vec![
+        MirOp::Load {
+            dst: a.clone(),
+            src: MirAddr::Direct(MirMem::Absolute(0xe0)),
+            width: MirWidth::Byte,
+        },
+        MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Le,
+            left: MirValue::Def(a.clone()),
+            right: MirValue::PointerCell(saved.clone()),
+            width: MirWidth::Byte,
+            signed: false,
+        },
+    ];
+    let MirTerminator::Branch { cond, .. } = &mut r.blocks[0].terminator else {
+        unreachable!()
+    };
+    *cond = MirCond::AnyFlagTest([MirFlagTest::CClear, MirFlagTest::ZSet]);
+    let fold = |r: &mut MirRoutine| {
+        fold_posthome_word_relations(r, &layout, Some(&known), true)
+            .unwrap()
+            .3
+    };
+    let unchanged = |mut r: MirRoutine| {
+        let before = r.clone();
+        assert_eq!(fold(&mut r), 0);
+        assert_eq!(r, before);
+    };
+    for edge in [1, 2] {
+        let mut live = r.clone();
+        live.blocks[edge].ops.push(MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0xe1)),
+            src: MirValue::Def(a.clone()),
+            width: MirWidth::Byte,
+        });
+        unchanged(live);
+        for flag in [MirFlagTest::CSet, MirFlagTest::NSet] {
+            let mut live = r.clone();
+            live.blocks[edge].terminator = MirTerminator::Branch {
+                cond: MirCond::FlagTest(flag),
+                then_edge: MirEdge::plain(MirBlockId(0)),
+                else_edge: MirEdge::plain(MirBlockId(3 - edge as u32)),
+            };
+            unchanged(live);
+        }
+    }
+    let mut hardware = r.clone();
+    let MirOp::Load { src, .. } = &mut hardware.blocks[0].ops[0] else {
+        unreachable!()
+    };
+    *src = MirAddr::Direct(MirMem::Absolute(0xd40b));
+    unchanged(hardware);
+    let mut signed = r.clone();
+    let MirOp::Compare { signed: sign, .. } = &mut signed.blocks[0].ops[1] else {
+        unreachable!()
+    };
+    *sign = true;
+    unchanged(signed);
+
+    // Before redundant reloads are removed, the body's need for A can be hidden.
+    assert_eq!(
+        fold_posthome_word_relations(&mut r, &layout, None, true)
+            .unwrap()
+            .3,
+        0
+    );
+    assert_eq!(
+        fold_posthome_word_relations(&mut r, &layout, Some(&known), false)
+            .unwrap()
+            .3,
+        0
+    );
+    assert_eq!(fold(&mut r), 1);
+    assert!(matches!(&r.blocks[0].ops[..], [
+        MirOp::Load { src: MirAddr::Direct(mem), .. },
+        MirOp::Compare { op: MirCompareOp::Ge, right: MirValue::PointerCell(MirMem::Absolute(0xe0)), .. },
+    ] if mem == &saved));
+    assert!(matches!(&r.blocks[0].terminator, MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::CSet), then_edge, else_edge
+    } if then_edge.target == MirBlockId(1) && else_edge.target == MirBlockId(2)));
+    unchanged(r);
+}
+
+#[test]
 fn byte_add_word_compare_branch_uses_carry_then_low_byte() {
     let add_mem = MirMem::Param {
         id: ParamId(0),
