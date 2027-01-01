@@ -7,10 +7,9 @@ entry added 13 bytes of storage. The instructions around the 15 runtime
 limits account for 124 more bytes. The last four come from the loss of
 [PopUp.d's zero-page placement](TN_FOR_LIMIT.md).
 
-Two isolated MIR6502 experiments together recovered **36 bytes** while
-keeping all 15 captures. I would start with the three string length reads,
-then change comparison order only where the loop body can afford to lose
-the counter in the accumulator.
+The [implemented MIR6502 changes](#standalone-results-after-implementation)
+recovered **36 bytes** while keeping all 15 captures. TN now occupies
+9,298 bytes at `-O2`, 105 bytes above the earlier compiler.
 
 The [FOR optimization plan](../../FOR_LOOP_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
 also examines when the compiler can omit a wrap guard or reuse the
@@ -153,8 +152,43 @@ for lengths 0, 1, 2, 3, 16, 254 and 255, timing the loops with `Putchar`
 stubbed. Directory, panel, copy, menu and read checks passed. The selective
 build also passed the [standalone FOR fixture](../../../tools/vm-runtime-tests/tests/for_limits.rs).
 
-These are measurements from isolated compiler copies. The experiments
-leave the `PopUp.d` placement failure open. A production change needs to
-preserve observable scratch accesses, register and flag liveness, read
-order and overflow guards. No change to the language or NIR is needed
-for these two opportunities.
+## Standalone results after implementation
+
+The two changes reproduce the selective experiment on top of `8fcc0061`.
+The Action! sources, captured limits and overflow guards are unchanged.
+
+* `aee93257` extends the [direct pointer matcher](../../../src/mir6502/materialize/pointer_retention/direct.rs#L87-L165).
+  It recognizes a high byte still in X from a store to the pointer's
+  high lane. Intervening stores must be physically disjoint from that
+  lane. The original scratch and ownership checks still apply. The
+  offset-zero load stays in place. Each of the three routines saves six
+  bytes, bringing TN to 9,316.
+* `b517f59f` reverses [unsigned byte comparisons](../../../src/mir6502/materialize/compare_branch.rs#L4182-L4323)
+  after redundant counter reloads disappear. At that point liveness
+  exposes the six bodies that use A. The other nine tests can compare
+  the spill against the counter using carry alone. Both exits must be
+  independent of A and the changed carry and negative flags. Each
+  reversal saves two bytes.
+
+| Standalone XEX | Baseline `-O2` | Final `-O2` | Bytes saved `-Os` | Bytes saved `-O3` |
+|---|---:|---:|---:|---:|
+| TN | 9,334 | 9,298 | 36 | 35 |
+| TNDBG | 12,342 | 12,308 | 34 | 34 |
+| Mr. Robot practice | 15,535 | 15,531 | 4 | 4 |
+| Mr. Robot full | 24,899 | 24,895 | 4 | 5 |
+| Lander | 8,398 | 8,396 | — | — |
+
+The other 27 [standalone applications](../6502-standalone-release/cases.csv)
+were byte-identical at `-O2`. Kalscope also stayed identical at `-Os`
+and `-O3`. TN and Mr. Robot practice still used one materialization
+each. Median release CLI times over eight alternating pairs after warmup
+were 568.1 → 564.8 ms and 876.4 → 879.8 ms respectively.
+
+At `$2C00` the final TN image matched the selective cycle counts above.
+At `$2C24` the 64-file panel test again took 634,097 cycles. The
+[Instr watchpoints](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs#L976-L1004)
+checked the length read and every character through the first match
+or the end, including a 255-byte string crossing a page. TN menu,
+directory, panel and copy checks passed in all three modes. The
+[existing placement failure](TN_FOR_LIMIT.md) remains. A diagnostic
+run omitting only the `PopUp.d` assertion passed the keyboard checks.

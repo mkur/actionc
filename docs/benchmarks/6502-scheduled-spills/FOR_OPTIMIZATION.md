@@ -3,7 +3,7 @@
 1 January 2027 · Standalone MIR6502 · [Implementation plan](../../FOR_LOOP_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
 · [TN size audit](TN_FOR_GROWTH.md) · [TN placement audit](TN_FOR_LIMIT.md)
 
-**TN stays at 9,334 bytes.** All 32 [standalone applications](../6502-standalone-release/cases.csv)
+**TN stayed at 9,334 bytes through `d71dc136`.** All 32 [standalone applications](../6502-standalone-release/cases.csv)
 produced byte-identical `-O2` images with each combination of changes.
 The [long-integer sample](../../../samples/long-integers/long-integers.act)
 saved nine bytes. Two focused programs saved 24 and 29 bytes.
@@ -100,8 +100,8 @@ That shape falls outside the load and store census. The compiler leaves
 it alone. No record-field or fixed-address exception was added.
 
 TN still has 15 capture stores and 13 ordinary RAM cells. The three
-Window loops share one cell. The [string read and comparison experiments](TN_FOR_GROWTH.md#two-experiments-that-keep-the-saved-value)
-remain separate opportunities. The [scratch reservation](TN_FOR_LIMIT.md#recommended-fix)
+Window loops share one cell. The [subsequent string read and comparison changes](TN_FOR_GROWTH.md#standalone-results-after-implementation)
+saved 36 bytes with all captures retained. The [scratch reservation](TN_FOR_LIMIT.md#recommended-fix)
 still displaces `PopUp.d` to `$2F44`.
 
 ## Compilation cost and checks
