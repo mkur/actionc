@@ -1,6 +1,6 @@
 # Compile-time generators for Action!
 
-**Implemented in the modern profile.** A typed `GENERATOR` produces a sequence.
+**Implemented in the modern profile with explicit bounds.** A typed `GENERATOR` produces a sequence.
 Each `YIELD` contributes one value. The first consumer is a bracketed array
 initializer, which runs the generator during compilation. The
 [writable display list](../../fixtures/runtime/compile_time_generators.act)
@@ -9,7 +9,8 @@ use ordinary writable storage. [Kefrens Mode D](../../samples/demoscene/kefrens.
 combines `CONST` arrays and `AT` placement in an Atari XEX.
 
 The [implementation plan](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md)
-gives the delivery order, compiler changes and acceptance tests.
+covers the explicit-bound implementation. [Inferred array lengths](#inferred-array-lengths)
+are a proposed extension for modern Action!.
 
 The first applications are ANTIC display lists and sine tables. A display
 list mixes repeated instructions with a reference to its own address. A
@@ -19,6 +20,7 @@ cheap to use at run time as handwritten data.
 | Question | Language feature | Independent choice |
 | --- | --- | --- |
 | How are the elements produced? | `GENERATOR` and `YIELD` | Mix generated values and ordinary initializer items. |
+| How many elements are there? | Optional bound (proposed) | Infer the count from the expanded list or specify it explicitly. |
 | May the program change them? | `CONST` on an array | Omit it for a writable table. |
 | Where do the elements live? | `AT` on initialized storage | Omit it to let the normal layout choose. |
 
@@ -198,14 +200,15 @@ plus row on every iteration exceeded that budget in a separate trial.
 
 ## Language contract
 
-Modern Action! supports these forms on explicitly sized,
-one-dimensional arrays at module scope. The following grammar shows the
-new choices within existing declarations and statements.
+Modern Action! currently requires an explicit bound for a generated
+initializer, a `CONST` array or an initialized `AT` array. These forms
+apply to one-dimensional arrays at module scope. The grammar below
+includes the proposed optional bound.
 
 ```text
 generator       := scalar GENERATOR name "(" parameters? ")" body RETURN
 yield-statement := YIELD "(" expression ")"
-array           := CONST? scalar ARRAY name "(" count ")" (AT address)? "=" "[" items "]"
+array           := CONST? scalar ARRAY name ("(" count ")")? (AT address)? "=" "[" items "]"
 item            := existing-initializer-item | generator-name "(" arguments? ")"
 scalar          := BYTE | CHAR | CARD | INT
 ```
@@ -226,12 +229,68 @@ scalar          := BYTE | CHAR | CARD | INT
   declared result conversion, appends one element and continues at the
   following statement. A bare `RETURN` ends this invocation, including
   from inside a loop. A return value is invalid.
-- Require the final **element count** to equal the explicit bound for
-  lists containing generator calls, `CONST` arrays and initialized `AT`
-  arrays. Count all items, including relocations. Stop at the first excess
-  element. Report a short result at the closing bracket. The implementation
-  supports generated arrays occupying 1–65,535 bytes. Existing ordinary
-  initializer rules remain unchanged.
+
+### Inferred array lengths
+
+**Proposed.** Omit the bound when the initializer defines the length.
+In Kefrens, this removes `LIST_SIZE` and `PAGE_SIZE` from the declarations.
+
+```action
+CONST BYTE ARRAY displayList AT LIST_BASE=[
+  ANTIC.BLANK_8 ANTIC.BLANK_8 ANTIC.BLANK_8
+  RepeatedRows(ROWS,LINE_BASE)
+  ANTIC.JVB <displayList >displayList
+]
+CONST BYTE ARRAY fast AT DATA_BASE+$0500=[SineWave(13,22)]
+CONST BYTE ARRAY slow AT DATA_BASE+$0700=[SineWave(3,46)]
+```
+
+Count **elements after expansion**. Each literal, constant, address
+selector or executed `YIELD` contributes one element. A call may yield
+none. The list above has three blanks, 288 row bytes and three jump
+bytes. Both `ELEMENTS(displayList)` and `SIZEOF(displayList)` give 294.
+Each sine table has 256 elements. Writing `fast(256)` remains useful
+when the algorithm requires a full period. A change to an even stride
+would then produce a compile-time error for a short table.
+
+| Initializer | Bound omitted | Bound supplied |
+| --- | --- | --- |
+| Generated list, `CONST` array or initialized `AT` array | Infer the final count. | Require an exact match. Report the first excess element or a short result at the closing bracket. |
+| Ordinary writable scalar array with a literal list | Infer the count from the list. | Keep existing initialization rules, including zero fill for a short list. |
+
+For example, `CARD ARRAY goals=[250 600 900]` already allocates three
+words. Today the [bound is unspecified](../../manual/chapters/09-arrays.md#declaring-a-buffer).
+Under this proposal `ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
+Both queries fold at compile time. They describe the original backing
+even if a writable array is later rebound. They give no guarantee about
+the capacity of the new destination.
+
+For generated, `CONST` and placed arrays, use the same storage and
+rebinding rules as if the inferred count had been written explicitly.
+For ordinary lists, preserve existing programs. For example, a writable
+`BYTE ARRAY colors=[2 4 6]` retains its assignable base even though
+`ELEMENTS(colors)` now gives 3.
+
+Inference applies to one-dimensional scalar arrays with bracketed
+initializers wherever that form is legal. The existing element types
+and module-scope restriction on generators, `CONST` and `AT` stay in force.
+An explicit bound must still be valid. A failed bound expression cannot
+fall back to inference. Leave compatibility mode, uninitialized pointer
+cells, `=address` views, parameters, strings, aggregate initializers and
+multidimensional shapes unchanged.
+
+Expand each invocation once, in source order, under the same work budget.
+For an omitted bound, check the growing byte extent before appending
+each element. Reject an empty expansion and retain the 1–65,535 byte
+limit for generated, read-only and placed arrays. Apply the target's
+size limits and validate the entire `AT` range using the final count.
+Discard partial results on failure.
+
+The array's identity is available before its length. This permits
+`<displayList` and `>displayList` because each selector reserves one
+byte regardless of its eventual value. Diagnose a circular dependency
+if expansion needs the very count it is computing, as in
+`BYTE ARRAY a=[Fill(ELEMENTS(a))]`.
 
 ### What may execute during compilation
 
@@ -325,8 +384,14 @@ and cannot start a record. A record starting earlier can end at `$FFFF`.
    distinguish placement, mutability and extent. Bind an array's identity
    before resolving references to its own backing.
 2. **Semantic analysis and SemIR.** The evaluator uses typed operations
-   with locals keyed by symbol identity. SemIR receives the checked
-   expansion and builds the ordinary static image. Keep the producing span for
+   with locals keyed by symbol identity. Under the proposal, record the
+   validated count with the expansion by destination symbol. Use that
+   count for layout queries, SemIR and the backing extent. In particular,
+   preserve [existing rebinding rules](../SEMANTIC_INVARIANTS.md#array-semantics)
+   and [descriptor layout](../NIR_TARGET_SHAPE.md#static-data) for previously
+   unsized initialized arrays. Knowing their count must never add a
+   runtime size word or remove an assignable pointer cell. SemIR builds the
+   ordinary static image from the checked expansion. Keep the producing span for
    diagnostics. Compute symbolic item offsets from the expanded sequence.
    In the example the two selectors land at offsets 292 and 293. A
    generator has no runtime entry, ABI or frame.
@@ -343,6 +408,15 @@ and cannot start a record. A record starting earlier can end at `$FFFF`.
 
 ## Evidence required for acceptance
 
+- For inferred bounds, compare the Kefrens display list and both waves
+  with their explicitly sized versions. Require identical backing bytes,
+  relocations and XEX load ranges. Check `ELEMENTS` and `SIZEOF` on byte
+  and word lists, including ordinary writable arrays before and after
+  rebinding. Preserve existing descriptor sizes and short-list padding.
+- Cover a zero-yield call inside a nonempty list, an empty expansion,
+  a circular length dependency, the last legal element and the first
+  overflowing one. Check an inferred placed image ending at `$FFFF` and
+  one extending past it. Keep explicit count mismatches as errors.
 - Compare generated and literal forms for the manual and Plasma tables,
   mixed lists, repeated calls, zero yields, early returns, integer wrap
   and word elements on targets with different byte order. Exercise the
@@ -366,6 +440,5 @@ The same typed sequence could later feed a [labeled DATA block](../SYNTAX_EXTENS
 another generator or a runtime `FOR ... IN` loop. Each consumer needs its
 own rules for encoding, permitted effects and lifetime. Runtime iteration
 does not follow automatically from compile-time evaluation, especially for
-intrinsics with no target implementation. Inferred lengths, symbolic
-generator arguments, resumable instances and general compile-time
-functions remain open extensions.
+intrinsics with no target implementation. Symbolic generator arguments,
+resumable instances and general compile-time functions remain open extensions.
