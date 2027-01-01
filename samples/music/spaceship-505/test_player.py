@@ -79,9 +79,14 @@ def check_demo(path, ntsc, stereo):
     image = path.read_bytes()
     first, last = struct.unpack_from("<HH", image, 2)
     assert 0x2000 == first <= last < 0x9c00  # ANTIC display list
+    # Working arrays can extend past the XEX payload. Only the 35-byte
+    # caption list may use this 1 KiB block below the VBXE window.
+    guard = [0xa5] * (0x400 - 35)
+    mem[0x9c00 + 35:0xa000] = guard
     # The revision and idle status suffice to reach SETVBV. No scanout.
     mem[0xd640:0xd642] = [0x10, 0x26]
     mem.run(mem.load(image), 0xe45c, 3_000_000)
+    assert mem[0x9c00 + 35:0xa000] == guard, "working storage overlaps ANTIC list"
     assert mem.cpu.a == 6
     vbi = mem.cpu.x * 256 + mem.cpu.y
     assert mem.trace[:2] == PROBE_WRITES and mem.reset is None

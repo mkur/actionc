@@ -30,10 +30,11 @@ USE ATARI.VBXE.BLITTER AS Blit
 USE MUSIC.SPACESHIP505 AS Tune
 
 CONST BYTE BALL=16, LANES=16, PAGES=6,
+           PAL_HEIGHT=232, NTSC_HEIGHT=216,
            WAVES=9, TRACKS=6, SCENES=WAVES+TRACKS, STRIP=8,
            SCENE_DIGIT=16, COUNT_DIGIT=31, ZERO=$10
 CONST CARD BALL_LIST=$0100, CURTAIN_LIST=$0300, IMAGES=$1000,
-           STRIDE=336
+           STRIDE=336, FIRST_PAGE=$080, PAGE_STEP=$140
 
 VOLATILE Blit.Command ARRAY balls(LANES)=Video.WINDOW_BASE+BALL_LIST
 VOLATILE Blit.Command ARRAY strips(2)=Video.WINDOW_BASE+CURTAIN_LIST
@@ -41,15 +42,27 @@ BYTE ARRAY displayList(40)=$9C00
 CHAR ARRAY caption(41)="\{SCREEN:     Animation #01/15    Bobs: 0000     }"
 STRING missing(0)="VBXE FX 1.2x required. Press a key."
 
-; A quarter turn scaled to 255. Reflect it at startup to give each axis
-; its own amplitude with one table access per sine in the drawing loop.
+; Each coordinate adds two waves. Round the sine to a byte before
+; scaling to preserve the original pixel positions on repeated passes.
+BYTE GENERATOR AxisWave(BYTE radius)
+  BYTE angle,rise
+  FOR angle=0 TO 255 DO
+    rise=BYTE((CARD(SIN256(angle&127,255))*radius+127)/255)
+    IF angle<128 THEN YIELD(radius+rise)
+    ELSE YIELD(radius-rise) FI
+  OD
+RETURN
+
+CONST BYTE ARRAY waveX=[AxisWave(BYTE((STRIDE-BALL)/4))]
+
+; Reflect a quarter turn at startup for the selected screen height.
 BYTE ARRAY quarter(65)=[
   $00 $06 $0D $13 $19 $1F $25 $2C $32 $38 $3E $44 $4A $50 $56 $5C
   $62 $67 $6D $73 $78 $7E $83 $88 $8E $93 $98 $9D $A2 $A7 $AB $B0
   $B4 $B9 $BD $C1 $C5 $C9 $CD $D0 $D4 $D7 $DB $DE $E1 $E4 $E7 $E9
   $EC $EE $F0 $F2 $F4 $F6 $F7 $F9 $FA $FB $FC $FD $FE $FE $FF $FF
   $FF]
-BYTE ARRAY waveX(256),waveY(256)
+BYTE ARRAY waveY(256)
 
 ; Index zero is transparent. The highlight is above and left of center,
 ; with a weaker reflection at the lower rim.
@@ -115,8 +128,28 @@ INCLUDE "unlimited-bobs-vbxe-tracks.inc"
 
 BYTE ARRAY tints(TRACKS)=[13 1 10 4 11 2]
 
-; Positions are 8.8 fixed point. One step takes eight frames.
-CARD ARRAY posX(LANES),posY(LANES),velocity(256),scaleX(256)
+; Each signed byte is a displacement over eight frames. In 8.8 fixed
+; point the increment is the displacement times 256/8.
+CARD GENERATOR Increments()
+  BYTE i
+  FOR i=0 TO 255 DO
+    IF i<128 THEN YIELD(CARD(i) LSH 5)
+    ELSE YIELD(CARD(0)-(CARD(256-i) LSH 5)) FI
+  OD
+RETURN
+
+; Scale only the difference from a 255-pixel span so the product fits
+; in a CARD even when the rightmost coordinate exceeds 255.
+CARD GENERATOR HorizontalScale()
+  CARD x
+  FOR x=0 TO 255 DO
+    YIELD(x+(x*(STRIDE-BALL-255)+127)/255)
+  OD
+RETURN
+
+CONST CARD ARRAY velocity=[Increments()]
+CONST CARD ARRAY scaleX=[HorizontalScale()]
+CARD ARRAY posX(LANES),posY(LANES)
 BYTE ARRAY scaleY(256)
 BYTE POINTER segment,first
 BYTE phase,segmentNo,baseTint
@@ -128,12 +161,43 @@ BYTE ARRAY sequence(SCENES)=[
   10  5  6 14  8]
 BYTE sampled
 
-; In units of 256 bytes the six 80 KiB slots are $140 apart.
-; Each scanline takes one such unit plus 80 bytes.
-CARD ARRAY pageBase(PAGES)=[$080 $1C0 $300 $440 $580 $6C0]
-CARD ARRAY rowExtra(232)
-BYTE ARRAY colorBand(544)
-BYTE ARRAY pageBank(PAGES),pageHigh(PAGES)
+; Page bases count 256-byte units. The blitter uses the whole address
+; and the VBI writes its two upper bytes to the display list separately.
+CARD GENERATOR PageBases()
+  BYTE i
+  FOR i=0 TO PAGES-1 DO
+    YIELD(FIRST_PAGE+CARD(i)*PAGE_STEP)
+  OD
+RETURN
+
+BYTE GENERATOR PageBytes(BYTE shift)
+  BYTE i
+  FOR i=0 TO PAGES-1 DO
+    YIELD(BYTE((FIRST_PAGE+CARD(i)*PAGE_STEP) RSH shift))
+  OD
+RETURN
+
+; DrawFrame adds one whole 256-byte unit per row and looks up the rest.
+CARD GENERATOR RowOffsets()
+  BYTE y
+  FOR y=0 TO PAL_HEIGHT-1 DO
+    YIELD(CARD(y)*(STRIDE-256))
+  OD
+RETURN
+
+; The largest x+y occurs at the bottom right of the PAL playfield.
+BYTE GENERATOR ColorBands()
+  CARD pos
+  FOR pos=0 TO (STRIDE-BALL)+(PAL_HEIGHT-BALL) DO
+    YIELD(BYTE(pos RSH 6))
+  OD
+RETURN
+
+CONST CARD ARRAY pageBase=[PageBases()]
+CONST BYTE ARRAY pageHigh=[PageBytes(0)]
+CONST BYTE ARRAY pageBank=[PageBytes(8)]
+CONST CARD ARRAY rowExtra=[RowOffsets()]
+CONST BYTE ARRAY colorBand=[ColorBands()]
 BYTE page,bands,height
 VOLATILE BYTE readyPage,stereo
 CARD ARRAY drawFrames(SCENES)
@@ -144,10 +208,10 @@ CARD ARRAY drawFrames(SCENES)
 ; eight-line top margin. End the list immediately after the overlay.
 PROC WidePlayfield()
   IF GTIA.PAL=GTIA.TV_PAL THEN
-    height=232
+    height=PAL_HEIGHT
     VBXE.Write(VBXE.REG_XDL_ADR0,3)
   ELSE
-    height=216
+    height=NTSC_HEIGHT
     Video.Window(2)=7
   FI
   Video.Window(4)=VBXE.XDLC_STANDARD_RES%VBXE.XDLC_OVERLAY_ATTRIBUTES%VBXE.XDLC_END
@@ -170,26 +234,9 @@ RETURN
 
 PROC BuildTables()
   BYTE i
-  CARD pos
-  BuildWave(waveX,(STRIDE-BALL)/4)
   BuildWave(waveY,(height-BALL)/4)
-  ; Index by x+y so the drawing loop can look up the diagonal stripe.
-  FOR pos=0 TO 543 DO colorBand(pos)=pos RSH 6 OD
-  FOR i=0 TO PAGES-1 DO
-    pageBank(i)=pageBase(i) RSH 8
-    pageHigh(i)=pageBase(i)
-  OD
-  FOR i=0 TO height-1 DO
-    rowExtra(i)=CARD(i)*(STRIDE-256)
-  OD
   i=0
   DO
-    ; A signed displacement in pixels times 256/8 is the per-frame increment.
-    IF i<128 THEN velocity(i)=CARD(i) LSH 5
-    ELSE velocity(i)=0-(CARD(256-i) LSH 5) FI
-    ; Start with a 255-pixel span and scale just the difference.
-    ; X expands and Y shrinks. Both products fit in 15 bits.
-    scaleX(i)=CARD(i)+(CARD(i)*(STRIDE-BALL-255)+127)/255
     scaleY(i)=i-(CARD(i)*(255-(height-BALL))+127)/255
     i==+1
   UNTIL i=0
@@ -276,7 +323,7 @@ PROC StartCaption()
   OS.COLOR1=$0E
   OS.COLOR2=0
   OS.COLOR4=0
-  IF height=232 THEN OS.SDLST=displayList
+  IF height=PAL_HEIGHT THEN OS.SDLST=displayList
   ELSE OS.SDLST=displayList+1 FI
   OS.SDMCTL=ANTIC.NORMAL_PLAYFIELD_DMA
 RETURN
@@ -486,7 +533,7 @@ PROC BuildSchedule()
   CARD rotations,target,boundary,previous
 
   rotations=2*Tune.LOOP_TICKS/PAGES
-  IF height=216 THEN rotations=rotations*6/5 FI
+  IF height=NTSC_HEIGHT THEN rotations=rotations*6/5 FI
   bands=(height+2*STRIP-1)/(2*STRIP)
   target=0
   previous=0
