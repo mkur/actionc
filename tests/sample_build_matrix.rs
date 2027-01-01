@@ -472,10 +472,10 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/demoscene/unlimited-bobs-vbxe.act",
             vec![
-                release(Optimized, Standalone)
+                release_with_module_path(Optimized, Standalone, "samples")
                     .requiring_segment_start(0x2000)
                     .fitting_in(0x2000, 0x9BFF),
-                experimental(Standalone)
+                experimental_with_module_path(Standalone, "samples")
                     .requiring_segment_start(0x2000)
                     .fitting_in(0x2000, 0x9BFF),
             ],
@@ -485,7 +485,7 @@ fn sample_catalog() -> Vec<SampleSpec> {
             &["samples/demoscene/unlimited-bobs-vbxe.act"],
         ),
         dependency(
-            "samples/music/spaceship-505/stereo.inc",
+            "samples/music/spaceship505.act",
             &["samples/demoscene/unlimited-bobs-vbxe.act"],
         ),
         executable(

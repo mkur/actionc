@@ -1,6 +1,6 @@
-; Unlimited Bobs for VBXE FX 1.2x and stereo POKEY.
+; Unlimited Bobs for VBXE FX 1.2x with optional stereo POKEY.
 ; Music: Spaceship 505 by Zzzax (Sebastiaan Lentfert).
-; Compile with --runtime standalone. The show takes over the display.
+; Compile with --runtime standalone --module-path samples from the repo root.
 ;
 ; Each frame adds sixteen shaded balls to one of six persistent pictures.
 ; Nine patterns use pairs of sine waves. Six follow sampled curves.
@@ -22,16 +22,18 @@ USE SYS
 USE ATARI.ANTIC
 USE ATARI.GTIA
 USE ATARI.OS
+USE ATARI.POKEY
+USE ATARI.POKEY.STREAM AS Player
 USE ATARI.VBXE
 USE ATARI.VBXE.SR320 AS Video
 USE ATARI.VBXE.BLITTER AS Blit
+USE MUSIC.SPACESHIP505 AS Tune
 
 CONST BYTE BALL=16, LANES=16, PAGES=6,
            WAVES=9, TRACKS=6, SCENES=WAVES+TRACKS, STRIP=8,
            SCENE_DIGIT=16, COUNT_DIGIT=31, ZERO=$10
 CONST CARD BALL_LIST=$0100, CURTAIN_LIST=$0300, IMAGES=$1000,
-           STRIDE=336,
-           MUSIC_TICKS=8160
+           STRIDE=336
 
 VOLATILE Blit.Command ARRAY balls(LANES)=Video.WINDOW_BASE+BALL_LIST
 VOLATILE Blit.Command ARRAY strips(2)=Video.WINDOW_BASE+CURTAIN_LIST
@@ -133,10 +135,8 @@ CARD ARRAY rowExtra(232)
 BYTE ARRAY colorBand(544)
 BYTE ARRAY pageBank(PAGES),pageHigh(PAGES)
 BYTE page,bands,height
-VOLATILE BYTE readyPage
+VOLATILE BYTE readyPage,stereo
 CARD ARRAY drawFrames(SCENES)
-
-INCLUDE "../music/spaceship-505/stereo.inc"
 
 
 ; Keep the SR320 window and palette, but use a wide overlay down to
@@ -232,24 +232,28 @@ RETURN
 
 ; Select the completed page before the first scanline reads the XDL.
 ; Its low address byte is always zero. Publish only one byte from Main.
-PROC MusicVbi=*()
+PROC DisplayVbi=*()
 ASM
     ldx readyPage
     lda pageHigh,x
     sta $A007
     lda pageBank,x
     sta $A008
-    jsr Spaceship505+3
+    lda stereo
+    beq silent
+    jsr Player.Tick
+silent:
     jmp $E45F          ; continue the OS vertical blank
 ENDASM
 
 
-PROC StartMusic()
-  Spaceship505()
+PROC StartVbi()
+  stereo=POKEY.DetectStereo()
+  IF stereo THEN Player.Init(@Tune.Stream) FI
   ASM
     lda #6
-    ldx #>MusicVbi
-    ldy #<MusicVbi
+    ldx #>DisplayVbi
+    ldy #<DisplayVbi
     jsr $E45C          ; SETVBV
   ENDASM
 RETURN
@@ -481,7 +485,7 @@ PROC BuildSchedule()
   BYTE i
   CARD rotations,target,boundary,previous
 
-  rotations=2*MUSIC_TICKS/PAGES
+  rotations=2*Tune.LOOP_TICKS/PAGES
   IF height=216 THEN rotations=rotations*6/5 FI
   bands=(height+2*STRIP-1)/(2*STRIP)
   target=0
@@ -518,7 +522,7 @@ PROC Main()
   BuildBalls()
   PrepareScene(0)
   StartCaption()
-  StartMusic()
+  StartVbi()
   Video.Show()
 
   page=0

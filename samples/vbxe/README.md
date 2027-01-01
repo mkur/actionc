@@ -7,7 +7,8 @@ These samples target a VBXE FX 1.2x core at either standard register base,
 
 [Download the nightly XEX](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex)
 and load it on an XL/XE with VBXE enabled and BASIC off. Enable a second
-POKEY at `$D210` for stereo sound. Without VBXE, the demo displays a
+POKEY at `$D210` for stereo sound. On mono machines the animation runs
+silently. Without VBXE, the demo displays a
 message and waits for a key. The [standard edition](../demoscene/unlimited-bobs.act)
 runs on an unexpanded XL/XE.
 
@@ -28,14 +29,14 @@ shows the completed page before playing the next music tick. Two fill
 commands draw the curtain from both edges, clearing each page for reuse.
 
 Build from the repository root. The [path tables](../demoscene/unlimited-bobs-vbxe-tracks.inc)
-are included. To change the sampled curves, edit the
+and [song module](../music/spaceship505.act) are included. To change the sampled curves, edit the
 [generator](../demoscene/make_bobs_tracks.py) and run
 `python3 samples/demoscene/make_bobs_tracks.py` before compiling.
 Add `--check` to compare the generated curves with the include file.
 
 ```sh
 cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \
-  -o unlimited-bobs-vbxe.xex samples/demoscene/unlimited-bobs-vbxe.act
+  --module-path samples -o unlimited-bobs-vbxe.xex samples/demoscene/unlimited-bobs-vbxe.act
 ```
 
 ## Choosing a VBXE module

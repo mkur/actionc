@@ -42,7 +42,7 @@ Unlimited Bobs. For stereo sound, enable a second POKEY at `$D210`.
 |---|---|---|
 | [Kefrens Bars](samples/demoscene/kefrens.act) | Atari XL/XE | [kefrens.xex](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
 | [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Atari XL/XE | [unlimited-bobs.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs.xex) |
-| [Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) | VBXE FX 1.2x, stereo POKEY | [unlimited-bobs-vbxe.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex) |
+| [Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) | VBXE FX 1.2x, optional stereo POKEY | [unlimited-bobs-vbxe.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex) |
 | [Plasma](samples/demoscene/plasma.act) | Atari XL/XE | [plasma.xex](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
 | [Landscape](samples/graphics/landscape.act) | Atari XL/XE | [landscape.xex](https://github.com/mkur/actionc/releases/download/nightly/landscape.xex) |
 | [Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) | VBXE FX 1.2x | [spheres_raytracer.xex](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex) |

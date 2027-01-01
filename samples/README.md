@@ -19,8 +19,8 @@ tn/         maintained TOMS Navigator sources
 vbxe/       VBXE detection, framebuffer, and ray-tracing examples
 ```
 
-[Spaceship 505](music/spaceship-505/README.md) includes stereo POKEY playback
-exports and a compact 6502 player with a generator and register tests.
+[Spaceship 505](music/spaceship-505/README.md) shows how to use the
+embedded `ATARI.POKEY.STREAM` player with a generated song module.
 
 [Mr. Robot](mr-robot/README.md) runs on a 64 KB PAL XL/XE. After the
 Python setup, `./samples/mr-robot/run.sh` plays all 22 rooms with Atari
