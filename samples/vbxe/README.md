@@ -134,6 +134,7 @@ describes the display list in table 99 and the blitter command in table 102.
 
 - [Detect](detect.act) reports the register page and revision.
 - [Gradient](gradient.act) marks the boundaries between 16-row bands in white.
+- [Unknown Pleasures](../graphics/unknown-pleasures/README.md#vbxe-version) draws antialiased grayscale traces across the bands.
 - [Spheres](raytracer/spheres/spheres_raytracer.act), [Neon](raytracer/neon/neon_raytracer.act)
   and [Fuji](raytracer/fuji/fuji_raytracer.act) each have a scene, palette, probe and renderer.
 
