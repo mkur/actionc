@@ -155,25 +155,25 @@ Load the resulting `mbfixed-vbxe.xex` with the VBXE device enabled.
 Build the spheres ray tracer as a standalone XEX:
 
 ```sh
-actionc --module-path samples/vbxe --profile modern \
+actionc --profile modern \
   --runtime standalone samples/vbxe/raytracer/spheres/spheres_raytracer.act
 ```
 
 Build the neon planet as a standalone XEX:
 
 ```sh
-actionc --module-path samples/vbxe --profile modern \
+actionc --profile modern \
   --runtime standalone samples/vbxe/raytracer/neon/neon_raytracer.act
 ```
 
 Build the 3D Fuji as a standalone XEX:
 
 ```sh
-actionc --module-path samples/vbxe --profile modern \
+actionc --profile modern \
   --runtime standalone samples/vbxe/raytracer/fuji/fuji_raytracer.act
 ```
 
-Enable a VBXE FX 1.2x expansion in Altirra, then open `raytracer.xex` or
+Enable a VBXE FX 1.2x expansion in Altirra, then open `spheres_raytracer.xex` or
 one of the other generated XEX files as an executable image. None of these
 programs requires the Action! cartridge. The original ray tracer keeps the
 BASIC program's field of view while tracing every pixel of a 320 by 192 SR320
@@ -196,9 +196,9 @@ memory. MEMAC exposes one region at a time through `$A000-$BFFF`; compiler tests
 verify that both maintained backends keep the standalone program outside that
 CPU window.
 
-The sphere kernel in `spheres/spheres_scene.act` is independent of VBXE. It
+The sphere kernel in [spheres_scene.act](raytracer/spheres/spheres_scene.act) is independent of VBXE. It
 preserves the BASIC camera, two alternating unit spheres, reflections, and
-checkerboard floor. It uses all 256 entries of a monotonic cold-steel VBXE
+checkerboard floor. It uses all 256 entries of a warm golden VBXE
 palette instead of the original 16-level ordered dither. Representative rays
 are executed against the Atari OS floating-point package in the VM test suite.
 

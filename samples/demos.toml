@@ -24,5 +24,4 @@ source = "graphics/landscape.act"
 [[demo]]
 name = "Spheres Ray Tracer"
 source = "vbxe/raytracer/spheres/spheres_raytracer.act"
-module_path = "vbxe"
 hardware = "VBXE FX 1.2x"

@@ -1,15 +1,15 @@
 ; Progressive VBXE rendering of a neon ringed planet and reflective grid.
 ;
 ; Compile with:
-;   actionc --module-path samples/vbxe --profile modern \
+;   actionc --profile modern \
 ;     --runtime standalone samples/vbxe/raytracer/neon/neon_raytracer.act
 MODULE VBXE_NEON_RAYTRACER
 
 USE ATARI.GTIA
 USE ATARI.OS
+USE ATARI.VBXE.FRAMEBUFFER AS VIDEO
 USE NEON_PALETTE AS COLORS
 USE NEON_SCENE AS SCENE
-USE SHARED.SCREEN AS VIDEO
 USE SYS
 
 CONST CARD OUTPUT_WIDTH=320
@@ -116,6 +116,7 @@ PROC Main()
   COLORS.Install()
   GTIA.COLBAK=0
   OS.COLOR4=0
+  VIDEO.Show()
   Render()
   AnimateUntilKey()
   VIDEO.Shutdown()

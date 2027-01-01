@@ -812,9 +812,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/raytracer/fuji/fuji_raytracer.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -835,9 +834,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/raytracer/neon/neon_raytracer.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -858,9 +856,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/raytracer/spheres/spheres_raytracer.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -880,12 +877,7 @@ fn sample_catalog() -> Vec<SampleSpec> {
         amiga("samples/amiga/division-zero.act"),
         dependency(
             "samples/vbxe/shared/screen.act",
-            &[
-                "samples/graphics/mandelbrot/mbfixed-vbxe.act",
-                "samples/vbxe/raytracer/fuji/fuji_raytracer.act",
-                "samples/vbxe/raytracer/neon/neon_raytracer.act",
-                "samples/vbxe/raytracer/spheres/spheres_raytracer.act",
-            ],
+            &["samples/graphics/mandelbrot/mbfixed-vbxe.act"],
         ),
     ]
 }
