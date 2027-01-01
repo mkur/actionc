@@ -31,7 +31,7 @@ USE MUSIC.SPACESHIP505 AS Tune
 
 CONST BYTE BALL=16, LANES=16, PAGES=6,
            PAL_HEIGHT=232, NTSC_HEIGHT=216,
-           WAVES=9, TRACKS=6, SCENES=WAVES+TRACKS, STRIP=8,
+           WAVES=9, TRACKS=6, SCENES=WAVES+TRACKS,
            SCENE_DIGIT=16, COUNT_DIGIT=31, ZERO=$10
 CONST CARD BALL_LIST=$0100, CURTAIN_LIST=$0300, IMAGES=$1000,
            STRIDE=336, FIRST_PAGE=$080, PAGE_STEP=$140
@@ -206,10 +206,9 @@ CONST BYTE ARRAY colorBand=[ColorBands()]
 ; The NTSC player skips one tick in six.
 CONST CARD PAL_ROTATIONS=2*Tune.LOOP_TICKS/PAGES,
            NTSC_ROTATIONS=PAL_ROTATIONS*6/5
-CONST BYTE PAL_BANDS=(PAL_HEIGHT+2*STRIP-1)/(2*STRIP),
-           NTSC_BANDS=(NTSC_HEIGHT+2*STRIP-1)/(2*STRIP)
+CONST BYTE PAL_CURTAIN=15*PAGES, NTSC_CURTAIN=14*PAGES
 
-CARD GENERATOR SceneLengths(CARD rotations BYTE curtainBands)
+CARD GENERATOR SceneLengths(CARD rotations BYTE curtainFrames)
   BYTE i
   CARD target,boundary,previous
   target=0
@@ -217,15 +216,31 @@ CARD GENERATOR SceneLengths(CARD rotations BYTE curtainBands)
   FOR i=0 TO SCENES-1 DO
     target==+rotations
     boundary=(target+SCENES/2)/SCENES
-    YIELD((boundary-previous-curtainBands)*PAGES)
+    YIELD((boundary-previous)*PAGES-curtainFrames)
     previous=boundary
   OD
 RETURN
 
-CARD ARRAY palFrames=[SceneLengths(PAL_ROTATIONS,PAL_BANDS)]
-CARD ARRAY ntscFrames=[SceneLengths(NTSC_ROTATIONS,NTSC_BANDS)]
+; Round the distance from each edge to the nearest scanline each frame.
+; Start with a zero for each untouched page. Reach the center on page 0
+; of the last rotation so the other five pages can finish closing too.
+BYTE GENERATOR CurtainEdges(BYTE lines,frames)
+  BYTE i,travel
+  travel=frames-PAGES+1
+  FOR i=1 TO PAGES DO YIELD(0) OD
+  FOR i=1 TO travel DO
+    YIELD(BYTE((CARD(i)*(lines/2)+travel/2)/travel))
+  OD
+  FOR i=1 TO PAGES-1 DO YIELD(lines/2) OD
+RETURN
+
+CARD ARRAY palFrames=[SceneLengths(PAL_ROTATIONS,PAL_CURTAIN)]
+CARD ARRAY ntscFrames=[SceneLengths(NTSC_ROTATIONS,NTSC_CURTAIN)]
+BYTE ARRAY palEdges=[CurtainEdges(PAL_HEIGHT,PAL_CURTAIN)]
+BYTE ARRAY ntscEdges=[CurtainEdges(NTSC_HEIGHT,NTSC_CURTAIN)]
 CARD ARRAY drawFrames
-BYTE page,bands,height
+BYTE ARRAY edges
+BYTE page,curtainFrames,height
 VOLATILE BYTE readyPage,stereo
 
 
@@ -236,12 +251,14 @@ PROC WidePlayfield()
   BYTE i
   IF GTIA.PAL=GTIA.TV_PAL THEN
     height=PAL_HEIGHT
-    bands=PAL_BANDS
+    curtainFrames=PAL_CURTAIN
+    edges=palEdges
     drawFrames=palFrames
     VBXE.Write(VBXE.REG_XDL_ADR0,3)
   ELSE
     height=NTSC_HEIGHT
-    bands=NTSC_BANDS
+    curtainFrames=NTSC_CURTAIN
+    edges=ntscEdges
     drawFrames=ntscFrames
     ; Keep both Y lookups directly indexed in the drawing loops.
     FOR i=0 TO 255 DO
@@ -387,8 +404,9 @@ BYTE FUNC PrepareLists()
     IF i<LANES-1 THEN balls(i).control=Blit.OVERLAY%Blit.MORE FI
   OD
 
+  ; CloseCurtain sets the height of both strips on each frame.
   FOR i=0 TO 1 DO
-    IF Blit.Fill(@strips(i),STRIDE,STRIP,STRIDE,0)=0 THEN RETURN(0) FI
+    IF Blit.Fill(@strips(i),STRIDE,1,STRIDE,0)=0 THEN RETURN(0) FI
   OD
   strips(0).control=Blit.COPY%Blit.MORE
 RETURN(1)
@@ -519,20 +537,20 @@ PROC PlaceStrip(Blit.Command POINTER cmd BYTE y)
 RETURN
 
 
-; Close from both edges. The last two strips can overlap at the center.
+; This page was last visible PAGES frames ago. Erase only the rows
+; between its previous edge and the edge we want to show this frame.
 PROC CloseCurtain()
-  BYTE band,buffer,top,bottom
-  top=0
-  bottom=height-STRIP
-  FOR band=1 TO bands DO
-    FOR buffer=1 TO PAGES DO
-      PlaceStrip(@strips(0),top)
-      PlaceStrip(@strips(1),bottom)
-      Blit.Start(0,CURTAIN_LIST)
-      Present()
-    OD
-    top==+STRIP
-    bottom==-STRIP
+  BYTE frame,previous,edge,rows
+  FOR frame=0 TO curtainFrames-1 DO
+    previous=edges(frame)
+    edge=edges(frame+PAGES)
+    rows=edge-previous
+    strips(0).heightMinusOne=rows-1
+    strips(1).heightMinusOne=rows-1
+    PlaceStrip(@strips(0),previous)
+    PlaceStrip(@strips(1),height-edge)
+    Blit.Start(0,CURTAIN_LIST)
+    Present()
   OD
 RETURN
 

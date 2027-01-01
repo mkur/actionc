@@ -25,15 +25,20 @@ on one page and resets at the start of each animation.
 The demo widens the SR320 overlay to 336×232 on PAL and 336×216 on NTSC.
 Each frame, the blitter adds sixteen shaded 16×16 balls to one of six pages.
 Transparent pixels leave earlier trails visible. The vertical blank handler
-shows the completed page before playing the next music tick. Two fill
-commands draw the curtain from both edges, clearing each page for reuse.
+shows the completed page before playing the next music tick.
+
+Between scenes the curtain closes from the top and bottom by one or two
+scanlines per frame. Each page comes back every sixth frame. Two blitter
+fills erase the rows the curtain has covered since that page was last
+visible. The edges meet on the first page of the final rotation, giving
+the other five pages time to clear before the next scene starts.
 
 Action! generators calculate the waves, coordinate scales, velocities,
-page addresses, row offsets and color bands at compile time. They also
-divide two music loops among the scenes for each TV system. At startup
-the demo selects the schedule. On NTSC it also copies two 256-byte
-vertical tables over the PAL defaults so both systems can use the same
-drawing loop.
+page addresses, row offsets, color bands and curtain positions at compile
+time. They also divide two music loops among the scenes for each TV system.
+At startup the demo selects the schedule and curtain positions. On NTSC it
+also copies two 256-byte vertical tables over the PAL defaults so both
+systems can use the same drawing loop.
 
 Build from the repository root. The six [sampled paths](../demoscene/unlimited-bobs-vbxe-tracks.inc)
 and [song module](../music/spaceship505.act) are included.
