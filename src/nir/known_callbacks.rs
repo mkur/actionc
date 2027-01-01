@@ -39,6 +39,9 @@ pub(crate) fn resolve(
     }
     let exposed = optimizer::static_arguments::exposed_entries(program);
     candidates.retain(|id, _| !exposed.contains(id));
+    if candidates.is_empty() {
+        return Ok(());
+    }
     for op in program
         .routines
         .iter()
@@ -182,11 +185,16 @@ fn distinct_result(out: &NirPlace, args: &[NirValue]) -> bool {
 
 fn transparent(op: &NirOp, facts: &NirRoutineStorageAnalysis) -> bool {
     match op {
-        NirOp::Load { .. } | NirOp::Compare { .. } | NirOp::Cast { .. } | NirOp::Unary { .. } => {
-            true
-        }
-        NirOp::Store { place, .. } => matches!(direct_storage_id(place),
-            Some(id @ NirStorageId::Local(_)) if facts.homes[&id].backing == NirStorageBackingClass::Ordinary),
+        NirOp::Compare { .. } | NirOp::Cast { .. } | NirOp::Unary { .. } => true,
+        // Even a read from an absolute or computed address can touch hardware.
+        NirOp::Load { place, .. } => facts::root_storage_id(place)
+            .and_then(|id| facts.homes.get(&id))
+            .is_some_and(|cell| cell.backing == NirStorageBackingClass::Ordinary),
+        NirOp::Store { place, .. } => matches!(
+            direct_storage_id(place),
+            Some(id @ NirStorageId::Local(_))
+                if facts.homes[&id].backing == NirStorageBackingClass::Ordinary
+        ),
         _ => false,
     }
 }
@@ -213,7 +221,7 @@ fn parameter(
             return None;
         };
         let id = direct_storage_id(place)?;
-        let cell = &facts.homes[&id];
+        let cell = facts.homes.get(&id)?;
         (t.kind == ty.kind && t.width == ty.width && private_cell(cell)).then_some((id, at))
     };
     let (mut id, at) = loaded(target, before)?;

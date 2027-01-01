@@ -195,6 +195,7 @@ mod tests {
             ("cb=@Twice", "out=Apply(@Plus,7)", 1),
             ("IF n=4 THEN Touch() FI", "out=Apply(@Plus,7)", 1),
             ("IF n=4 THEN out=1 FI", "out=Apply(@Plus,7)", 1),
+            ("IF out=4 THEN RETURN(0) FI", "out=Apply(@Plus,7)", 1),
         ];
         for (prefix, main, expected) in cases {
             let sem = source(&format!(
