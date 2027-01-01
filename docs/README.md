@@ -553,6 +553,7 @@ crowding the active reference set.
     [CIO and stack examples](../samples/option-result/README.md).
   - [Implementation plan](Action_2027/OPTION_RESULT_LIBRARY_IMPLEMENTATION_PLAN.md)
   - [Standalone measurements](Action_2027/OPTION_RESULT_LIBRARY_RESULTS.md)
+  - [Implementation plan for direct calls to known callbacks](Action_2027/KNOWN_CALLBACK_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
 - [Untagged unions](Action_2027/UNIONS_IMPLEMENTATION_PLAN.md) - accepted plan for
   overlapping typed storage views; public support remains gated during delivery.
 - [resident_library.md](resident_library.md) - resident library notes.
