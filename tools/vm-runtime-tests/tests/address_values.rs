@@ -1,6 +1,6 @@
 //! Address values, retained source pointer stores, and public result lanes.
 use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
-use actionc_vm::{CompilerVm, ExecutionProfile, VmRunHooks};
+use actionc_vm::{BusAccess, CompilerVm, ExecutionProfile, VmRunHooks};
 use std::path::{Path, PathBuf};
 #[allow(dead_code)]
 #[path = "support/tn_machine.rs"]
@@ -108,6 +108,26 @@ fn procedure_pointer_calls_and_null_tests_across_a_page_boundary() {
     }
 }
 
+// The return value can reuse p's zero-page bytes after its last use.
+// Check both stores from this call before the first access to Pair.value.
+fn assert_pointer_assignment(vm: &CompilerVm, p: u16, record: u16, label: &str) {
+    let mut bytes = [None; 2];
+    for event in vm.bus().events() {
+        if (record + 1..=record + 2).contains(&event.address) {
+            assert_eq!(
+                bytes,
+                record.to_le_bytes().map(Some),
+                "{label}: p at ${p:04X}"
+            );
+            return;
+        }
+        if event.access == BusAccess::Write && (p..=p + 1).contains(&event.address) {
+            bytes[usize::from(event.address - p)] = Some(event.value);
+        }
+    }
+    panic!("{label}: missing access to Pair.value");
+}
+
 #[test]
 fn known_record_addresses_preserve_locals_fields_and_neighbors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -149,6 +169,14 @@ fn known_record_addresses_preserve_locals_fields_and_neighbors() {
                     vm
                 };
                 let ordinary = symbols::global_address(&listing, "ordinary");
+                let read_local = named_address(&listing, "local_ReadLocal_p");
+                let read_ordinary = named_address(&listing, "local_ReadOrdinary_p");
+                let write_local = named_address(&listing, "local_WriteLocal_p");
+                for word in [read_local, read_ordinary, write_local, 0x6001, ordinary + 1] {
+                    vm.bus_mut().add_watchpoint(word);
+                    vm.bus_mut().add_watchpoint(word + 1);
+                }
+                let label = format!("{mode:?}/{runtime:?}/crlf={crlf}");
                 for value in [0u16, 1, 0x00FF, 0x0100, 0xFEDC] {
                     let mut guarded = vec![0xA5; 35];
                     guarded[17..19].copy_from_slice(&value.to_le_bytes());
@@ -157,13 +185,14 @@ fn known_record_addresses_preserve_locals_fields_and_neighbors() {
                         .ram_mut()
                         .map(ordinary, &[0xA5, value as u8, (value >> 8) as u8])
                         .unwrap();
-                    for (name, expected) in [
-                        ("ReadFixed", 0xA5),
-                        ("ReadFixedWord", value),
-                        ("ReadLocal", value),
-                        ("ReadOrdinary", value),
-                        ("FieldAddress", 0x6001),
+                    for (name, expected, pointer) in [
+                        ("ReadFixed", 0xA5, None),
+                        ("ReadFixedWord", value, None),
+                        ("ReadLocal", value, Some((read_local, 0x6000))),
+                        ("ReadOrdinary", value, Some((read_ordinary, ordinary))),
+                        ("FieldAddress", 0x6001, None),
                     ] {
+                        vm.bus_mut().clear_events();
                         vm = machine::call(
                             vm,
                             &mut Hooks,
@@ -173,38 +202,27 @@ fn known_record_addresses_preserve_locals_fields_and_neighbors() {
                         if name == "ReadFixed" {
                             assert_eq!(vm.bus().ram().read(0xA0), expected as u8);
                         } else {
-                            assert_eq!(
-                                vm.bus().ram().read_word(0xA0),
-                                expected,
-                                "{mode:?}/{runtime:?}/{crlf}/{name}"
-                            );
+                            assert_eq!(vm.bus().ram().read_word(0xA0), expected, "{label}/{name}");
                         }
-                        if matches!(name, "ReadLocal" | "ReadOrdinary") {
-                            let p = named_address(&listing, &format!("local_{name}_p"));
-                            assert_eq!(
-                                vm.bus().ram().read_word(p),
-                                if name == "ReadLocal" {
-                                    0x6000
-                                } else {
-                                    ordinary
-                                }
-                            );
+                        if let Some((p, record)) = pointer {
+                            assert_pointer_assignment(&vm, p, record, &format!("{label}/{name}"));
                         }
                         assert_eq!(machine::bytes(&vm, 0x5FF0, 35), guarded);
                     }
                     let written = value ^ 0x55AA;
                     guarded[17..19].copy_from_slice(&written.to_le_bytes());
+                    vm.bus_mut().clear_events();
                     vm = machine::call(
                         vm,
                         &mut Hooks,
                         symbols::routine_address(&listing, "WriteLocal"),
                         &written.to_le_bytes(),
                     );
-                    assert_eq!(
-                        vm.bus()
-                            .ram()
-                            .read_word(named_address(&listing, "local_WriteLocal_p")),
-                        0x6000
+                    assert_pointer_assignment(
+                        &vm,
+                        write_local,
+                        0x6000,
+                        &format!("{label}/WriteLocal"),
                     );
                     assert_eq!(machine::bytes(&vm, 0x5FF0, 35), guarded);
                 }
