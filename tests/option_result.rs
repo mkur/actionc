@@ -15,7 +15,10 @@ fn checked_bodies(source: &str) -> Result<usize, String> {
     let main = project.join("main.act");
     std::fs::write(&main, source).unwrap();
     let options = ModuleLoadOptions {
-        module_paths: vec!["samples/option-result".into()],
+        module_paths: vec![
+            "samples/option-result".into(),
+            "samples/generic-routines".into(),
+        ],
         ..Default::default()
     };
     let loaded = load_compilation(main, &options);
@@ -80,4 +83,21 @@ fn result_errors_require_explicit_conversion() {
         checked_bodies(&client("R.MapError(input,@Translate)")).unwrap(),
         1
     );
+}
+
+#[atari_test::case]
+fn aliases_share_an_option_but_stacks_owns_a_distinct_type() {
+    let source = |other: &str| {
+        format!(
+            "MODULE CLIENT
+        USE OPTIONS AS O
+        USE {other} AS S
+        PROC Main()
+          LET v=O.IsNone::<BYTE>(S.Option<BYTE>.NONE)
+        RETURN
+        ENDMODULE"
+        )
+    };
+    assert_eq!(checked_bodies(&source("OPTIONS")).unwrap(), 2);
+    reject(&source("STACKS"), "argument 1 expects");
 }

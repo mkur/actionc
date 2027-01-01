@@ -136,3 +136,132 @@ fn map_identity_and_three_step_composition() {
         }
     }
 }
+
+fn load_sample(program: &CompiledProgram) -> CompilerVm {
+    let mut vm = CompilerVm::default();
+    vm.load_bundled_altirra_os().unwrap();
+    let entry = vm
+        .load_atari_object_for_execution(ExecutionProfile::StandaloneObject, program.object_bytes())
+        .unwrap()
+        .run_address
+        .unwrap();
+    let [lo, hi] = entry.to_le_bytes();
+    vm.bus_mut()
+        .ram_mut()
+        .map(0x600, &[0x20, lo, hi, 0xea])
+        .unwrap();
+    vm.set_pc(0x600);
+    vm
+}
+
+#[atari_test::case]
+fn sample_stack_counts_zero_as_an_item() {
+    for goal in GOALS {
+        let program = build(Path::new("../../samples/option-result/stack.act"), goal);
+        let run = VmRunner::new(load_sample(&program)).run(RunRequest {
+            stop_after_pc: Some(0x603),
+            max_steps: 100_000,
+            ..Default::default()
+        });
+        assert_eq!(run.stop_reason(), StopReason::PcReached { pc: 0x603 });
+        assert_eq!(
+            run.vm.bus().cio_channel0_output(),
+            b"700\x9b0\x9bEmpty stack\x9b"
+        );
+    }
+}
+
+#[atari_test::case]
+fn sample_reader_preserves_the_first_failure_and_closes_once() {
+    use actionc_vm::{
+        CIO_COMMAND_CLOSE as CLOSE, CIO_COMMAND_GETCHR as READ, CIO_COMMAND_OPEN as OPEN,
+    };
+    let text = include_str!("../../../samples/option-result/main.act").replace("\r\n", "\n");
+    let header = "O.Option<BYTE> FUNC Digit(BYTE ch)";
+    assert_eq!(text.matches(header).count(), 1);
+    // Observe conversion without depending on whether Digit was inlined.
+    let instrumented = text.replace(
+        header,
+        &format!("BYTE conversions=$620\n{header}\n  conversions==+1"),
+    );
+    for (goal, newline) in [
+        (OptimizationGoal::Balanced, "\n"),
+        (OptimizationGoal::Size, "\r\n"),
+    ] {
+        let sample = support::Source::new(&instrumented.replace('\n', newline));
+        let program = build(&sample.0, goal);
+        for (input, read_error, close_error, expected, conversions) in [
+            (Some(b"0".as_slice()), 0, 0, "0", 1),
+            (Some(b"7"), 0, 0, "7", 1),
+            (Some(b"A"), 0, 0, "No digit", 1),
+            (Some(b""), 0, 0, "Empty file", 0),
+            (Some(b"7"), 139, 0, "CIO error 139", 0),
+            (Some(b"7"), 139, 144, "CIO error 139", 0),
+            (Some(b"7"), 0, 144, "CIO error 144", 1),
+            (None, 0, 0, "CIO error 130", 0),
+        ] {
+            let mut vm = load_sample(&program);
+            if let Some(data) = input {
+                vm.add_host_file_bytes("D:DIGIT.TXT", data);
+            }
+            vm.bus_mut().ram_mut().write(0x0360, 0xff);
+            vm.bus_mut().ram_mut().write(0x620, 0);
+            let mut seen = 0;
+            let mut ops = Vec::new();
+            for _ in 0..100_000 {
+                if vm.cpu().registers().pc == 0x603 {
+                    break;
+                }
+                vm.step_cpu().unwrap();
+                let calls = vm.bus().cio_observations();
+                if seen == calls.len() {
+                    continue;
+                }
+                seen = calls.len();
+                let call = calls.back().unwrap();
+                if call.channel != Some(2) {
+                    continue;
+                }
+                ops.push(call.command);
+                let status = match call.command {
+                    READ => read_error,
+                    CLOSE => close_error,
+                    _ => 0,
+                };
+                if status != 0 {
+                    // The VM has completed CIOV. Change Y before the driver observes it.
+                    let resume = call.return_pc;
+                    assert_eq!(vm.cpu().registers().pc, resume);
+                    vm.bus_mut().ram_mut().map(0xb80, &[0xa0, status]).unwrap();
+                    vm.set_pc(0xb80);
+                    vm.step_cpu().unwrap();
+                    vm.set_pc(resume);
+                }
+            }
+            assert_eq!(vm.cpu().registers().pc, 0x603);
+            assert_eq!(
+                ops,
+                if input.is_some() {
+                    vec![OPEN, READ, CLOSE]
+                } else {
+                    vec![OPEN]
+                },
+                "{goal:?} {expected} output={:?}, ops={:?}",
+                vm.bus().cio_channel0_output(),
+                vm.bus().cio_observations()
+            );
+            assert_eq!(
+                vm.bus().ram().read(0x620),
+                conversions,
+                "{goal:?} {expected}"
+            );
+            let mut output = expected.as_bytes().to_vec();
+            output.push(0x9b);
+            assert_eq!(
+                vm.bus().cio_channel0_output(),
+                output,
+                "{goal:?} {expected}"
+            );
+        }
+    }
+}

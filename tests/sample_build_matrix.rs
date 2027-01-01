@@ -520,9 +520,18 @@ fn sample_catalog() -> Vec<SampleSpec> {
                 ),
             },
         },
+        SampleSpec {
+            path: "samples/option-result/stack.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "The generic stack and option operations require modern Atari MIR6502.",
+                ),
+            },
+        },
         dependency(
             "samples/option-result/options.act",
-            &["samples/option-result/main.act"],
+            &["samples/option-result/main.act", "samples/option-result/stack.act"],
         ),
         dependency(
             "samples/option-result/results.act",
