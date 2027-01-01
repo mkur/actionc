@@ -1,18 +1,9 @@
 // Matched builds use the normal module/link/NIR pipeline and differ only in
 // Mir6502Config::enable_small_leaf_inlining. Generated artifacts are opt-in.
 fn q4_program(source: &std::path::Path) -> (crate::nir::NirProgram, String) {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let loaded = crate::includes::load_compilation(
-        source,
-        &crate::includes::ModuleLoadOptions {
-            project_root: None,
-            module_paths: vec![
-                root.join("samples/graphics/mandelbrot"),
-                root.join("samples/vbxe"),
-            ],
-        },
-    )
-    .unwrap();
+    let loaded =
+        crate::includes::load_compilation(source, &crate::includes::ModuleLoadOptions::default())
+            .unwrap();
     let model = crate::semantic::analyze_compilation_with_options(
         &loaded,
         crate::semantic::SemanticOptions::modern(),

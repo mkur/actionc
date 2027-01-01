@@ -132,45 +132,23 @@ describes the display list in table 99 and the blitter command in table 102.
 
 ## Other samples
 
-- `detect.act` reports the detected register page and revision;
-- `gradient.act` marks the boundaries between 16-row bands in white
-- `shared/` contains reusable VBXE framebuffer support;
-- `raytracer/spheres/` contains the original sphere kernel, probe, and renderer;
-- `raytracer/neon/` contains the neon-planet scene, palette, probe, and renderer;
-- `raytracer/fuji/` contains the extruded-Fuji scene, palette, probe, and renderer.
+- [Detect](detect.act) reports the register page and revision.
+- [Gradient](gradient.act) marks the boundaries between 16-row bands in white.
+- [Spheres](raytracer/spheres/spheres_raytracer.act), [Neon](raytracer/neon/neon_raytracer.act)
+  and [Fuji](raytracer/fuji/fuji_raytracer.act) each have a scene, palette, probe and renderer.
 
-The [Mandelbrot project](../graphics/mandelbrot/README.md) also provides a
-320x192 VBXE renderer using this shared framebuffer layer. It calculates each
-pixel with signed Q4.12 arithmetic and uses direct palette colors without
-dithering or scaling. Build it with either maintained backend (`mir6502` or
-`optimized`):
+The [Mandelbrot project](../graphics/mandelbrot/README.md) also uses the
+embedded framebuffer. It calculates each of the 320×192 pixels with signed
+Q4.12 arithmetic and uses direct palette colors without dithering or scaling.
 
-```sh
-actionc --mode mir6502 --runtime standalone --module-path samples/vbxe \
-  samples/graphics/mandelbrot/mbfixed-vbxe.act
-```
-
-Load the resulting `mbfixed-vbxe.xex` with the VBXE device enabled.
-
-Build the spheres ray tracer as a standalone XEX:
+Build any of these standalone programs from the repository root. Both
+`--mode mir6502` and `--mode optimized` work.
 
 ```sh
-actionc --profile modern \
-  --runtime standalone samples/vbxe/raytracer/spheres/spheres_raytracer.act
-```
-
-Build the neon planet as a standalone XEX:
-
-```sh
-actionc --profile modern \
-  --runtime standalone samples/vbxe/raytracer/neon/neon_raytracer.act
-```
-
-Build the 3D Fuji as a standalone XEX:
-
-```sh
-actionc --profile modern \
-  --runtime standalone samples/vbxe/raytracer/fuji/fuji_raytracer.act
+actionc --runtime standalone samples/graphics/mandelbrot/mbfixed-vbxe.act
+actionc --runtime standalone samples/vbxe/raytracer/spheres/spheres_raytracer.act
+actionc --runtime standalone samples/vbxe/raytracer/neon/neon_raytracer.act
+actionc --runtime standalone samples/vbxe/raytracer/fuji/fuji_raytracer.act
 ```
 
 Enable a VBXE FX 1.2x expansion in Altirra, then open `spheres_raytracer.xex` or

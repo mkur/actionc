@@ -198,10 +198,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/graphics/mandelbrot/mbfixed-vbxe.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -875,10 +873,6 @@ fn sample_catalog() -> Vec<SampleSpec> {
         amiga("samples/amiga/integer-array.act"),
         amiga("samples/amiga/insertsort.act"),
         amiga("samples/amiga/division-zero.act"),
-        dependency(
-            "samples/vbxe/shared/screen.act",
-            &["samples/graphics/mandelbrot/mbfixed-vbxe.act"],
-        ),
     ]
 }
 

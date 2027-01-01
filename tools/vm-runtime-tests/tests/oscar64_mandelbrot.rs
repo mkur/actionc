@@ -541,8 +541,7 @@ fn vbxe_compile(source: &Source, mode: CompileMode) -> actionc::compiler::Compil
         &source.0,
         &CompileOptions::for_mode(mode)
             .with_runtime(Runtime::Standalone)
-            .with_module_path(project())
-            .with_module_path(root().join("samples/vbxe")),
+            .with_module_path(project()),
     )
     .unwrap()
 }
@@ -592,15 +591,6 @@ fn vbxe_finish(vm: CompilerVm, device: &mut vbxe::Vbxe, budget: u64) -> RunOutco
 }
 
 fn vbxe_palette(palette: usize) -> Vec<[u8; 3]> {
-    // The shared screen first initializes the complete cold-steel palette.
-    // The fractal replaces entries 0..32 with black and four RGB gradient spans.
-    let steel = [
-        [0, 4, 10],
-        [16, 29, 42],
-        [78, 102, 117],
-        [178, 195, 204],
-        [255, 255, 255],
-    ];
     // Preserve the approved preview's exact bytes independently of the
     // Action tables and interpolation code; no ignored build files are needed.
     let previews = include_str!("../../../fixtures/runtime/oscar64/mbfixed-vbxe-palettes.txt")
@@ -608,7 +598,7 @@ fn vbxe_palette(palette: usize) -> Vec<[u8; 3]> {
         .filter(|line| !line.starts_with('#'))
         .collect::<Vec<_>>();
     assert_eq!(previews.len(), 6);
-    let colors = previews[palette]
+    let mut colors = previews[palette]
         .split_whitespace()
         .skip(1) // Human-readable palette name.
         .map(|hex| {
@@ -617,21 +607,9 @@ fn vbxe_palette(palette: usize) -> Vec<[u8; 3]> {
         })
         .collect::<Vec<_>>();
     assert_eq!(colors.len(), 33);
-    (0..256)
-        .map(|color| {
-            if color <= 32 {
-                return colors[color];
-            }
-            let segment = color / 64;
-            let pos = color % 64;
-            let span = if color < 192 { 64 } else { 63 };
-            std::array::from_fn(|channel| {
-                let lo = steel[segment][channel];
-                let hi = steel[segment + 1][channel];
-                (lo + (hi - lo) * pos as i32 / span) as u8
-            })
-        })
-        .collect()
+    // The program owns only the black background and 32 escape colors.
+    colors.resize(256, [0xCC; 3]);
+    colors
 }
 
 fn vbxe_render(mode: CompileMode, base: u16, full: bool) {
@@ -648,7 +626,14 @@ fn vbxe_render(mode: CompileMode, base: u16, full: bool) {
     expected[..16].copy_from_slice(&[
         0x24, 0, 23, 0x62, 8, 191, 0, 0x40, 0, 0, 2, 0x11, 0xFF, 0x24, 0x80, 23,
     ]);
-    expected[0x4000..0x1C000].fill(0); // Clear initializes all banks, including stride padding.
+    // One 320x192 fill at $04000, stepping 512 bytes between rows.
+    expected[0x10..0x25].copy_from_slice(&[
+        0, 0, 0, 64, 1, 1, 0, 64, 0, 0, 2, 1, 63, 1, 191, 0, 0, 0, 0, 0, 0,
+    ]);
+    assert_eq!(device.blitter_status_reads, [0, 2, 0]);
+    for row in expected[0x4000..0x1C000].chunks_exact_mut(512) {
+        row[..320].fill(0);
+    }
     for &py in &rows {
         for px in 0..320 {
             let (cx, cy) = viewport_coords(px, py, 320);
@@ -674,7 +659,7 @@ fn vbxe_render(mode: CompileMode, base: u16, full: bool) {
     assert_eq!(
         device.banks,
         std::iter::once(0)
-            .chain((0..12).map(|i| 4 + 2 * i))
+            .chain(rows.iter().map(|&y| 4 + 2 * (y / 16)))
             .collect()
     );
     assert_eq!(outcome.vm.bus().io().read(0xD301), Some(0xFF));
