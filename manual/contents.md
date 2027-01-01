@@ -101,20 +101,22 @@ Try [a guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop).
 Look up [the rules for assignments, choices and loops](chapters/07-control.md#syntax-and-rules).
 
 [**8. Procedures and functions**](chapters/08-routines.md)\
-Pass arguments and return results. Divide the game into
+Pass arguments and return results. Divide a bonus round into
   [three routines](chapters/08-routines.md#dividing-a-game-into-routines).
 
 ## Working with memory
 
 [**9. Arrays and strings**](chapters/09-arrays.md)\
 Count elements and check bounds. [Collect three initials](chapters/09-arrays.md#building-a-string-one-character-at-a-time)
-and [plot a sine wave](chapters/09-arrays.md#a-sine-table-with-data) with `DATA`.
+and [plot an enemy’s flight](chapters/09-arrays.md#plotting-an-enemy-flight-path).
 
 [**10. Pointers and addresses**](chapters/10-pointers.md)\
-Follow an address with `^`. [Return two answers](chapters/10-pointers.md#returning-two-answers) from a search.
+[Choose a scoring rule](chapters/10-pointers.md#choosing-a-routine-at-run-time)
+and [return two answers](chapters/10-pointers.md#returning-two-answers) from a search.
 
 [**11. Records and enumerations**](chapters/11-records.md)\
-Name the states of a game. Find the fields in [a score table](chapters/11-records.md#from-a-byte-table-to-an-array-of-records).
+[Pause and resume a game](chapters/11-records.md#states-with-names).
+Find the fields in [a score table](chapters/11-records.md#from-a-byte-table-to-an-array-of-records).
 
 ## Organizing a program
 

@@ -109,7 +109,7 @@ The whole word `FOR` is reserved, even when written `for`.
 
 ### Contextual keywords and built-in names
 
-Position matters. In `OWN BYTE round`, `OWN` qualifies a local variable.
+Position matters. In `OWN BYTE wave`, `OWN` qualifies a local variable.
 In `BYTE own`, `own` names the variable. This list also includes built-in
 types, literal values and layout queries such as `SIZEOF`.
 
@@ -122,8 +122,7 @@ types, literal values and layout queries such as `SIZEOF`.
 | `BEGIN` | Open a block with its own local names. | [5](chapters/05-variables.md#which-name-is-visible) |
 | `CASE` | Select an arm by value or pattern. | [7](chapters/07-control.md#selecting-with-case) |
 | `CONST` | Name a value calculated at compile time. | [5](chapters/05-variables.md#three-kinds-of-name) |
-| `CSTRING` | Read a zero-terminated string on native 65816. | [9](chapters/09-arrays.md#strings-carry-their-length) |
-| `DATA` | Name a block of [bytes and addresses](chapters/27-machine-code.md#addresses-in-data). | [9](chapters/09-arrays.md#a-sine-table-with-data) |
+| `DATA` | Name a block of bytes and addresses. | [27](chapters/27-machine-code.md#addresses-in-data) |
 | `ELEMENTS` | Count the elements in an array of known dimensions. | [9](chapters/09-arrays.md#indexing-and-measuring) |
 | `END` | Close a `BEGIN` block. | [5](chapters/05-variables.md#which-name-is-visible) |
 | `ENDASM` | Close an assembly block on a line of its own. | [27](chapters/27-machine-code.md#writing-the-instruction-by-name) |
@@ -191,7 +190,6 @@ text you supply. See [Appendix B](#b-operator-precedence) for precedence.
 | `$` | Begin a hexadecimal number. | [4](chapters/04-structure.md#writing-literal-values) |
 | `'` | Take the following character as a literal. | [4](chapters/04-structure.md#writing-literal-values) |
 | `"…"` | Enclose a string. Double a quote to include it. | [4](chapters/04-structure.md#writing-literal-values) |
-| `c"…"` | Write a zero-terminated string on native 65816. | [9](chapters/09-arrays.md#strings-carry-their-length) |
 | `\{…}` | Insert a character by name or code in a literal. | [4](chapters/04-structure.md#writing-literal-values) |
 | `:` | Separate statements explicitly. | [4](chapters/04-structure.md#lines-and-spacing) |
 | `;` | Begin a comment that runs to the end of the line. | [4](chapters/04-structure.md#names-and-punctuation) |

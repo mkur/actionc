@@ -2,8 +2,7 @@
 
 ## G. Modes and targets
 
-For the Atari examples, choose a compiler mode and a runtime
-separately. The defaults are `--mode mir6502` and `--runtime standalone`.
+The Atari defaults are `--mode mir6502` and `--runtime standalone`.
 
 | Mode | When to use it |
 | --- | --- |
@@ -21,12 +20,10 @@ For other targets, see the [65816 emission contract](../docs/MIR65816_EMISSION_C
 
 ## H. Known limits
 
-**Local imports.** In optimized and MIR6502 modes, compiling a bare
-`main.act` can miss a module under the current directory. If you see
-“cannot find module” in [Listing 19–1](chapters/19-modules.md#building-the-project),
-use `actionc --wait-for-key ./main.act`. You can also add the current
-directory explicitly with `--module-path .`. Both work with either
-Atari runtime.
+**Local imports.** If `actionc main.act` reports “cannot find module”
+in [Listing 19–1](chapters/19-modules.md#building-the-project),
+use `./main.act` or add `--module-path .` to search the current
+directory. Both work in either modern mode with either runtime.
 
 **Traditional load addresses.** With `--mode optimized --runtime standalone`
 and `--wait-for-key`, inferring the origin from `SET` can produce

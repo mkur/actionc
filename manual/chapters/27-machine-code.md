@@ -187,18 +187,25 @@ an address, just as the compiler supplied two address bytes for `ticks`.
 
 ## Addresses in DATA
 
-To find a point a quarter of the way along a wave, you need to
-know where the table starts and how many samples it contains.
-Store the count and the address together. On the Atari the pair
-fits in three bytes.
+The [flight path in Listing 9–4](09-arrays.md#plotting-an-enemy-flight-path)
+holds 32 heights in a byte array. Suppose a 6502 routine expects
+one byte for the number of heights followed by two bytes for
+the address of the table. How can you put those three bytes
+together before you know where the table will be?
 
-### **Listing 27–3.** Read the wave at quarter turns
+Use `DATA` at module level to name a block of writable bytes.
+You can mix numbers and addresses in the block. The compiler
+fills in each address when it lays out the program.
+
+### **Listing 27–3.** Read four points along the flight path
 
 ```action
 MODULE QUARTERS
 USE SYS
 
-TYPE Wave=[BYTE count BYTE POINTER samples]
+TYPE Wave=[
+  BYTE count BYTE POINTER samples
+]
 
 DATA curve=[32 @sine]
 DATA sine=[
@@ -211,8 +218,8 @@ DATA sine=[
 PROC Main()
   BYTE i
   LET w=Wave POINTER(@curve)
-  LET height=w^.samples
-  LET quarter=w^.count RSH 2
+  LET height=w.samples
+  LET quarter=w.count RSH 2
   FOR i=0 TO 3 DO
     SYS.PrintBE(height(i*quarter))
   OD
@@ -228,10 +235,10 @@ ENDMODULE
 0
 ```
 
-This is the [sine table from Listing 9–4](09-arrays.md#a-sine-table-with-data).
-The compiler fills in `@sine` even though the table comes later.
-If the table starts at `$3140`, the [record](11-records.md#fields-and-layout)
-at `@curve` looks like this.
+`@curve` and `@sine` each give the address of the first byte
+in a block. You can refer to `sine` before its declaration.
+If the heights start at `$3140`, the [field layout rules in Chapter 11](11-records.md#fields-and-layout)
+give the following bytes for the `Wave` record at `@curve`.
 
 | Offset | Byte | Meaning |
 | --- | --- | --- |
@@ -244,10 +251,10 @@ the count right two places divides it by four. The loop reads
 samples 0, 8, 16 and 24, starting in the middle and passing through
 the crest, the middle again and the trough.
 
-In a [`DATA` block](../../docs/SYNTAX_EXTENSIONS.md#labeled-data-blocks),
-integers from 0 to 255 take one byte and those from 256 to 65535
-take two. A full address always takes two bytes on the 6502.
-The compiler adjusts the address if you move the table.
+In a `DATA` block, integers from 0 to 255 take one byte and those
+from 256 to 65535 take two. A full address takes two on the 6502.
+There’s no automatic count byte. The 32 in `curve` is the count
+you supplied. See [Labeled Data Blocks in `docs/SYNTAX_EXTENSIONS.md`](../../docs/SYNTAX_EXTENSIONS.md#labeled-data-blocks).
 
 > **Try it.** Replace `[32 @sine]` with `[32 <@sine >@sine]`.
 > The two parts of the address are now explicit. The output stays
