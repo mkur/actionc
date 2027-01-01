@@ -59,6 +59,7 @@ mod dead_arithmetic;
 pub(super) mod loop_motion;
 mod defs;
 mod dynamic_loops;
+mod byte_limits;
 mod flags;
 mod home_census;
 mod indexes;
@@ -1710,6 +1711,11 @@ fn expand_routines(
         }
         refine_terminal_indirect_jump_effects(&mut program);
         abi::elide_reviewed_asm_param_homes(&mut program, &mut peephole_stats);
+        if config.enable_peepholes && byte_limits::select(&mut program, &mut peephole_stats) {
+            verify_materialization_stage(
+                &program, MirPhase::PreMaterialization, "stable byte limits", object_origin,
+            )?;
+        }
         }
         let owner = regional.unwrap_or(trace);
         let pool = retained_pool.cloned().or_else(|| {
