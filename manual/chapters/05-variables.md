@@ -193,7 +193,9 @@ All three names together occupy just two bytes.
 
 Each unit in the high byte is worth 256. The original score was
 3 × 256 + 232. Clearing the low byte leaves 3 × 256. The next read of
-`score` sees the change at once.
+`score` sees the change at once. These aliases belong to this
+one score. To give every score its own byte view, use a
+[union in Chapter 15](15-unions.md#choosing-a-view).
 
 ## Taking a copy
 

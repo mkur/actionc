@@ -238,7 +238,7 @@ unrecognized values even when you’ve listed every named member.
 **Copies.** Pass a record value when the routine needs its own
 copy and a pointer when it should update the caller’s record.
 The copy includes any embedded arrays, as in
-[Chapter 14](14-arrays.md#putting-the-row-inside-a-record).
+[Chapter 14](14-arrays.md#putting-the-initials-inside-a-record).
 A copied pointer still points to the same object.
 
 **Enumerations.** Qualify each member with its type name. Two

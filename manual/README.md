@@ -13,7 +13,7 @@ Follow the [guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop)
 from a single loop to [a program with three routines](chapters/08-routines.md#dividing-a-game-into-routines).
 [Part III](advanced.md) covers advanced types, [error handling](chapters/18-errors.md)
 and modules in Chapters 13–20.
-Try [moving a ball by half a pixel](chapters/13-numbers.md#keeping-a-fraction-of-a-pixel)
+Try [moving a ship by half a pixel](chapters/13-numbers.md#keeping-a-fraction-of-a-pixel)
 or [sharing a score printer between games](chapters/19-modules.md#finding-a-module-on-disk).
 [Chapter 27](chapters/27-machine-code.md) introduces 6502 machine code.
 [Appendix A](reference.md#a-keywords-and-identifiers) lists keywords,

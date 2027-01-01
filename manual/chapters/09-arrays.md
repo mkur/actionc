@@ -306,6 +306,6 @@ that the new length will fit in a byte.
 [Chapter 10](10-pointers.md#an-absent-pointer) uses `NULL` for
 a missing pointer in an expression.
 
-**Tables.** [Chapter 14](14-arrays.md) gives each player a row
-of counts. [Chapter 27](27-machine-code.md#addresses-in-data)
+**Tables.** [Chapter 14](14-arrays.md) arranges enemy slots in
+rows and columns. [Chapter 27](27-machine-code.md#addresses-in-data)
 stores the length of the flight path alongside its address.

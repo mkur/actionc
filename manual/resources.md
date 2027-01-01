@@ -20,6 +20,12 @@ For other targets, see the [65816 emission contract](../docs/MIR65816_EMISSION_C
 
 ## H. Known limits
 
+**Rounding inside a print call.** In [Listing 13–2](chapters/13-numbers.md#getting-a-whole-number),
+replacing the assignment and print call with `SYS.PrintCE(CARD(points^))`
+prints an incorrect score in `--mode optimized` with either runtime.
+MIR6502 prints 667. In both modes, `rounded=CARD(points^)` followed
+by `SYS.PrintCE(rounded)` gives 667 and leaves the average intact.
+
 **Local imports.** If `actionc main.act` reports “cannot find module”
 in [Listing 19–1](chapters/19-modules.md#building-the-project),
 use `./main.act` or add `--module-path .` to search the current
