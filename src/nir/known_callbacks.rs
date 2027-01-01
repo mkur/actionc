@@ -55,7 +55,7 @@ pub(crate) fn resolve(
             sites.push(args.as_slice());
         }
     }
-    let storage = std::cell::LazyCell::new(|| analyze_program_storage(program));
+    let mut storage = None;
     let mut edits = Vec::new();
     for (ri, r) in program.routines.iter().enumerate() {
         let Some(sites) = candidates.get(&r.id) else {
@@ -84,7 +84,9 @@ pub(crate) fn resolve(
         if common.is_empty() {
             continue;
         }
-        let facts = &storage.routines[ri];
+        let facts = &storage
+            .get_or_insert_with(|| analyze_program_storage(program))
+            .routines[ri];
         let cfg = NirCfg::from_routine(r);
         let defs = NirUseDef::from_routine(r);
         // A missing predecessor includes a back edge. No fixed point is
@@ -136,11 +138,25 @@ pub(crate) fn resolve(
     if edits.is_empty() {
         return Ok(());
     }
+    let receivers: BTreeSet<_> = edits
+        .iter()
+        .map(|(ri, ..)| program.routines[*ri].id)
+        .collect();
+    let Some(storage) = storage else {
+        unreachable!()
+    };
     for (ri, bi, oi, direct) in edits {
         let NirOp::Call { callee, .. } = &mut program.routines[ri].blocks[bi].ops[oi] else {
             unreachable!()
         };
         *callee = direct;
+    }
+    for (r, facts) in program.routines.iter_mut().zip(&storage.routines) {
+        if receivers.contains(&r.id) || r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+            matches!(op, NirOp::Call { callee: NirCallee::User { id, .. }, .. } if receivers.contains(id))
+        }) {
+            cleanup(r, facts);
+        }
     }
     verify_program(program)
 }
@@ -188,18 +204,7 @@ fn parameter(
         };
         let id = direct_storage_id(place)?;
         let cell = &facts.homes[&id];
-        (t.kind == ty.kind
-            && t.width == ty.width
-            && cell.storage_class == Some(NirStorageClass::Scalar)
-            && cell.backing == NirStorageBackingClass::Ordinary
-            && !cell.address_required
-            && !cell.address_in_data
-            && !cell.machine_visible
-            && !cell
-                .blockers
-                .contains(&NirPromotionBlocker::AccessTypeMismatch)
-            && !cell.blockers.contains(&NirPromotionBlocker::AliasedStorage))
-        .then_some((id, at))
+        (t.kind == ty.kind && t.width == ty.width && private_cell(cell)).then_some((id, at))
     };
     let (mut id, at) = loaded(target, before)?;
     if let NirStorageId::Local(local) = id {
@@ -229,4 +234,77 @@ fn parameter(
         return None;
     };
     (facts.homes[&id].direct_stores == 0).then_some(p)
+}
+
+/// Once a target is direct the receiver can have an unused load and
+/// the caller can still store a constant address it already passes by
+/// value. Only discard private captures with no remaining observer.
+/// The instructions evaluating the argument stay in source order.
+fn cleanup(r: &mut NirRoutine, facts: &NirRoutineStorageAnalysis) {
+    use analysis::storage_references::{op_references, terminator_references};
+    let mut dead: BTreeSet<_> = r
+        .locals
+        .iter()
+        .filter_map(|local| {
+            let id = NirStorageId::Local(local.id);
+            let cell = &facts.homes[&id];
+            (local.purpose == NirLocalPurpose::ArgumentCapture
+                && matches!(local.ty.kind, NirTypeKind::Callable { .. })
+                && local.init.is_none()
+                && cell.direct_stores == 1
+                && private_cell(cell))
+            .then_some(id)
+        })
+        .collect();
+    let defs = NirUseDef::from_routine(r);
+    for block in &mut r.blocks {
+        block.ops.retain(|op| {
+            if let NirOp::Load { dest, place, .. } = op
+                && direct_storage_id(place).is_some_and(|id| dead.contains(&id))
+                && defs.use_count(*dest) == 0
+            {
+                return false;
+            }
+            if !matches!(op, NirOp::Store { place, src: NirValue::Temp {..} | NirValue::RoutineAddr {..}, .. }
+                if direct_storage_id(place).is_some_and(|id| dead.contains(&id)))
+            {
+                for id in op_references(op) { dead.remove(&id); }
+            }
+            true
+        });
+        for id in terminator_references(&block.terminator) {
+            dead.remove(&id);
+        }
+    }
+    for block in &mut r.blocks {
+        block.ops.retain(|op| {
+            !matches!(op, NirOp::Store { place, .. }
+            if direct_storage_id(place).is_some_and(|id| dead.contains(&id)))
+        });
+    }
+    r.locals
+        .retain(|local| !dead.contains(&NirStorageId::Local(local.id)));
+
+    // A parameter may also have been the immediate indirect target.
+    let defs = NirUseDef::from_routine(r);
+    for block in &mut r.blocks {
+        block.ops.retain(|op| !matches!(op, NirOp::Load { dest, place, ty }
+            if matches!(ty.kind, NirTypeKind::Callable { .. })
+                && matches!(direct_storage_id(place), Some(id @ NirStorageId::Param(_)) if private_cell(&facts.homes[&id]))
+                && defs.use_count(*dest) == 0));
+    }
+    r.temps = optimizer::collect_temps(&r.blocks);
+}
+
+fn private_cell(cell: &NirStorageFacts) -> bool {
+    cell.storage_class == Some(NirStorageClass::Scalar)
+        && cell.backing == NirStorageBackingClass::Ordinary
+        && !cell.address_required
+        && !cell.address_taken
+        && !cell.address_in_data
+        && !cell.machine_visible
+        && !cell
+            .blockers
+            .contains(&NirPromotionBlocker::AccessTypeMismatch)
+        && !cell.blockers.contains(&NirPromotionBlocker::AliasedStorage)
 }

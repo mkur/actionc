@@ -216,6 +216,18 @@ mod tests {
             assert_eq!(indirect_count(&raw), 1);
             assert_eq!(indirect_count(&optimized), expected, "{prefix} {main}");
             if expected == 0 {
+                let captures = |p: &NirProgram| {
+                    p.routines
+                        .iter()
+                        .flat_map(|r| &r.locals)
+                        .filter(|l| {
+                            l.purpose == nir::NirLocalPurpose::ArgumentCapture
+                                && matches!(l.ty.kind, nir::NirTypeKind::Callable { .. })
+                        })
+                        .count()
+                };
+                assert!(captures(&raw) > 0);
+                assert_eq!(captures(&optimized), 0);
                 let (_, other) = prepare(&selected, &mut plan, false).unwrap();
                 assert_eq!(indirect_count(&other), 1);
                 let (_, mut all) =

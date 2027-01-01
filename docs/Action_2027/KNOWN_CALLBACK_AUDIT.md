@@ -71,3 +71,27 @@ match. The sequential and nested controls do show accepted expansions.
 
 Start with direct edges. Measure capture removal separately, then check
 how much of the remaining difference comes from the unchanged frame.
+
+## After direct calls and capture cleanup
+
+At `-O2`, converting the edge alone changed MapError from 560 XEX bytes
+and 594 cycles on failure to 541 and 568. The caller still stored the
+address twice. The receiver still copied the parameter into an unread
+local. Removing those two private captures reduced the same case to
+512 bytes and 536 cycles. The receiver now calls Convert by name.
+
+| Path | Baseline cycles | Direct edge | Dead captures removed |
+| --- | ---: | ---: | ---: |
+| Translate error | 594 | 568 | 536 |
+| Filter and score 7 | 1020 | 967 | 903 |
+| Two successes | 651 | 629 | 597 |
+| Three maps with Increment | 1468 | 1381 | 1285 |
+
+The remaining six-byte frame includes the callback address. After
+aggregate ABI expansion, the caller still loads the address into $A4
+and $A5 and the receiver still calls SArgs. The existing [unused
+parameter optimization](../../src/mir6502/parameter_homes/unused.rs)
+handles direct entry capture. This SArgs descriptor still describes all
+six bytes. Its last two bytes are unused in the body. Removing them
+from the interface would require a coordinated ABI change. The address
+operand also still prevents leaf inlining. Preserve this interface here.
