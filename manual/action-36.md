@@ -11,14 +11,14 @@ GoodByteXL’s 2022 revised and enlarged edition for cartridge version 3.6.
 | Original chapter and pages | Where to look in this book |
 | --- | --- |
 | 1. Introduction, 47 | [Program structure](chapters/04-structure.md) and [where execution begins](chapters/04-structure.md#where-execution-begins) |
-| 2. Vocabulary, 48–50 | [Names and punctuation](chapters/04-structure.md#names-and-punctuation), [keywords and symbols](reference.md#a-keywords-and-identifiers) and [character codes](chapters/04-structure.md#reading-a-line-of-action) |
+| 2. Vocabulary, 48–50 | [Names and punctuation](chapters/04-structure.md#names-and-punctuation), [keywords and symbols](reference.md#a-keywords-and-identifiers) and [character codes](chapters/04-structure.md#numbers-characters-and-strings) |
 | 3. Fundamental data types, 51–56 | [Variables and constants](chapters/05-variables.md), [ranges](chapters/05-variables.md#integer-types) and [shared addresses](chapters/05-variables.md#two-names-for-the-same-memory) |
 | 4. Expressions, 57–65 | [Precedence](chapters/06-expressions.md#order-of-operations), [arithmetic](chapters/06-expressions.md#choosing-the-arithmetic-width) and [compound tests](chapters/06-expressions.md#testing-two-conditions) |
 | 5. Statements, 66–86 | [Assignments and choices](chapters/07-control.md), [loops](chapters/07-control.md#counting-with-for) and [nesting](chapters/07-control.md#nesting-a-test-inside-a-loop) |
 | 6. Procedures and functions, 87–106 | [Calls and returns](chapters/08-routines.md), [scope](chapters/05-variables.md#which-name-is-visible) and [parameters](chapters/08-routines.md#passing-storage) |
 | 7. Compiler directives, 107–110 | [Source files](chapters/12-source-files.md), [definitions](chapters/12-source-files.md#define-and-const) and [load address](chapters/12-source-files.md#choosing-the-load-address) |
 | 8. Extended data types, 111–133 | [Pointers](chapters/10-pointers.md), [arrays and strings](chapters/09-arrays.md), [records](chapters/11-records.md) and [virtual records](chapters/11-records.md#from-a-byte-table-to-an-array-of-records) |
-| 9. Advanced concepts, 134–139 | [Code blocks](chapters/26-machine-code.md), [fixed addresses](chapters/26-machine-code.md#calling-a-routine-at-a-fixed-address) and [returning two answers](chapters/10-pointers.md#returning-two-answers) |
+| 9. Advanced concepts, 134–139 | [Code blocks](chapters/27-machine-code.md), [fixed addresses](chapters/27-machine-code.md#calling-a-routine-at-a-fixed-address) and [returning two answers](chapters/10-pointers.md#returning-two-answers) |
 
 ## Trying a cartridge program
 
@@ -53,7 +53,7 @@ remainder is −1. This rule also applies in compatibility mode.
 The same page confines comparisons to conditions. In modern Action!
 you can keep a comparison result in a byte. `LET won=score>=1000`
 remembers 0 or 1. If the score changes, test it again to get a new
-answer. [Chapter 6](chapters/06-expressions.md#tests-and-bit-masks)
+answer. [Chapter 6](chapters/06-expressions.md#testing-two-conditions)
 also explains when `AND` and `OR` can skip the second test.
 
 ### Loop limits

@@ -1,10 +1,10 @@
 # 9. Arrays and strings
 
-An array groups elements of one type under a single name. Its bound is
-the number of elements. The first subscript is zero. The last is one
-less than the bound. A four-element array has no element numbered 4.
+Your ship scored 3, 5, 2 and 7 hits in four waves. Store the four
+counts in an **array** so you can total them, correct one count
+and try again. All the elements have the same type.
 
-### **Listing 9–1.** Total four rounds
+### **Listing 9–1.** Count hits across four waves
 
 ```action
 MODULE TOTALS
@@ -12,7 +12,8 @@ USE SYS
 
 BYTE ARRAY hits(4)=[3 5 2 7]
 
-CARD FUNC Total(BYTE ARRAY values CARD count)
+CARD FUNC Total(BYTE ARRAY values
+                CARD count)
   CARD i,sum
   sum=0
   i=0
@@ -39,72 +40,57 @@ ENDMODULE
 
 ## Indexing and measuring
 
-`hits(2)` is the third byte. Its value changes from 2 to 6. The sum grows
-by four. `values(i)` uses the same parentheses as a function call. The
-declaration of `values` tells the compiler to select an element.
+In the declaration, the **bound** 4 tells you how many elements
+you have. A **subscript** selects one of them. Count from zero
+to one below the bound. That makes `hits(2)` the third element.
 
-Inside an initializer list, `TRUE` supplies 1 and `FALSE` supplies 0.
-`NIL` supplies zero for a missing address. In a pointer expression, use
-[`NULL`](10-pointers.md#an-absent-pointer).
+| Wave | First | Second | Third | Fourth |
+| --- | ---: | ---: | ---: | ---: |
+| Subscript | 0 | 1 | 2 | 3 |
+| Before | 3 | 5 | 2 | 7 |
+| After | 3 | 5 | 6 | 7 |
 
-`ELEMENTS(hits)` is the number of elements. `SIZEOF(hits)` is the size
-of the data in bytes. For `CARD ARRAY scores(4)` these answers would be
-4 and 8. Each step in the index moves two bytes. See
-[rectangular arrays](14-arrays.md)
-for additional dimensions.
+The third count rises by four, taking the total from 17 to 21.
+The compiler knows `values(i)` selects an element because `values`
+is declared as an array.
 
-An array argument supplies a base address. A formal parameter like
-`values` carries no element count. Pass that separately. The test
-`i<count` also handles zero elements. Subtracting one from an unsigned
-zero to form a last index could send the loop far beyond the array.
+`ELEMENTS` counts elements. `SIZEOF` counts bytes. Both give 4
+for `hits`. For `CARD ARRAY scores(4)` they give 4 and 8.
 
-> **Check both ends.** Keep every index within the declared array.
-> An out-of-range write can change the next variable or part of the
-> program. The compiler cannot check a changing index for you.
+`Total` receives the array’s address in `values`. Pass the count
+separately. Testing `i<count` works even when the count is zero.
 
-## Declaring a buffer
-
-| Declaration | Meaning |
-| --- | --- |
-| `BYTE ARRAY data(16)` | Space for sixteen bytes, numbered 0 through 15 |
-| `CARD ARRAY notes=[262 330 392]` | Three words with an inferred count |
-| `BYTE ARRAY view` | A cell to hold a base address. Supply one before indexing. |
-| `BYTE ARRAY page(256)=$6000` | A view of existing memory starting at $6000 |
-
-A declaration with fixed storage and an assignment to an element are
-different operations. `view=data` points the unsized view at `data`.
-Now `view(0)=9` changes `data(0)`. Small fixed byte arrays have no
-assignable base. Use a loop or `SYS.MoveBlock` when you need a separate copy.
+> **Try it.** Change the first call to `Total(hits,0)`. The first
+> line becomes 0 because the loop never starts. The second call
+> still counts all four waves and prints 21.
 
 ## Strings carry their length
 
-An Action! string begins with a byte saying how many characters follow.
-The string `"CAT"` occupies four bytes. Its count is 3. A zero count
-identifies an empty string. Reserve one extra byte for the count, up to
-256 bytes for 255 characters.
+The high-score table shows AXE. The player meant ACE. Which
+element do you change?
 
-This is the layout used by `STRING` in the system library. On native
-65816, [`CSTRING` and `c"CAT"`](../../docs/cstring.md) use a final zero
-byte instead of a leading count.
+An Action! string starts with a byte saying how many characters
+follow. The first letter is at index 1. The string `"AXE"`
+occupies four bytes.
 
 | Subscript | 0 | 1 | 2 | 3 |
 | --- | --- | --- | --- | --- |
-| Stored byte | `$03` | `$43` | `$41` | `$54` |
-| Meaning | length | C | A | T |
+| Stored byte | `$03` | `$41` | `$58` | `$45` |
+| Meaning | length | A | X | E |
 
-### **Listing 9–2.** Edit a copy
+### **Listing 9–2.** Correct the middle initial
 
 ```action
-MODULE WORDS
+MODULE CORRECTION
 USE SYS
 
-CHAR ARRAY word(9)
+CHAR ARRAY initials(4)
 
 PROC Main()
-  SYS.SCopy(word,"CAT")
-  LET length=word(0)
-  word(1)='B
-  SYS.PrintE(word)
+  SYS.SCopy(initials,"AXE")
+  LET length=initials(0)
+  initials(2)='C
+  SYS.PrintE(initials)
   SYS.PrintBE(length)
 RETURN
 
@@ -112,28 +98,37 @@ ENDMODULE
 ```
 
 ```output
-BAT
+ACE
 3
 ```
 
-`SYS.SCopy(destination,source)` copies the length and characters. The
-destination must have room for both. Replacing a character leaves the
-length intact. When building a string by hand, write the count as well.
-`SYS.PrintE` uses that count to decide where to stop.
+`SYS.SCopy` copies the length and the three characters into
+`initials`. Put the destination first and give it room for all
+four bytes. `initials(2)='C` changes the X to C. The length stays
+at 3, so `SYS.PrintE` prints all three letters.
 
-`SCompare(a,b)` returns zero for equal text. A comparison of addresses
-cannot tell you whether two buffers spell the same word. See the
-[string routines](../../docs/resident_library.md) for conversion and
-substring operations.
+> **Try it.** Insert `initials(0)=2` just before `SYS.PrintE`.
+> You see AC, then 3. The E is still in the last byte, but the
+> printer stops after two letters. `length` holds the earlier count.
 
-> **Try it.** Insert `word(0)=2` before `SYS.PrintE`. The display reads BA,
-> then 3. The binding remembers the old length.
+## Comparing strings
+
+Two players can enter the same initials in different buffers.
+Use `SYS.SCompare(a,b)=0` to test whether the strings contain
+the same text. Comparing their addresses would tell you only
+whether they start at the same place in memory.
+
+The system library uses `STRING` for this length-prefixed layout.
+A count of zero marks an empty string. The largest count that
+fits in a byte is 255, so the largest string takes 256 bytes.
+See the [resident library reference](../../docs/resident_library.md)
+for the other string operations.
 
 ## Building a string one character at a time
 
-A player can enter three initials. The program needs four bytes to hold
-them. The first byte records how many letters have arrived. This time
-we will build the string without `SYS.SCopy`.
+Now enter ACE one letter at a time. What happens if the player
+tries to add a fourth letter? Give `Append` the size of the
+buffer so it knows when to stop.
 
 ### **Listing 9–3.** Fill a score table entry
 
@@ -143,7 +138,8 @@ USE SYS
 
 CHAR ARRAY initials(4)
 
-PROC Append(CHAR ARRAY text CARD capacity CHAR letter)
+PROC Append(CHAR ARRAY text
+            CARD capacity CHAR letter)
   CARD next
   next=CARD(text(0))+1
   IF next<capacity THEN
@@ -153,12 +149,13 @@ PROC Append(CHAR ARRAY text CARD capacity CHAR letter)
 RETURN
 
 PROC Main()
+  LET room=ELEMENTS(initials)
   initials(0)=0
-  Append(initials,ELEMENTS(initials),'A)
-  Append(initials,ELEMENTS(initials),'C)
+  Append(initials,room,'A)
+  Append(initials,room,'C)
   SYS.PrintE(initials)
-  Append(initials,ELEMENTS(initials),'E)
-  Append(initials,ELEMENTS(initials),'S)
+  Append(initials,room,'E)
+  Append(initials,room,'S)
   SYS.PrintE(initials)
 RETURN
 
@@ -170,10 +167,10 @@ AC
 ACE
 ```
 
-The caller supplies the **capacity**, including the count byte. The
-procedure reads the **length** from the string. It assumes there is
-room for at least the count byte. On each successful call it stores
-the new character first, then updates the length.
+The caller supplies the **capacity**, including the count byte.
+The procedure reads the **length** from the string. The parameter
+`text` shares the storage of `initials`. Each successful call
+writes the new letter there, then updates the count.
 
 | Letter offered | Next index | Length after call | Text |
 | --- | ---: | ---: | --- |
@@ -189,3 +186,126 @@ index from wrapping to zero and overwriting the length byte.
 
 > **Try it.** Give `initials` five elements. The procedure needs no
 > changes. The last line becomes ACES.
+
+## Plotting an enemy flight path
+
+An enemy ship climbs, dives and climbs again as it crosses the
+screen. Store its height at each of 32 positions in a **lookup
+table**. You can preview the whole flight by printing a star
+for each position.
+
+### **Listing 9–4.** Trace a swoop across the screen
+
+```action
+MODULE SWOOP
+USE SYS
+
+BYTE ARRAY height(32)=[
+  4 5 6 6 7 7 8 8
+  8 8 8 7 7 6 6 5
+  4 3 2 2 1 1 0 0
+  0 0 0 1 1 2 2 3
+]
+
+PROC Main()
+  BYTE row,col
+  FOR row=8 TO 0 STEP -1 DO
+    SYS.Put('|)
+    FOR col=0 TO ELEMENTS(height)-1 DO
+      IF height(col)=row THEN
+        SYS.Put('*)
+      ELSE
+        SYS.Put(' )
+      FI
+    OD
+    SYS.PrintE("|")
+  OD
+RETURN
+
+ENDMODULE
+```
+
+```output
+|      *****                     |
+|    **     **                   |
+|  **         **                 |
+| *             *                |
+|*               *               |
+|                 *             *|
+|                  **         ** |
+|                    **     **   |
+|                      *****     |
+```
+
+Every byte is a height, including `height(0)`. The outer loop
+prints the top row first. The inner loop visits all 32 columns
+on each row. Column 8 has height 8, so its star appears on the
+first line. Column 24 has height 0, so its star appears on the
+last. The space after the apostrophe in `SYS.Put(' )` fills
+each empty position.
+
+The heights follow one cycle of a sine wave. To make the table,
+divide a turn into 32 steps of 11.25° each. Multiply the sine
+of each angle by 4, add 4 and round to the nearest whole number.
+During play you need only read `height(col)`.
+
+> **Try it.** Replace `height(col)` with `height((col+8) MOD 32)`.
+> The ship starts at height 8. After column 23 the next lookup
+> wraps from index 31 to index 0.
+
+## Declaring a buffer
+
+| Declaration | What it provides |
+| --- | --- |
+| `BYTE ARRAY slots(16)` | Space for sixteen bytes, numbered 0 through 15. |
+| `CARD ARRAY goals=[250 600 900]` | Three initial words. The declaration leaves the bound unspecified. |
+| `BYTE ARRAY view` | A cell to hold a base address. Supply one before indexing. |
+| `BYTE ARRAY page(256)=$6000` | A view of existing memory starting at `$6000`. |
+
+`view=slots` makes both names refer to the same bytes.
+Now `view(0)=9` changes `slots(0)`. You can redirect `view`,
+but `slots` has a fixed address. To make an independent copy,
+use a second buffer and a loop or `SYS.MoveBlock`. For a string,
+use `SYS.SCopy`.
+
+`goals(2)` gives 900. To query the count or size, declare a bound.
+
+```text
+CARD ARRAY goals(3)=[250 600 900]
+```
+
+Now `ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
+Without the `(3)` the compiler rejects both queries.
+
+## Syntax and rules
+
+| Form | Rule |
+| --- | --- |
+| [`BYTE ARRAY hits(4)=[3 5 2 7]`](#indexing-and-measuring) | Declare four bytes. The first subscript is 0 and the last is 3. |
+| `hits(i)=n` | Replace one element. All other elements keep their values. |
+| `ELEMENTS(hits)` | Count elements in an array with a known bound. |
+| `SIZEOF(hits)` | Count bytes. A `CARD` element uses two. |
+| `BYTE ARRAY values CARD count` | Pass the array and its element count as separate arguments. The routine can change the caller’s elements. |
+| [`CHAR ARRAY initials(4)`](#strings-carry-their-length) | Reserve one byte for the length and three for letters. |
+| `initials(0)=0` | Make the string empty. The old letters can still be in the buffer. |
+| [`SYS.SCopy(dest,src)`](#strings-carry-their-length) | Copy the length and characters. Check the destination capacity first. |
+| [`SYS.SCompare(a,b)=0`](#comparing-strings) | Test whether two strings are equal. |
+
+**Bounds.** Check both ends of a changing index. A write beyond
+the array can damage another variable or the program itself.
+If the count might be zero, test `i<count`. Subtracting one from
+an unsigned zero would give a very large last index.
+
+**Capacity.** Reserve at least one byte for the length.
+For a string of length `n` the letters occupy positions 1 through
+`n`. To append one, check that `n+1` is below the capacity and
+that the new length will fit in a byte.
+
+**Initializers.** In an initializer list, `TRUE` supplies 1,
+`FALSE` supplies 0 and `NIL` supplies a zero address.
+[Chapter 10](10-pointers.md#an-absent-pointer) uses `NULL` for
+a missing pointer in an expression.
+
+**Tables.** [Chapter 14](14-arrays.md) arranges enemy slots in
+rows and columns. [Chapter 27](27-machine-code.md#addresses-in-data)
+stores the length of the flight path alongside its address.

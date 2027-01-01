@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="246" viewBox="0 0 968 246">
+  <title>Where a loop tests its condition</title>
+  <desc>On the left, WHILE tests first. True leads to the body and back to the test. False leaves the loop. On the right, the body runs first. UNTIL sends a false result back to the body and a true result out of the loop.</desc>
+  <g fill="#eae5d8" stroke="#1d1b19" stroke-width="2">
+    <path d="M210 31L354 78 210 125 66 78Z"/>
+    <rect x="110" y="185" width="200" height="52"/>
+    <rect x="604" y="31" width="200" height="52"/>
+    <path d="M704 143L848 190 704 237 560 190Z"/>
+  </g>
+  <g stroke="#073a84" stroke-width="4" fill="none">
+    <path d="M210 1V18 M210 126V172 M355 78H456 M109 211H14V78H53"/>
+    <path d="M704 1V18 M704 84V130 M849 190H950 M559 190H508V57H591"/>
+  </g>
+  <g fill="#073a84">
+    <path d="M202 15h16l-8 15Z M202 169h16l-8 15Z M453 70v16l15-8Z M50 70v16l15-8Z"/>
+    <path d="M696 15h16l-8 15Z M696 127h16l-8 15Z M947 182v16l15-8Z M588 49v16l15-8Z"/>
+  </g>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="24" text-anchor="middle" fill="#1d1b19">
+    <text x="210" y="86">WHILE test</text>
+    <text x="210" y="219">body</text>
+    <text x="704" y="65">body</text>
+    <text x="704" y="198">UNTIL test</text>
+    <g fill="#073a84">
+      <text x="262" y="161">true</text>
+      <text x="407" y="64">false</text>
+      <text x="560" y="132">false</text>
+      <text x="903" y="176">true</text>
+    </g>
+  </g>
+</svg>

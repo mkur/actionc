@@ -20,9 +20,11 @@ sources:
   - chapters/15-unions.md
   - chapters/16-variants.md
   - chapters/17-generics.md
-  - chapters/18-modules.md
-  - chapters/19-interfaces.md
+  - chapters/18-errors.md
+  - chapters/19-modules.md
+  - chapters/20-interfaces.md
   - outline.md
-  - chapters/26-machine-code.md
+  - chapters/27-machine-code.md
   - reference.md
   - action-36.md
+  - resources.md

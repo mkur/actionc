@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="968" height="172" viewBox="0 0 968 172">
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="217" viewBox="0 0 968 217">
   <title>Five bytes for an Event on the Atari</title>
-  <desc>The tag is 01 for NONE, 02 for KEY and 03 for MOVE. The payload for KEY(65) starts with 41 hex. For MOVE(12,-3) it is 0C 00 FD FF.</desc>
+  <desc>The tags are 01 for NONE, 02 for KEY, 03 for MOVE and 04 for FIRE. KEY(65) stores 41 hex. MOVE(12,-3) stores 0C 00 FD FF. NONE and FIRE use only the tag.</desc>
   <g font-family="DejaVu Sans Mono, monospace" font-size="29" fill="#1d1b19" text-anchor="middle">
     <text x="404" y="26">tag</text>
     <text x="664" y="26">payload</text>
-    <path d="M352 36h520v135H352z" fill="#eae5d8"/>
-    <path d="M352 36h104v135H352z" fill="#073a84"/>
-    <path d="M352 36h520v135H352z M456 36v135 M560 36v135 M664 36v135 M768 36v135 M456 81h416 M456 126h416" stroke="#1d1b19" stroke-width="2" fill="none"/>
-    <path d="M353 81h102 M353 126h102" stroke="white" stroke-width="2"/>
+    <path d="M352 36h520v180H352z" fill="#eae5d8"/>
+    <path d="M352 36h104v180H352z" fill="#073a84"/>
+    <path d="M352 36h520v180H352z M456 36v180 M560 36v180 M664 36v180 M768 36v180 M456 81h416 M456 126h416 M456 171h416" stroke="#1d1b19" stroke-width="2" fill="none"/>
+    <path d="M353 81h102 M353 126h102 M353 171h102" stroke="white" stroke-width="2"/>
     <g transform="translate(0 69)">
       <text x="320" text-anchor="end">NONE</text><text x="404" fill="white">01</text>
       <text x="508">–</text><text x="612">–</text><text x="716">–</text><text x="820">–</text>
@@ -19,6 +19,10 @@
     <g transform="translate(0 159)">
       <text x="320" text-anchor="end">MOVE(12,-3)</text><text x="404" fill="white">03</text>
       <text x="508">0C</text><text x="612">00</text><text x="716">FD</text><text x="820">FF</text>
+    </g>
+    <g transform="translate(0 204)">
+      <text x="320" text-anchor="end">FIRE</text><text x="404" fill="white">04</text>
+      <text x="508">–</text><text x="612">–</text><text x="716">–</text><text x="820">–</text>
     </g>
   </g>
 </svg>
