@@ -580,3 +580,61 @@ fn guarded_read_rejects_live_siblings_stale_compares_and_mutation() {
         assert_eq!(scoped(&bad, &map), bad, "variant {n}");
     }
 }
+
+#[test]
+fn captured_high_byte_supplies_only_a_proven_single_read() {
+    let (mut p, map) = sample();
+    let r = &mut p.routines[0];
+    let MirStorageBase::Param(id) = r.frame.params[0].base else {
+        unreachable!()
+    };
+    let stx = |mem| MirOp::Store {
+        dst: MirAddr::Direct(mem),
+        src: MirValue::Def(MirDef::Reg(MirReg::X)),
+        width: MirWidth::Byte,
+    };
+    let low = MirMem::Param { id, offset: 0 };
+    let high = MirMem::Param { id, offset: 1 };
+    r.blocks[0].ops = vec![
+        stx(high.clone()),
+        store(low.clone()),
+        immediate(MirReg::A, 1),
+        store(fixed(0xe0)),
+        load(low),
+        store(fixed(0xac)),
+        stx(fixed(0xad)),
+        indirect_read(0),
+    ];
+    let selected = scoped(&p, &map);
+    let ops = &selected.routines[0].blocks[0].ops;
+    assert_eq!(&ops[..4], &p.routines[0].blocks[0].ops[..4]);
+    assert!(matches!(
+        &ops[4..],
+        [MirOp::LoadIndirect {
+            consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {
+                lo: MirFixedZpSlot(0xa0)
+            }),
+            dst: MirDef::Reg(MirReg::A),
+            offset: 0,
+        }]
+    ));
+    for change in [
+        immediate(MirReg::X, 7),
+        store(high),
+        store(MirMem::Absolute(0xa1)),
+        indexed_store(0xb0),
+    ] {
+        let mut bad = p.clone();
+        bad.routines[0].blocks[0].ops.insert(4, change);
+        assert_eq!(scoped(&bad, &map), bad);
+    }
+    for observer in [
+        indirect_read(1),
+        load(fixed(0xad)),
+        load(MirMem::Absolute(0xac)),
+    ] {
+        let mut bad = p.clone();
+        bad.routines[0].blocks[0].ops.push(observer);
+        assert_eq!(scoped(&bad, &map), bad);
+    }
+}

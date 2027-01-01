@@ -11,6 +11,7 @@ struct Edit {
     generation: MirRoutineGeneration,
     block: MirBlockId,
     at: usize,
+    setup: usize,
     original: Vec<MirOp>,
     home: MirFixedZpSlot,
     consumers: Vec<MirSite>,
@@ -309,8 +310,8 @@ fn match_at(
     control: &ObjectAddressControl<'_>,
 ) -> Option<Edit> {
     let c = PostHomeRewriteContext::new(snapshot);
-    let lo = resident_pair(r, map, b.ops.get(at..at + 4)?)?;
-    let base = at + 4;
+    let (lo, setup) = resident_setup(r, map, b, at)?;
+    let base = at + setup;
     let offsets = accesses(&b.ops[base..], lo, r.id, map)?;
     if !controlled(b, at, map, &|m| control.compiler_controls_address(r.id, m)) {
         return None;
@@ -345,7 +346,7 @@ fn match_at(
         consumers.push(second);
         Some(guard)
     };
-    for (lane, n) in [(POINTER_SCRATCH_LO, 1), (POINTER_SCRATCH_HI, 3)] {
+    for (lane, n) in [(POINTER_SCRATCH_LO, 1), (POINTER_SCRATCH_HI, setup - 1)] {
         if !c.fixed_store_supplies(MirFixedZpSlot(lane), site(at + n), &consumers) {
             return None;
         }
@@ -355,6 +356,7 @@ fn match_at(
         generation: c.generation(),
         block: b.id,
         at,
+        setup,
         original: b.ops[at..=last + usize::from(guard.is_some())].to_vec(),
         guard,
         home: lo,
@@ -396,7 +398,7 @@ fn apply_edits(r: &mut MirRoutine, generation: MirRoutineGeneration, edits: &[Ed
     }
     for e in edits.iter().rev() {
         let b = r.blocks.iter_mut().find(|b| b.id == e.block)?;
-        let range = e.at..e.at + 4;
+        let range = e.at..e.at + e.setup;
         shift_fused_compare_producer_after_splice(b.id, &mut b.terminator, &range, 0);
         b.ops.drain(range);
         if e.guard.is_some()
@@ -433,8 +435,8 @@ pub(in crate::mir6502::materialize::pointer_retention) fn extend(
         let mut edits = vec![];
         for b in &r.blocks {
             let mut end = 0;
-            for (at, w) in b.ops.windows(4).enumerate() {
-                if at < end || resident_pair(r, map, w).is_none() {
+            for at in 0..b.ops.len().saturating_sub(3) {
+                if at < end || resident_setup(r, map, b, at).is_none() {
                     continue;
                 }
                 if let Some(e) = match_at(r, b, at, snapshot.as_ref().ok()?, map, &control) {
