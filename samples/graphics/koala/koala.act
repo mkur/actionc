@@ -46,7 +46,7 @@ BYTE ARRAY buffer(2048)
 
 PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   CASE CIO.Open(CHANNEL,path,CIO.READ_ONLY,0) OF
-    WHEN CIO.Result.FAILED(status) THEN
+    WHEN CIO.Result.ERROR(status) THEN
       RETURN(Result.IO_ERROR(status))
     WHEN CIO.Result.OK THEN
       picture=Bitmap POINTER(screen)
@@ -58,7 +58,7 @@ PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   CASE outcome OF
     WHEN Result.OK THEN
       CASE closed OF
-        WHEN CIO.Result.FAILED(status) THEN
+        WHEN CIO.Result.ERROR(status) THEN
           RETURN(Result.IO_ERROR(status))
         WHEN CIO.Result.OK THEN
           SetPalette()
@@ -72,7 +72,7 @@ Result FUNC ReadFailure(CIO.ReadError reason)
   Result outcome
   CASE reason OF
     WHEN CIO.ReadError.END_OF_FILE THEN outcome=Result.TRUNCATED
-    WHEN CIO.ReadError.FAILED(status) THEN outcome=Result.IO_ERROR(status)
+    WHEN CIO.ReadError.ERROR(status) THEN outcome=Result.IO_ERROR(status)
   ESAC
 RETURN(outcome)
 

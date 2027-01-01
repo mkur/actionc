@@ -1,0 +1,100 @@
+use actionc::{
+    includes::{ModuleLoadOptions, load_compilation},
+    semantic::{SemanticOptions, analyze_compilation_with_options},
+};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn checked_bodies(source: &str) -> Result<usize, String> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let project = std::env::temp_dir().join(format!(
+        "actionc-option-result-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&project).unwrap();
+    let main = project.join("main.act");
+    std::fs::write(&main, source).unwrap();
+    let options = ModuleLoadOptions {
+        module_paths: vec!["samples/generic-routines".into()],
+        ..Default::default()
+    };
+    let loaded = load_compilation(main, &options);
+    std::fs::remove_dir_all(&project).unwrap();
+    let loaded = loaded.map_err(|e| format!("{e:?}"))?;
+    let model = analyze_compilation_with_options(&loaded, SemanticOptions::modern())
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(model.generics.checked_bodies)
+}
+
+fn reject(source: &str, message: &str) {
+    let errors = checked_bodies(source).unwrap_err();
+    assert!(errors.contains(message), "{errors}");
+}
+
+#[atari_test::case]
+fn option_callbacks_and_checked_operands_are_typed() {
+    let client = |expr: &str| {
+        format!(
+            "MODULE CLIENT\nUSE OPTIONS AS O
+        BYTE FUNC Wrong(CARD n) RETURN(BYTE(n))
+        CARD FUNC Score(BYTE n) RETURN(CARD(n)+256)
+        PROC Main()
+          LET key=O.Option<BYTE>.SOME(1)
+          LET x={expr}
+        RETURN
+        ENDMODULE"
+        )
+    };
+    for newline in ["\n", "\r\n"] {
+        let src = client("O.Map(key,@Score) LET y=O.Map::<BYTE,CARD>(key,@Score)");
+        assert_eq!(checked_bodies(&src.replace('\n', newline)).unwrap(), 1);
+    }
+    reject(&client("O.Map(key,@Wrong)"), "conflicting evidence");
+    reject(&client("key?"), "? requires exactly");
+}
+
+#[atari_test::case]
+fn result_errors_require_explicit_conversion() {
+    let client = |expr: &str| {
+        format!(
+            "MODULE CLIENT
+        USE RESULTS AS R
+        TYPE First=VARIANT [MISSING IO [BYTE code]]
+        TYPE Second=VARIANT [MISSING IO [BYTE code]]
+        Second FUNC Translate(First reason)
+          CASE reason OF
+            WHEN First.MISSING THEN RETURN(Second.MISSING)
+            WHEN First.IO(code) THEN RETURN(Second.IO(code))
+          ESAC
+        R.Result<BYTE,Second> FUNC Convert(R.Result<BYTE,First> input)
+          LET n={expr}?
+        RETURN(R.Result<BYTE,Second>.OK(n))
+        PROC Main()
+          LET result=Convert(R.Result<BYTE,First>.ERROR(First.MISSING))
+        RETURN
+        ENDMODULE"
+        )
+    };
+    reject(&client("input"), "cannot forward");
+    assert_eq!(
+        checked_bodies(&client("R.MapError(input,@Translate)")).unwrap(),
+        1
+    );
+}
+
+#[atari_test::case]
+fn aliases_share_an_option_but_stacks_owns_a_distinct_type() {
+    let source = |other: &str| {
+        format!(
+            "MODULE CLIENT
+        USE OPTIONS AS O
+        USE {other} AS S
+        PROC Main()
+          LET v=O.IsNone::<BYTE>(S.Option<BYTE>.NONE)
+        RETURN
+        ENDMODULE"
+        )
+    };
+    assert_eq!(checked_bodies(&source("OPTIONS")).unwrap(), 2);
+    reject(&source("STACKS"), "argument 1 expects");
+}

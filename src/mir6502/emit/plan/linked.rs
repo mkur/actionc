@@ -228,7 +228,8 @@ fn build(
                 if iteration != 0 {
                     trace.count("plan_dependency_visits", 1);
                 }
-                if iteration == 0
+                let new_body = index == bodies.len();
+                if new_body
                     || bodies[index].entry != Entry::new(&ctx, r, b, collect, calls)
                     || bodies[index].stream.depends_on_deferred(inline.storage_end)
                 {
@@ -243,7 +244,7 @@ fn build(
                     if trace.policy == crate::mir6502::selection::planning::Policy::Observe {
                         trace.count("planning_form_operations", b.ops.len());
                     }
-                    if iteration == 0 {
+                    if new_body {
                         bodies.push(body)
                     } else {
                         trace.count("plan_reselected_blocks", 1);
@@ -276,6 +277,12 @@ fn build(
         let size = positions.payload + helpers.position();
         let next = origin.saturating_add(size as u16);
         if next > base {
+            // Provisional diagnostics are retried at the new placement.
+            // A failed selection may have emitted only part of a block,
+            // so retry its instructions along with its diagnostics.
+            if !errors.is_empty() {
+                bodies.clear();
+            }
             base = next;
             continue;
         }

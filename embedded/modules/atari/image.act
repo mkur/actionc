@@ -43,7 +43,7 @@ CONST BYTE CHANNEL=2
 PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   CASE CIO.Open(CHANNEL,path,CIO.READ_ONLY,0) OF
     WHEN CIO.Result.OK THEN CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
-    WHEN CIO.Result.FAILED(status) THEN RETURN(Result.IO_ERROR(status))
+    WHEN CIO.Result.ERROR(status) THEN RETURN(Result.IO_ERROR(status))
   ESAC
 
   LET outcome=ReadPicture(screen)
@@ -53,7 +53,7 @@ PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
     WHEN Result.OK THEN
       CASE closed OF
         WHEN CIO.Result.OK THEN SetPalette()
-        WHEN CIO.Result.FAILED(status) THEN RETURN(Result.IO_ERROR(status))
+        WHEN CIO.Result.ERROR(status) THEN RETURN(Result.IO_ERROR(status))
       ESAC
     ELSE RETURN(outcome)
   ESAC
@@ -63,7 +63,7 @@ Result FUNC ReadFailure()
   Result outcome
   CASE input.error OF
     WHEN CIO.ReadError.END_OF_FILE THEN outcome=Result.TRUNCATED
-    WHEN CIO.ReadError.FAILED(status) THEN outcome=Result.IO_ERROR(status)
+    WHEN CIO.ReadError.ERROR(status) THEN outcome=Result.IO_ERROR(status)
   ESAC
 RETURN(outcome)
 

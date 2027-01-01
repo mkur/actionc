@@ -416,7 +416,7 @@ mod program;
 
 mod output;
 use output::*;
-pub(crate) use output::{WaitForKey, load_file_len};
+pub(crate) use output::{CodeOrigin, WaitForKey, load_file_len};
 pub use output::{format_hex, format_load_file};
 
 mod slot;
@@ -1301,14 +1301,8 @@ struct CallablePointerInfo {
 
 #[derive(Debug, Default, Clone)]
 struct ModernRoutineLayout {
-    for_end_caches: HashMap<SpanKey, ModernForEndCache>,
+    for_end_caches: HashMap<SpanKey, StorageSlot>,
     string_literals: HashMap<StringLiteralKey, Absolute>,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum ModernForEndCache {
-    Byte(StorageSlot),
-    Word { low: StorageSlot, high: StorageSlot },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

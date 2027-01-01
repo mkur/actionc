@@ -81,12 +81,11 @@ pub fn generate_profile_at_origin(
 pub(crate) fn generate_profile_with_origin_and_semir_facts(
     program: &Program,
     semir: &crate::semantic::ir::SemProgram,
-    origin: Option<u16>,
+    origin: Option<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
-    let origin = origin
-        .or_else(|| program_code_origin(program))
-        .unwrap_or(CODE_ORIGIN);
+    let origin =
+        origin.unwrap_or_else(|| program_code_origin(program).unwrap_or(CODE_ORIGIN).into());
     let projection = super::semir::semir_to_cart_projection(semir)?;
     let codegen_program = if projection.record_copies.is_empty() {
         program
@@ -170,7 +169,7 @@ pub fn generate_semir_profile_at_origin_with_runtime(
 
 pub(crate) fn generate_semir_profile_at_origin(
     program: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
     if super::standalone::has_cart_runtime_extensions(program)? {
@@ -202,7 +201,7 @@ pub(super) fn generate_with_options_and_projection_facts(
     static_initializers: &ClassicStaticInitializerFacts,
     callee_reviews: &ClassicCalleeReviews,
     record_layouts: Option<&RecordLayouts>,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     segment_storage: bool,
     profile: CodegenProfile,
     runtime_target: RuntimeTarget,
@@ -232,12 +231,16 @@ pub(super) fn generate_with_options_and_requirements_with_projection_facts(
     static_initializers: &ClassicStaticInitializerFacts,
     callee_reviews: &ClassicCalleeReviews,
     record_layouts: Option<&RecordLayouts>,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     segment_storage: bool,
     profile: CodegenProfile,
     runtime_target: RuntimeTarget,
     runtime_error: Option<&str>,
 ) -> Result<(CodegenOutput, Vec<String>), Vec<Diagnostic>> {
+    let CodeOrigin {
+        load,
+        program: origin,
+    } = origin.into();
     let storage_base = if segment_storage { origin } else { DATA_BASE };
     let record_layouts = record_layouts
         .cloned()
@@ -343,7 +346,7 @@ pub(super) fn generate_with_options_and_requirements_with_projection_facts(
         native_real_fact_suppression: 0,
         used_atari_fpp_services: BTreeSet::new(),
     };
-    generator.generate_program(program);
+    generator.generate_program(program, load);
     generator.finish_with_runtime_requirements()
 }
 

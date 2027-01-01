@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="968" height="196" viewBox="0 0 968 196">
-  <title>Row and column numbers in the table of pins</title>
-  <desc>The row starts are elements 0, 4 and 8. Column 2 adds two to the row start. Row 1, column 2 contains 9.</desc>
+  <title>Rows and columns of enemy slots</title>
+  <desc>Rows start at elements 0, 4 and 8. Row 0 holds enemies 3, 5, 2 and 7. Row 1 starts with two empty slots, then enemies 9 and 4. Enemy 9 is in column 2 at element 6. Row 2 is empty.</desc>
   <g font-family="DejaVu Sans Mono, monospace" font-size="29" fill="#1d1b19" text-anchor="middle">
     <text x="159" y="29">row</text>
     <text x="321" y="29">0</text><text x="421" y="29">1</text>
@@ -13,10 +13,10 @@
       <text x="159">0</text><text x="321">3</text><text x="421">5</text><text x="521">2</text><text x="621">7</text><text x="821">0</text>
     </g>
     <g transform="translate(0 128)">
-      <text x="159">1</text><text x="321">8</text><text x="421">6</text><text x="521" fill="white">9</text><text x="621">4</text><text x="821">4</text>
+      <text x="159">1</text><text x="321">0</text><text x="421">0</text><text x="521" fill="white">9</text><text x="621">4</text><text x="821">4</text>
     </g>
     <g transform="translate(0 178)">
-      <text x="159">2</text><text x="321">5</text><text x="421">8</text><text x="521">6</text><text x="621">1</text><text x="821">8</text>
+      <text x="159">2</text><text x="321">0</text><text x="421">0</text><text x="521">0</text><text x="621">0</text><text x="821">8</text>
     </g>
   </g>
 </svg>

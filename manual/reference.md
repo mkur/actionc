@@ -1,64 +1,64 @@
-# Part V. Library reference
+# Part V. Library reference (planned)
 
-## 27. The system library
+## 28. The system library
 
 Look up [SYS routines](../embedded/modules/sys.act) by task. Find the
 parameter types, return value, side effects and runtime availability
 for text, files, memory, graphics, sound and controller input.
 
-## 28. Mathematics
+## 29. Mathematics
 
 Select a [MATH routine](../embedded/modules/math.act), choose a rounding
 rule, convert between representations and compare signed
 [integer shifts](../docs/INTEGER_SHIFTS.md) with fixed-point scaling.
 
-## 29. Atari hardware and OS modules
+## 30. Atari hardware and OS modules
 
 Find OS variables, device registers and constants in
 [ATARI.OS](../embedded/modules/atari/os.act), ANTIC, GTIA, PIA and POKEY.
 Distinguish read and write meanings at shared addresses.
 
-## 30. Devices and expanded hardware
+## 31. Devices and expanded hardware
 
 Read a [disk sector](../samples/sio/README.md), open a
 [FujiNet stream](../samples/fujinet/README.md) and detect a
 [VBXE board](../samples/vbxe/README.md). Check device requirements
 and handle an unavailable peripheral.
 
-# Part VI. Practical programming
+# Part VI. Practical programming (planned)
 
-## 31. Making a program fit
+## 32. Making a program fit
 
 Budget bytes for data, code and runtime routines. Inspect a load file,
 compare a cartridge build with a [standalone program](../samples/standalone/standalone-runtime.act)
 and reserve room for screen buffers.
 
-## 32. Loops and arithmetic on the 6502
+## 33. Loops and arithmetic on the 6502
 
 Move work out of a loop, trade calculation for a table and choose an
 index width. Compare listings and measure a change with the
 [benchmark programs](../samples/benchmarks/README.md).
 
-## 33. Porting a cartridge program
+## 34. Porting a cartridge program
 
 Preserve text encoding and original addresses, establish a working
 compatibility build and modernize one routine at a time. Follow the
 [Toolkit](../samples/toolkit/README.md) and
 [TOMS Navigator](../samples/tn/README.md) ports.
 
-## 34. Worked programs
+## 35. Worked programs
 
 Precompute animation frames in [Boing](../samples/reaction/boing.act),
 restore a background with XOR in [Lander](../samples/reaction/README.md)
 and follow the organization of [Mr. Robot](../samples/mr-robot/README.md).
 
-# Appendices
+# Appendices A–E
 
 ## A. Keywords and identifiers
 
 Look up a [reserved keyword](#reserved-keywords), a [contextual keyword](#contextual-keywords-and-built-in-names)
-or an [operator or symbol](#operators-and-special-symbols). Follow a chapter
-number to the passage that explains it.
+or an [operator or symbol](#operators-and-special-symbols). Follow the
+chapter number or appendix letter to the passage that explains it.
 
 Start an [identifier](chapters/04-structure.md#names-and-punctuation) with
 an English letter or an underscore. Continue with letters, digits or
@@ -69,28 +69,28 @@ underscores. The compiler reads `Score2` and `SCORE2` as the same name.
 You can name a variable `format` because `FOR` is only part of that name.
 The whole word `FOR` is reserved, even when written `for`.
 
-| Keyword | Meaning | Chapter |
+| Keyword | Meaning | See |
 | --- | --- | ---: |
 | `AND` | Keep bits set in both operands. Also written `&`. | [6](chapters/06-expressions.md#tests-and-bit-masks) |
 | `ARRAY` | Declare a sequence of elements of one type. | [9](chapters/09-arrays.md#indexing-and-measuring) |
-| `ASM` | Begin a block of assembly language. | [26](chapters/26-machine-code.md#writing-the-instruction-by-name) |
+| `ASM` | Begin a block of assembly language. | [27](chapters/27-machine-code.md#writing-the-instruction-by-name) |
 | `BYTE` | Unsigned 8-bit integer. | [5](chapters/05-variables.md#integer-types) |
 | `CARD` | Unsigned 16-bit integer. | [5](chapters/05-variables.md#integer-types) |
 | `CHAR` | A byte used for a character. | [5](chapters/05-variables.md#integer-types) |
-| `DEFINE` | Give a name to replacement text. | [12](chapters/12-source-files.md#define-and-const) |
+| `DEFINE` | Give a name to a quoted definition. | [12](chapters/12-source-files.md#define-and-const) |
 | `DO` | Begin a loop body. | [7](chapters/07-control.md#testing-before-or-after-a-pass) |
 | `ELSE` | Select the fallback arm of `IF` or `CASE`. | [7](chapters/07-control.md#if-as-a-statement-or-a-value) |
 | `ELSEIF` | Test another condition if earlier tests failed. | [7](chapters/07-control.md#if-as-a-statement-or-a-value) |
 | `EXIT` | Leave the innermost loop. | [7](chapters/07-control.md#testing-before-or-after-a-pass) |
 | `FI` | End an `IF`. | [7](chapters/07-control.md#if-as-a-statement-or-a-value) |
-| `FOR` | Count from a starting value to a limit. | [7](chapters/07-control.md#counting-with-for) |
+| `FOR` | Set the counter, then read the inclusive limit once on entry. | [7](chapters/07-control.md#counting-with-for) |
 | `FUNC` | Declare a routine that returns a value. | [8](chapters/08-routines.md#reading-a-header) |
 | `IF` | Test a condition or guard a `WHEN` arm. | [7](chapters/07-control.md#if-as-a-statement-or-a-value) |
 | `INCLUDE` | Read another source file at this point. | [12](chapters/12-source-files.md#including-source-text) |
 | `INT` | Signed 16-bit integer. | [5](chapters/05-variables.md#integer-types) |
 | `LSH` | Shift bits to the left. | [6](chapters/06-expressions.md#moving-bits) |
 | `MOD` | Take the remainder after division. | [6](chapters/06-expressions.md#division-and-remainder) |
-| `MODULE` | Begin a named module or a traditional source section. | [4](chapters/04-structure.md#calling-the-system-library) |
+| `MODULE` | Begin a named module or a traditional source section. | [4](chapters/04-structure.md#calling-the-system-library), [12](chapters/12-source-files.md#splitting-a-working-program) |
 | `OD` | End a loop body. | [7](chapters/07-control.md#testing-before-or-after-a-pass) |
 | `OR` | Keep bits set in either operand. Also written `%`. | [6](chapters/06-expressions.md#tests-and-bit-masks) |
 | `POINTER` | Hold the address of an object or routine. | [10](chapters/10-pointers.md#following-an-address) |
@@ -98,41 +98,40 @@ The whole word `FOR` is reserved, even when written `for`.
 | `RECORD` | Declare a record type. The usual spelling is `TYPE`. | [11](chapters/11-records.md#fields-and-layout) |
 | `RETURN` | Leave a routine. A function supplies its result in parentheses. | [8](chapters/08-routines.md#reading-a-header) |
 | `RSH` | Shift bits to the right. | [6](chapters/06-expressions.md#moving-bits) |
-| `SET` | Supply a traditional compiler setting. | [12](chapters/12-source-files.md#choosing-the-load-address) |
+| `SET` | Supply a traditional compiler setting. | [12](chapters/12-source-files.md#syntax-and-rules) |
 | `STEP` | Set the amount added to a `FOR` counter each time. | [7](chapters/07-control.md#counting-with-for) |
 | `THEN` | Begin the selected arm of an `IF` or `WHEN`. | [7](chapters/07-control.md#selecting-with-case) |
 | `TO` | Give the inclusive limit of a loop or a `WHEN` range. | [7](chapters/07-control.md#counting-with-for) |
 | `TYPE` | Define a named data type. | [11](chapters/11-records.md#fields-and-layout) |
-| `UNTIL` | Stop a loop when the test at the end succeeds. | [7](chapters/07-control.md#testing-before-or-after-a-pass) |
+| `UNTIL` | Stop a loop when the test at the end succeeds. | [7](chapters/07-control.md#asking-until-the-answer-is-valid) |
 | `WHILE` | Test before each pass through a loop. | [7](chapters/07-control.md#testing-before-or-after-a-pass) |
 | `XOR` | Keep bits set in exactly one operand. Also written `!`. | [6](chapters/06-expressions.md#tests-and-bit-masks) |
 
 ### Contextual keywords and built-in names
 
-Position matters. In `OWN BYTE round`, `OWN` qualifies a local variable.
+Position matters. In `OWN BYTE wave`, `OWN` qualifies a local variable.
 In `BYTE own`, `own` names the variable. This list also includes built-in
 types, literal values and layout queries such as `SIZEOF`.
 
-| Word | Meaning | Chapter |
+| Word | Meaning | See |
 | --- | --- | ---: |
 | `ADDRESS` | Unsigned integer wide enough for a target address. | [5](chapters/05-variables.md#integer-types) |
 | `ALIGNOF` | Find the required alignment in bytes. | [11](chapters/11-records.md#fields-and-layout) |
-| `ALL` | In `USE ALL FROM`, bring names into scope without a prefix. | [18](chapters/18-modules.md#choosing-a-name-for-an-import) |
-| `AS` | Choose a local name for an imported module. | [18](chapters/18-modules.md#choosing-a-name-for-an-import) |
+| `ALL` | In `USE ALL FROM`, bring names into scope without a prefix. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
+| `AS` | Choose a local name for an imported module. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
 | `BEGIN` | Open a block with its own local names. | [5](chapters/05-variables.md#which-name-is-visible) |
 | `CASE` | Select an arm by value or pattern. | [7](chapters/07-control.md#selecting-with-case) |
 | `CONST` | Name a value calculated at compile time. | [5](chapters/05-variables.md#three-kinds-of-name) |
-| `CSTRING` | Read a zero-terminated string on native 65816. | [9](chapters/09-arrays.md#strings-carry-their-length) |
-| `DATA` | Give a block of literal data an addressable name. | [26](chapters/26-machine-code.md#reading-a-code-block) |
+| `DATA` | Name a block of bytes and addresses. | [27](chapters/27-machine-code.md#addresses-in-data) |
 | `ELEMENTS` | Count the elements in an array of known dimensions. | [9](chapters/09-arrays.md#indexing-and-measuring) |
 | `END` | Close a `BEGIN` block. | [5](chapters/05-variables.md#which-name-is-visible) |
-| `ENDASM` | Close an assembly block on a line of its own. | [26](chapters/26-machine-code.md#writing-the-instruction-by-name) |
+| `ENDASM` | Close an assembly block on a line of its own. | [27](chapters/27-machine-code.md#writing-the-instruction-by-name) |
 | `ENDMODULE` | Close a named module. | [4](chapters/04-structure.md#calling-the-system-library) |
 | `ENUM` | Define a set of named byte values. | [11](chapters/11-records.md#states-with-names) |
 | `ESAC` | End a `CASE`. | [7](chapters/07-control.md#selecting-with-case) |
-| `EXTERNAL` | Declare a public routine supplied by the runtime. | [19](chapters/19-interfaces.md#reading-a-library-interface) |
+| `EXTERNAL` | Declare a public routine supplied by the runtime. | [20](chapters/20-interfaces.md#reading-a-library-interface) |
 | `FALSE` | Supply zero in an initializer list. | [9](chapters/09-arrays.md#indexing-and-measuring) |
-| `FROM` | Specify which module or type to open in `USE ALL FROM`. | [18](chapters/18-modules.md#choosing-a-name-for-an-import) |
+| `FROM` | Specify which module or type to open in `USE ALL FROM`. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
 | `INLINE` | Request expansion of a routine at its call site. | [8](chapters/08-routines.md#a-note-on-inline) |
 | `LET` | Give a result an immutable local name. | [5](chapters/05-variables.md#three-kinds-of-name) |
 | `LONGCARD` | Unsigned 32-bit integer. | [5](chapters/05-variables.md#integer-types) |
@@ -141,10 +140,11 @@ types, literal values and layout queries such as `SIZEOF`.
 | `NULL` | Denote an absent pointer. | [10](chapters/10-pointers.md#an-absent-pointer) |
 | `OF` | Separate the `CASE` selector from its arms. | [7](chapters/07-control.md#selecting-with-case) |
 | `OFFSETOF` | Find a field’s byte offset from the start of its record. | [11](chapters/11-records.md#fields-and-layout) |
-| `OPAQUE` | Use `ASM OPAQUE` to block optimization across the code. | [26](chapters/26-machine-code.md#writing-the-instruction-by-name) |
+| `ON` | Handle a failed `?` by error type in this routine. | [18](chapters/18-errors.md#where-a-failed-check-goes) |
+| `OPAQUE` | Use `ASM OPAQUE` to block optimization across the code. | [27](chapters/27-machine-code.md#writing-the-instruction-by-name) |
 | `ORG` | Set the program’s load address. | [12](chapters/12-source-files.md#choosing-the-load-address) |
 | `OWN` | Share one local object across calls to a routine. | [8](chapters/08-routines.md#keeping-state-across-calls) |
-| `PUBLIC` | Make a declaration available to other modules. | [18](chapters/18-modules.md#building-the-project) |
+| `PUBLIC` | Make a declaration available to other modules. | [19](chapters/19-modules.md#building-the-project) |
 | `REAL` | Store a floating-point number. | [13](chapters/13-numbers.md#writing-a-real-number) |
 | `REM` | In a compound update, `==REM` means `==MOD`. | [7](chapters/07-control.md#updating-a-value) |
 | `SIZE` | Unsigned integer for sizes on the target machine. | [5](chapters/05-variables.md#integer-types) |
@@ -163,7 +163,7 @@ Read each mark in context. In `IF x=0 THEN x=1 FI`, the first `=`
 tests a value and the second stores one. In the table, `…` stands for
 text you supply. See [Appendix B](#b-operator-precedence) for precedence.
 
-| Mark | Meaning | Chapter |
+| Mark | Meaning | See |
 | --- | --- | ---: |
 | `+` `-` | Add or subtract. A leading sign applies to one value. | [6](chapters/06-expressions.md#order-of-operations) |
 | `*` `/` | Multiply or divide. | [6](chapters/06-expressions.md#division-and-remainder) |
@@ -171,16 +171,18 @@ text you supply. See [Appendix B](#b-operator-precedence) for precedence.
 | `=` | Assign a value or test for equality. | [7](chapters/07-control.md#updating-a-value) |
 | `=[…]` | Supply initial data in a declaration. | [5](chapters/05-variables.md#choosing-storage) |
 | `=$…` | Place a variable at the given hexadecimal address. | [5](chapters/05-variables.md#choosing-storage) |
-| `=*` | Mark a machine routine with its first argument bytes in A, X, Y. | [26](chapters/26-machine-code.md#how-arguments-reach-the-6502) |
+| `=*` | Mark a machine routine with its first argument bytes in A, X, Y. | [27](chapters/27-machine-code.md#how-arguments-reach-the-6502) |
 | `==` | Follow with an operator to update a value, as in `x==+1`. | [7](chapters/07-control.md#updating-a-value) |
 | `#` `<>` | Test for inequality. | [6](chapters/06-expressions.md#order-of-operations) |
-| `#` in `ASM` | Use an immediate operand, as in `lda #40`. | [26](chapters/26-machine-code.md#writing-the-instruction-by-name) |
+| `#` in `ASM` | Use an immediate operand, as in `lda #40`. | [27](chapters/27-machine-code.md#writing-the-instruction-by-name) |
 | `<` `<=` | Less than, less than or equal to. | [6](chapters/06-expressions.md#order-of-operations) |
 | `>` `>=` | Greater than, greater than or equal to. | [6](chapters/06-expressions.md#order-of-operations) |
-| `<…>` | Enclose type parameters or arguments in a generic type. | [17](chapters/17-generics.md#supplying-a-type) |
-| `<name` `>name` | Emit the low or high address byte in a machine block. | [26](chapters/26-machine-code.md#reading-a-code-block) |
+| `<…>` | Enclose type and constant parameters or their arguments. | [17](chapters/17-generics.md#supplying-a-type) |
+| `::<…>` | Supply generic arguments on a routine call or address. | [17](chapters/17-generics.md#choosing-a-capacity) |
+| `<name` `>name` | Emit the low or high address byte in a machine block. | [27](chapters/27-machine-code.md#reading-a-code-block) |
 | `@` | Take the address of an object or routine. | [10](chapters/10-pointers.md#following-an-address) |
 | `^` | Follow a pointer to its object. | [10](chapters/10-pointers.md#following-an-address) |
+| `?` | Continue on `OK`. On `ERROR`, run a handler or forward the error. | [18](chapters/18-errors.md#checking-a-result) |
 | `.` | Select a field or qualify a name, as in `SYS.Print`. | [4](chapters/04-structure.md#names-and-punctuation) |
 | `,` | Separate names, arguments, subscripts or labels. | [4](chapters/04-structure.md#names-and-punctuation) |
 | `( )` | Group, call, convert a value or select an array element. | [4](chapters/04-structure.md#names-and-punctuation) |
@@ -189,7 +191,6 @@ text you supply. See [Appendix B](#b-operator-precedence) for precedence.
 | `$` | Begin a hexadecimal number. | [4](chapters/04-structure.md#writing-literal-values) |
 | `'` | Take the following character as a literal. | [4](chapters/04-structure.md#writing-literal-values) |
 | `"…"` | Enclose a string. Double a quote to include it. | [4](chapters/04-structure.md#writing-literal-values) |
-| `c"…"` | Write a zero-terminated string on native 65816. | [9](chapters/09-arrays.md#strings-carry-their-length) |
 | `\{…}` | Insert a character by name or code in a literal. | [4](chapters/04-structure.md#writing-literal-values) |
 | `:` | Separate statements explicitly. | [4](chapters/04-structure.md#lines-and-spacing) |
 | `;` | Begin a comment that runs to the end of the line. | [4](chapters/04-structure.md#names-and-punctuation) |
@@ -197,41 +198,47 @@ text you supply. See [Appendix B](#b-operator-precedence) for precedence.
 
 ## B. Operator precedence
 
-Use the [precedence table](chapters/06-expressions.md#order-of-operations)
-to group an expression before working out its type.
+Read from highest to lowest. Binary operators on the same row
+group from left to right. See [Chapter 6](chapters/06-expressions.md#order-of-operations)
+for examples.
+
+| Operators | Operation |
+| --- | --- |
+| `( )` after a name, `.`, `^`, [`?`](chapters/18-errors.md#checking-a-result) | Call, convert, index, select, dereference or check |
+| Prefix `+` `-` `@` | Keep the sign, negate or take an address |
+| `*` `/` `MOD` `LSH` `RSH` | Multiply, divide, take a remainder or shift |
+| `+` `-` | Add or subtract |
+| `=` `#` `<>` `<` `<=` `>` `>=` | Compare |
+| `AND` or `&` | Keep bits set in both operands |
+| `OR` or `%` | Keep bits set in either operand |
+| `XOR` or `!` | Keep bits set in exactly one operand |
 
 ## C. Sizes, ranges and conversions
 
-Look up [integer ranges](chapters/05-variables.md#integer-types) and
-[conversions](chapters/06-expressions.md#converting-a-value).
+| Atari integer | Bytes | Range |
+| --- | ---: | ---: |
+| `BYTE`, `CHAR` | 1 | 0 to 255 |
+| `CARD` | 2 | 0 to 65,535 |
+| `INT` | 2 | −32,768 to 32,767 |
+| `LONGCARD` | 4 | 0 to 4,294,967,295 |
+| `LONGINT` | 4 | −2,147,483,648 to 2,147,483,647 |
 
-## D. Library index
+To avoid overflow, [convert an operand before the calculation](chapters/06-expressions.md#choosing-the-arithmetic-width).
+See [Chapter 5](chapters/05-variables.md#integer-types) for address and size types.
 
-An alphabetical lookup by routine name, module, signature and runtime.
+## D. Library index (planned)
+
+For now, look up routine declarations in the [`SYS` interface](../embedded/modules/sys.act)
+and [`MATH` interface](../embedded/modules/math.act).
 
 ## E. Errors and recovery
 
-Compiler diagnostics, [runtime codes](../docs/ATARI_RUNTIME_ERRORS.md) and OS status values.
+For the full rules see [Chapter 18](chapters/18-errors.md#syntax-and-rules).
 
-## F. Differences from Action! 3.6
-
-[Find a topic from the original Part IV](action-36.md) and check
-[differences that can change an answer](action-36.md#differences-that-can-change-an-answer).
-
-## G. Modes and targets
-
-Atari modes and runtimes, [65816](../docs/MIR65816_EMISSION_CONTRACT.md),
-[MC68000](../docs/MIR68K_CHECKPOINT.md) and [Amiga](../docs/AMIGA.md) support.
-
-## H. Known limits
-
-Unchecked operations, resource limits and features restricted to particular builds.
-
-## I. Command-line options
-
-[Compiler flags](../USAGE.md), [runner options](../docs/ACTIONC_RUN.md)
-and [source annotations](../docs/ACTIONC_ANNOTATIONS.md).
-
-## J. Example programs
-
-[Programs by topic](../samples/README.md) with build settings, hardware requirements and expected results.
+| Symptom | What to check |
+| --- | --- |
+| A check has no handler | Match the error field’s type exactly. A function can also [forward a failure](chapters/18-errors.md#where-a-failed-check-goes). |
+| The compiler rejects a statement ending in `?` | Check whether `OK` carries a value. If it does, [use the check in an expression](chapters/18-errors.md#choosing-the-form-of-a-check). |
+| A failed move changes one coordinate | [Check both keys](chapters/18-errors.md#handling-an-error-in-a-procedure) before storing either coordinate. |
+| A file ends early | [Distinguish a short read from a device error](chapters/18-errors.md#reading-a-score-with-cio). Close the channel before reporting the result. |
+| Atari error 105 | [Check the variant tag](chapters/16-variants.md#what-the-tag-protects). Construct a value before reading or copying it. |

@@ -122,6 +122,39 @@ mod support;
 mod variants;
 
 #[atari_test::case]
+fn mir6502_standalone_forwards_between_error_and_legacy_failed() {
+    let source = support::Source::new(
+        "TYPE Legacy=VARIANT [FAILED [BYTE code] OK [BYTE value]]
+         TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]
+         BYTE input=$600,output=$601
+         PROC Done=$07F0()
+         Legacy FUNC Read()
+           IF input=0 THEN RETURN(Legacy.FAILED(37)) FI
+         RETURN(Legacy.OK(input))
+         Result<CARD,BYTE> FUNC ReadWord()
+           LET n=Read()?
+           IF n=1 THEN RETURN(Result<CARD,BYTE>.ERROR(42)) FI
+         RETURN(Result<CARD,BYTE>.OK(CARD(n)+256))
+         Legacy FUNC Finish()
+           LET n=ReadWord()?
+         RETURN(Legacy.OK(BYTE(n)+1))
+         PROC Main()
+           CASE Finish() OF
+             WHEN Legacy.OK(n) THEN output=n
+             WHEN Legacy.FAILED(reason) THEN output=reason
+           ESAC
+           Done()
+         RETURN",
+    );
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
+        let object = image(&source.0, goal);
+        for (input, expected) in [(0, 37), (1, 42), (2, 3)] {
+            assert_eq!(run(&object, input, 1), [expected], "{goal:?} {input}");
+        }
+    }
+}
+
+#[atari_test::case]
 fn mir6502_standalone_aggregate_validation() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         for (outer, inner, expected) in [

@@ -1,0 +1,22 @@
+MODULE RecordStack
+USE STACKS AS S
+USE STACKS AS Alias
+TYPE Point=[BYTE x CARD y]
+S.Stack<Point,2> points
+Point p
+BYTE found=$600
+CARD result=$601
+PROC Done=$07F0()
+PROC Main()
+  S.Clear::<Point,2>(@points)
+  p.x=42 p.y=$4234
+  IF S.Push::<Point,2>(@points,p) THEN
+    p.x=0 p.y=0
+    CASE Alias.Pop::<Point,2>(@points) OF
+    WHEN S.Option<Point>.SOME(q) THEN found=q.x result=q.y
+    WHEN S.Option<Point>.NONE THEN found=0
+    ESAC
+  FI
+  Done()
+RETURN
+ENDMODULE

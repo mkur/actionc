@@ -866,6 +866,7 @@ impl<'a> Parser<'a> {
             .expect_ident()
             .unwrap_or_else(|| "<missing routine name>".to_string());
 
+        let parameters = self.parse_type_parameters();
         let system_address = if self.eat(TokenKind::Assign) {
             Some(self.collect_expr_until(Stop::routine_address()))
         } else {
@@ -881,6 +882,7 @@ impl<'a> Parser<'a> {
                 ));
             }
             return Routine {
+                parameters,
                 inline: Default::default(),
                 visibility: Visibility::Private,
                 is_external: true,
@@ -921,6 +923,7 @@ impl<'a> Parser<'a> {
         body.extend(self.parse_statement_list_until(&[]));
 
         Routine {
+            parameters,
             inline: Default::default(),
             visibility: Visibility::Private,
             is_external: false,
@@ -2085,6 +2088,15 @@ impl<'a> Parser<'a> {
                 break;
             }
 
+            // A complete explicit address ends in '>', which by itself
+            // would require a right operand for a comparison.
+            if let Some(end) = generics::routine_head_end(&self.tokens, self.pos) {
+                while self.pos < end { tokens.push(self.bump()); }
+                if paren_depth == 0 && bracket_depth == 0 && self.token_can_start_statement() {
+                    break;
+                }
+                continue;
+            }
             if self.collect_generic_head(&mut tokens) { continue; }
 
             let token = self.bump().clone();
@@ -2957,6 +2969,12 @@ fn build_expr_checked(tokens: Vec<Token>, span: Span) -> (Expr, Vec<Diagnostic>)
         .map(|expr| expr.kind)
         .unwrap_or(ExprKind::Raw);
 
+    if matches!(kind, ExprKind::Raw)
+        && tokens.windows(3).any(|w| matches!((&w[0].kind, &w[1].kind, &w[2].kind),
+            (TokenKind::Colon, TokenKind::Colon, TokenKind::Lt)))
+    {
+        parser.diagnostics.push(Diagnostic::new(span, "malformed routine specialization"));
+    }
     if matches!(kind, ExprKind::Raw | ExprKind::Missing)
         && (0..tokens.len()).any(|pos| selection::starts_selection(&tokens, pos))
     {
@@ -3289,7 +3307,20 @@ impl<'a> ExprParser<'a> {
             TokenKind::CString(value) => ExprKind::CString(value.clone()),
             TokenKind::Char(value) => ExprKind::Char(*value),
             TokenKind::Ident(name) => {
-                if generics::generic_head_end(self.tokens, start).is_some() {
+                if let Some(end) = generics::routine_head_end(self.tokens, start) {
+                    let mut head = self.tokens[start..end].to_vec();
+                    let last = head.last()?;
+                    head.push(Token { kind: TokenKind::Eof, span: Span::new(last.span.end, last.span.end), line: last.line });
+                    let mut parser = Parser::new(&head);
+                    parser.bump();
+                    let definition = parser.parse_qualified_name_tail(name.clone(), &mut Vec::new());
+                    parser.expect(TokenKind::Colon);
+                    parser.expect(TokenKind::Colon);
+                    let TypeBase::Applied { definition, arguments } = parser.parse_type_application(definition) else { return None; };
+                    self.diagnostics.extend(parser.diagnostics);
+                    self.pos = end;
+                    ExprKind::RoutineInstance { definition, arguments }
+                } else if generics::generic_head_end(self.tokens, start).is_some() {
                     let mut type_tokens = self.tokens[start..].to_vec();
                     let last = type_tokens.last().unwrap();
                     if !matches!(last.kind, TokenKind::Eof) {
@@ -3558,7 +3589,7 @@ fn normalize_expr_spans(expr: &mut Expr, fallback: Span) {
         | ExprKind::Raw
         | ExprKind::InitializerList(_)
         | ExprKind::CurrentLocation
-        | ExprKind::TypeRef(_)
+        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)

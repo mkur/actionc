@@ -1,0 +1,57 @@
+MODULE OPTIONAL_CHECKS
+USE OPTIONS AS O
+
+TYPE Point=[BYTE x CARD y]
+BYTE ARRAY out=$0600
+BYTE maps,filters,binds,defaults
+PROC Done=$07F0()
+
+CARD FUNC Score(BYTE n)
+  maps==+1
+RETURN(CARD(n)+256)
+
+BYTE FUNC KeepZero(BYTE n)
+  filters==+1
+  IF n=0 THEN RETURN(255) FI
+RETURN(0)
+
+O.Option<BYTE> FUNC Half(BYTE n)
+  binds==+1
+  IF n&1 THEN RETURN(O.Option<BYTE>.NONE) FI
+RETURN(O.Option<BYTE>.SOME(n RSH 1))
+
+BYTE FUNC Other()
+  defaults==+1
+RETURN(99)
+
+PROC Main()
+  Point a,b
+  maps=0 filters=0 binds=0 defaults=0
+  LET absent=O.Option<BYTE>.NONE
+  LET zero=O.Option<BYTE>.SOME(0)
+  LET odd=O.Option<BYTE>.SOME(3)
+  out(0)=O.IsSome(zero)
+  out(1)=O.IsNone(absent)
+  out(2)=O.UnwrapOr(O.Map::<BYTE,CARD>(zero,@Score),0)=256
+  out(3)=O.IsNone(O.Map(absent,@Score))
+  out(4)=O.IsSome(O.Filter(zero,@KeepZero))
+  out(5)=O.IsNone(O.Filter(odd,@KeepZero))
+  out(6)=O.IsNone(O.Filter(absent,@KeepZero))
+  out(7)=O.IsNone(O.AndThen(absent,@Half))
+  out(8)=O.IsNone(O.AndThen(odd,@Half))
+  out(9)=O.UnwrapOr(O.AndThen(O.Option<BYTE>.SOME(6),@Half),99)
+  CASE O.Map(odd,@Half) OF
+    WHEN O.Option<O.Option<BYTE>>.SOME(v) THEN out(10)=O.IsNone(v)
+    WHEN O.Option<O.Option<BYTE>>.NONE THEN out(10)=0
+  ESAC
+  out(11)=O.UnwrapOr(zero,Other())
+  out(12)=O.UnwrapOr(absent,Other())
+  a.x=1 a.y=$1234 b.x=2 b.y=$5678
+  LET first=O.UnwrapOr(O.Option<Point>.SOME(a),b)
+  LET second=O.UnwrapOr(O.Option<Point>.NONE,b)
+  out(13)=first.x=1 AND first.y=$1234
+  out(14)=second.x=2 AND second.y=$5678
+  out(15)=maps out(16)=filters out(17)=binds out(18)=defaults
+  Done()
+RETURN
+ENDMODULE

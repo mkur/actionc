@@ -26,7 +26,6 @@ impl NirBuilder {
                 }
             },
         );
-        self.finish_open_goto(&join);
         self.start_block(join);
         self.value_join_result(ty)
     }

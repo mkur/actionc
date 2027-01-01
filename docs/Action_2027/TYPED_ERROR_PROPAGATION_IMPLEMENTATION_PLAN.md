@@ -13,7 +13,7 @@ usable without the new syntax.
 **First executable milestone.** Read two bytes into a word. Use
 `LET high=Next()?` followed by `LET low=Next()?`. A failure of the first
 read must skip the second. Either failure must reach the caller as the
-word result's own `FAILED` alternative. This exercises the language feature
+word result's own `ERROR` alternative. This exercises the language feature
 without changing a library or introducing a handler.
 
 ## Implementation approach
@@ -30,7 +30,7 @@ ordered statements and the typed success value together at the expression
 site. A statement check has no value. Each read above follows this sequence.
 
 1. Capture the read result once and validate it as for a variant match.
-2. On `FAILED`, capture the active error, construct the enclosing result
+2. On `ERROR`, capture the active error, construct the enclosing result
    and return through its ordinary aggregate return path.
 3. On `OK`, bind the captured byte and continue to the next statement.
 
@@ -104,8 +104,9 @@ programs using `ON` as an identifier keep their meaning.
 
 - Resolve a result shape from [concrete variant facts](../../src/semantic/variants.rs)
   after generic instantiation. Require exactly `OK` with zero or one field
-  and `FAILED` with one field. Match names case-insensitively. Record the
-  owner, constructor IDs, field IDs and canonical payload types at the check
+  and `ERROR` with one field. Accept `FAILED` in place of `ERROR` for existing
+  variants. Match names case-insensitively. Record the owner, constructor
+  IDs, field IDs and canonical payload types at the check
   site using the existing `ExpressionSite` convention. Repeated analysis
   must reuse these identities. Never infer a tag from declaration order.
 - Start with a scalar success in a `LET` initializer and a nullary success

@@ -114,13 +114,13 @@ fn report_decision(
     bytes: Option<usize>,
     cycles: Option<u32>,
 ) {
-    stats.trace.event("inline-selection", || serde_json::json!({
-        "caller": caller.0, "callee": callee.0, "outcome": outcome,
-        "growth_bytes": bytes, "estimated_cycles_saved": cycles
-    }));
     let source = program.routines.iter().find(|r| r.id == callee).unwrap();
     let requested = source.inline.requested();
     let caller = program.routines.iter().find(|r| r.id == caller).unwrap();
+    stats.trace.event("inline-selection", || serde_json::json!({
+        "caller": caller.id.0, "callee": callee.0, "outcome": outcome,
+        "requested": requested, "growth_bytes": bytes, "estimated_cycles_saved": cycles
+    }));
     for block in &caller.blocks {
         for (index, op) in block.ops.iter().enumerate() {
             if !matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. } if *id == callee)
@@ -587,11 +587,11 @@ pub(in crate::mir6502) fn materialize_traced(
     runtime: Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    select::<true>(driver, program, census, config, origin, runtime, trace)
+    select::<true, true>(driver, program, census, config, origin, runtime, trace)
 }
 
-// Tests can run the original full search and final replay as a reference.
-fn select<const OPTIMIZE_TRIALS: bool>(
+// Tests can isolate size admission or run the original full search and replay.
+fn select<const OPTIMIZE_TRIALS: bool, const PRUNE_SIZE: bool>(
     driver: &crate::mir6502::selection::Driver,
     program: MirProgram,
     census: LeafCensus,
@@ -760,15 +760,32 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         if let Some(plan) = &mut plan {
             observation::prove(&current, caller_id, &census, origin, plan, trace);
         }
+        let caller = &current.routines[caller_index];
+        let size_candidate = OPTIMIZE_TRIALS && !requested && count == 1
+            && runtime == Runtime::Standalone && config.optimization_goal == OptimizationGoal::Size
+            && trace.policy == crate::mir6502::selection::planning::Policy::Established
+            && baseline_image.is_some() && estimate::size_candidate(caller, leaf, plan.as_ref());
+        if size_candidate {
+            trace.count("inline_size_predictions", 1);
+        }
+        let prediction = if size_candidate || trace.enabled() {
+            estimate::estimate(caller, leaf, count, plan.as_ref())
+        } else {
+            None
+        };
         trace.event("inline-planning-estimate", || {
-            let prediction = estimate::estimate(&current.routines[caller_index], leaf, count, plan.as_ref());
             serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0,
+                "sites": count,
+                "size_candidate": size_candidate,
+                "form": plan.as_ref().map_or("value", |p| if p.tree.is_some() {"boolean"} else {"constant"}),
+                "arguments": estimate::trace_sites(&current.routines[caller_index], callee_id),
                 "growth": prediction.map(|p| p.growth),
                 "reserve": prediction.map(|p| p.reserve),
                 "cycles": prediction.map(|p| p.cycles)
             })
         });
+        let mut decline_size = false;
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(
                 growth_budget(config.optimization_goal, false),
@@ -781,6 +798,10 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 &current.routines[caller_index], &census.leaves[&callee_id], count,
                 config.enable_peepholes && config.enable_boolean_returns, plan.as_ref(),
             );
+            // The linked filter keeps its own budget and margin. Only use
+            // the typed estimate where the linked one has no price.
+            decline_size = PRUNE_SIZE && size_candidate && estimate.is_none()
+                && prediction.is_some_and(|p| p.growth >= 2);
             trace.event("inline-growth-estimate", || serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0, "sites": count,
                 "allowance_bytes": allowance, "estimated_growth_bytes": estimate,
@@ -816,6 +837,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             candidate.routines[caller_index] = current.routines[caller_index].clone();
             expansion = expand_planned(&mut candidate.routines[caller_index], leaf, None)?;
             plan = None;
+            decline_size = false;
         }
         if !expansion.helper_inputs_proven {
             report_decision(
@@ -830,6 +852,16 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             continue;
         }
         crate::mir6502::verify_program(&candidate, MirPhase::PreMaterialization)?;
+        // Consume the same search slot as a rejected full trial, without
+        // charging bytes or reporting a materialization that never ran.
+        trials[policy] += 1;
+        if decline_size {
+            trace.count("inline_size_declines", 1);
+            stats.record(caller_id, "leaf-inline-predicted-size-growth");
+            report_decision(&mut stats, &current, caller_id, callee_id,
+                "declined-size-prediction", None, None);
+            continue;
+        }
         if let Some(plan) = &plan {
             stats.record_many(caller_id, "leaf-inline-direct-trial", plan.sites.len());
         }
@@ -838,7 +870,6 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             "form":plan.as_ref().map_or("value", |p| if p.tree.is_some() {"boolean"} else {"constant"}),
             "routes":plan.as_ref().map(|p| p.routes()),
         }));
-        trials[policy] += 1;
         stats.record(caller_id, "leaf-inline-trials");
         trace.count("inline_trials", 1);
         let trial = if trace.policy.regional() && !trace.retrying() {

@@ -40,7 +40,7 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
         } else {
             format!(
                 "CASE CIO.{typed} OF
-    WHEN CIO.ReadStatus.FAILED(e) THEN RETURN(ReadFailure(e))
+    WHEN CIO.ReadStatus.ERROR(e) THEN RETURN(ReadFailure(e))
     WHEN CIO.ReadStatus.OK THEN
   ESAC"
             )
@@ -66,7 +66,7 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
         } else {
             format!(
                 "CASE CIO.NextByte(@input) OF
-    WHEN CIO.ReadValue<BYTE>.FAILED(e) THEN RETURN(READ_FAILED(e))
+    WHEN CIO.ReadValue<BYTE>.ERROR(e) THEN RETURN(READ_FAILED(e))
     WHEN CIO.ReadValue<BYTE>.OK(b) THEN {dest}=b
   ESAC"
             )
@@ -87,7 +87,7 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
             "count=ReadLength()?"
         } else {
             "CASE ReadLength() OF
-      WHEN CIO.ReadValue<CARD>.FAILED(e) THEN RETURN(READ_FAILED(e))
+      WHEN CIO.ReadValue<CARD>.ERROR(e) THEN RETURN(READ_FAILED(e))
       WHEN CIO.ReadValue<CARD>.OK(n) THEN count=n
     ESAC"
         },
@@ -99,7 +99,7 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
         } else {
             helper.push_str(&format!(
                 "  CASE CIO.NextByte(@input) OF
-    WHEN CIO.ReadValue<BYTE>.FAILED(e) THEN RETURN(CIO.ReadValue<CARD>.FAILED(e))
+    WHEN CIO.ReadValue<BYTE>.ERROR(e) THEN RETURN(CIO.ReadValue<CARD>.ERROR(e))
     WHEN CIO.ReadValue<BYTE>.OK(b) THEN {dest}=b
   ESAC\n"
             ));

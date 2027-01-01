@@ -1,0 +1,28 @@
+BYTE ok=$600,before=$800,guards=$601
+CARD bytes=$602,drained=$604
+PROC Done=$07F0()
+
+PROC Main()
+  CARD i
+  before=$A1 upper=$B2
+  ring.head=0 ring.tail=0 ring.count=0
+  ok=1 guards=0 drained=0
+  bytes=SIZEOF(ring)
+  IF Get(@ring)#$FFFF THEN ok=0 FI
+  FOR i=0 TO Capacity-1 DO
+    IF Put(@ring,BYTE(i))=0 THEN ok=0 FI
+  OD
+  IF Put(@ring,33) THEN ok=0 FI
+  IF Get(@ring)#0 THEN ok=0 FI
+  IF Put(@ring,$A5)=0 THEN ok=0 FI
+  i=1
+  WHILE i<Capacity DO
+    IF Get(@ring)#i THEN ok=0 FI
+    i==+1
+  OD
+  IF Get(@ring)#$A5 THEN ok=0 FI
+  IF Get(@ring)#$FFFF THEN ok=0 FI
+  IF before=$A1 AND upper=$B2 THEN guards=1 FI
+  drained=ring.count
+  Done()
+RETURN

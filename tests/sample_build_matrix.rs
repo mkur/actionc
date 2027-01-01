@@ -511,6 +511,37 @@ fn sample_catalog() -> Vec<SampleSpec> {
                 experimental(Standalone),
             ],
         ),
+        SampleSpec {
+            path: "samples/option-result/main.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "The generic option operations require modern Atari MIR6502.",
+                ),
+            },
+        },
+        SampleSpec {
+            path: "samples/option-result/stack.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "The generic stack and option operations require modern Atari MIR6502.",
+                ),
+            },
+        },
+        SampleSpec {
+            path: "samples/generic-routines/game.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "Generic routines and constant parameters require modern Atari MIR6502.",
+                ),
+            },
+        },
+        dependency(
+            "samples/generic-routines/stacks.act",
+            &["samples/generic-routines/game.act"],
+        ),
         executable(
             "samples/generic-types.act",
             vec![

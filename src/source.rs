@@ -318,7 +318,13 @@ fn resolve_module_below_root(
     root: &Path,
     canonical_components: &[String],
 ) -> Result<Option<PathBuf>, SourceLoadError> {
-    let mut current = root.to_path_buf();
+    // Path::parent("main.act") is the empty path. read_dir needs "." to
+    // search the same directory as it would for "./main.act".
+    let mut current = if root.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        root.to_path_buf()
+    };
     for (index, component) in canonical_components.iter().enumerate() {
         let expected = if index + 1 == canonical_components.len() {
             format!("{component}.act")

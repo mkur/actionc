@@ -64,7 +64,7 @@ $endif$
     let chapter = str(it.element.label).contains(regex("^[0-9]"))
     link(it.element.location(), block(
       width: 100%, stroke: (top: 0.6pt + ink), spacing: 0pt,
-      inset: (y: 7pt, left: if chapter { 18pt } else { 0pt }), [
+      inset: (y: 6pt, left: if chapter { 18pt } else { 0pt }), [
         #text(fill: blue, display(size: if chapter { 10pt } else { 12pt }, upper(it.body())))
         #h(1fr) #book(it.page())
       ]))
@@ -75,7 +75,7 @@ $endif$
 #book(size: 9pt)[Typeset in #sans, #serif and DejaVu Sans Mono.  /  Compiler $revision$]
 
 #show heading.where(level: 1): it => {
-  if it.label == <reference-part-vi-practical-programming> {
+  if it.label == <reference-part-vi-practical-programming-planned> {
     v(24pt)
   } else {
     pagebreak(weak: true)
@@ -84,25 +84,48 @@ $endif$
 }
 // Keep each worked example or lookup table with its explanation in print.
 #let new-page = (
-  <04-structure-reading-the-file-from-the-top>, <04-structure-names-and-punctuation>,
+  <04-structure-declaring-constants-and-variables>, <04-structure-names-and-punctuation>,
+  <04-structure-numbers-characters-and-strings>,
+  <05-variables-which-name-is-visible>, <05-variables-choosing-storage>,
   <05-variables-integer-types>,
-  <06-expressions-choosing-the-arithmetic-width>, <06-expressions-converting-a-value>,
-  <07-control-selecting-with-case>, <07-control-counting-with-for>,
-  <08-routines-keeping-state-across-calls>, <09-arrays-declaring-a-buffer>,
-  <10-pointers-an-absent-pointer>, <11-records-copying-or-sharing>,
-  <12-source-files-including-source-text>, <13-numbers-getting-a-whole-number>,
-  <14-arrays-finding-a-row-in-memory>, <15-unions-saving-the-whole-union>,
-  <16-variants-trying-the-most-specific-case-first>, <17-generics-a-record-with-a-type-parameter>,
-  <18-modules-when-two-modules-use-the-same-name>, <19-interfaces-once-per-session-or-once-per-game>,
-  <04-structure-reading-a-line-of-action>, <05-variables-choosing-storage>,
-  <06-expressions-testing-two-conditions>, <07-control-nesting-a-test-inside-a-loop>,
-  <08-routines-dividing-a-game-into-routines>, <09-arrays-building-a-string-one-character-at-a-time>,
-  <10-pointers-returning-two-answers>, <11-records-from-a-byte-table-to-an-array-of-records>,
-  <12-source-files-splitting-a-working-program>, <13-numbers-keeping-a-fraction-of-a-pixel>,
-  <14-arrays-putting-the-row-inside-a-record>, <16-variants-matching-a-value-inside-another-value>,
-  <17-generics-combining-two-questions>, <18-modules-finding-a-module-on-disk>,
-  <19-interfaces-reading-a-library-interface>, <26-machine-code-how-arguments-reach-the-6502>,
-  <26-machine-code-calling-a-routine-at-a-fixed-address>, <action-36-differences-that-can-change-an-answer>,
+  <06-expressions-choosing-the-arithmetic-width>, <06-expressions-division-and-remainder>,
+  <06-expressions-testing-two-conditions>, <06-expressions-testing-two-bits>,
+  <06-expressions-how-action-chooses-an-integer-type>,
+  <07-control-if-as-a-statement-or-a-value>, <07-control-selecting-with-case>,
+  <07-control-guarding-a-case-arm>, <07-control-counting-with-for>,
+  <07-control-testing-before-or-after-a-pass>, <07-control-asking-until-the-answer-is-valid>,
+  <07-control-nesting-a-test-inside-a-loop>, <07-control-leaving-an-arm-empty>,
+  <07-control-syntax-and-rules>,
+  <08-routines-keeping-state-across-calls>, <08-routines-dividing-a-game-into-routines>,
+  <08-routines-resetting-the-counter>,
+  <09-arrays-strings-carry-their-length>, <09-arrays-building-a-string-one-character-at-a-time>,
+  <09-arrays-plotting-an-enemy-flight-path>, <09-arrays-declaring-a-buffer>,
+  <10-pointers-choosing-a-routine-at-run-time>, <10-pointers-returning-two-answers>,
+  <10-pointers-an-absent-pointer>,
+  <11-records-states-with-names>, <11-records-from-a-byte-table-to-an-array-of-records>,
+  <11-records-what-a-phase-stores>,
+  <12-source-files-splitting-a-working-program>, <12-source-files-define-and-const>,
+  <12-source-files-choosing-the-load-address>, <12-source-files-syntax-and-rules>,
+  <13-numbers-getting-a-whole-number>, <13-numbers-keeping-a-fraction-of-a-pixel>,
+  <13-numbers-choosing-a-scale>,
+  <14-arrays-finding-a-row-in-memory>, <14-arrays-putting-the-initials-inside-a-record>,
+  <14-arrays-passing-the-right-count>,
+  <15-unions-saving-the-whole-union>, <15-unions-choosing-a-view>,
+  <16-variants-what-the-tag-protects>, <16-variants-trying-the-most-specific-case-first>,
+  <16-variants-order-and-coverage>, <16-variants-matching-a-value-inside-another-value>,
+  <16-variants-returning-a-variant-from-a-function>, <16-variants-syntax-and-rules>,
+  <17-generics-one-definition-for-two-searches>, <17-generics-a-record-with-a-type-parameter>,
+  <17-generics-combining-two-questions>, <17-generics-reading-a-nested-type>,
+  <17-generics-choosing-a-capacity>, <17-generics-syntax-and-rules>,
+  <18-errors-handling-an-error-in-a-procedure>, <18-errors-checking-a-statement>,
+  <18-errors-returning-early-on-a-failed-read>, <18-errors-following-the-missing-byte>,
+  <18-errors-reading-a-score-with-cio>, <18-errors-syntax-and-rules>,
+  <19-modules-when-two-modules-use-the-same-name>, <19-modules-finding-a-module-on-disk>,
+  <19-modules-following-an-import>, <20-interfaces-once-per-session-or-once-per-game>,
+  <20-interfaces-reading-a-library-interface>, <20-interfaces-one-call-two-runtimes>,
+  <27-machine-code-how-arguments-reach-the-6502>,
+  <27-machine-code-calling-a-routine-at-a-fixed-address>, <27-machine-code-addresses-in-data>,
+  <action-36-differences-that-can-change-an-answer>,
   <reference-contextual-keywords-and-built-in-names>, <reference-operators-and-special-symbols>,
   <reference-b-operator-precedence>,
 )
@@ -143,7 +166,7 @@ $endif$
 #show table: it => if it.columns.all(width => width == auto) {
   // Leave the middle column of a chapter index free for the description.
   let head = it.children.first()
-  let index = it.columns.len() == 3 and head.func() == table.header and head.children.last().body == [Chapter]
+  let index = it.columns.len() == 3 and head.func() == table.header and head.children.last().body == [See]
   let widths = if index { (auto, 1fr, auto) } else if it.columns.len() == 2 { (2fr, 3fr) } else { (1fr,) * it.columns.len() }
   let alignment = it.align.map(a => if a == auto { left } else { a })
   set text(size: 10pt) if index

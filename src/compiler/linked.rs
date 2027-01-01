@@ -113,7 +113,7 @@ fn refine(
             independent.insert(id);
         }
     }
-    let extra = origins
+    let mut extra: BTreeSet<_> = origins
         .iter()
         .filter_map(|(&id, origin)| {
             origin
@@ -121,25 +121,34 @@ fn refine(
                 .then_some(id)
         })
         .collect();
-    let Some(mut fold) = nir::interprocedural::fold(
+    let mut program = program;
+    if let Some(mut fold) = nir::interprocedural::fold(
         crate::backend::verify_program(&program)?,
         nir::interprocedural::UnexposedObjects,
         &extra,
-    )?
-    else {
-        return Ok(program);
-    };
-    if !fold.lost.is_empty() {
-        let Some(selection) = reduced_selection(plan, origins, &fold) else {
-            return Ok(program);
-        };
-        fold.program.routines.retain(|r| {
-            origins[&r.id].is_none_or(|id| selection.retained.contains(&SemLinkNode::Routine(id)))
-        });
-        nir::verify_program(&fold.program)?;
-        plan.selection = selection;
+    )? {
+        if !fold.lost.is_empty() {
+            let Some(selection) = reduced_selection(plan, origins, &fold) else {
+                return Ok(program);
+            };
+            fold.program.routines.retain(|r| {
+                origins[&r.id]
+                    .is_none_or(|id| selection.retained.contains(&SemLinkNode::Routine(id)))
+            });
+            nir::verify_program(&fold.program)?;
+            plan.selection = selection;
+        }
+        program = fold.program;
     }
-    Ok(fold.program)
+    // Both paths have verified the selected program. Keep the original
+    // independent entries even if folding removed their last reference.
+    extra.extend(origins.iter().filter_map(|(&id, origin)| {
+        plan.roots
+            .contains(&SemLinkNode::Routine((*origin)?))
+            .then_some(id)
+    }));
+    nir::known_callbacks::resolve(&mut program, &extra)?;
+    Ok(program)
 }
 
 #[cfg(test)]
@@ -158,6 +167,283 @@ mod tests {
         let model = analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
         ir::lower_program(&ast, &model)
     }
+    fn indirect_count(program: &NirProgram) -> usize {
+        program
+            .routines
+            .iter()
+            .flat_map(|r| &r.blocks)
+            .flat_map(|b| &b.ops)
+            .filter(|op| {
+                matches!(
+                    op,
+                    nir::NirOp::Call {
+                        callee: nir::NirCallee::Indirect { .. },
+                        ..
+                    }
+                )
+            })
+            .count()
+    }
+
+    #[test]
+    fn known_callback_needs_a_closed_receiver_and_an_unchanged_parameter() {
+        let cases = [
+            ("", "out=Apply(@Plus,7) out=Apply(@Plus,8)", 0),
+            ("", "out=Apply(@Plus,7) out=Apply(@Twice,8)", 1),
+            ("", "out=Apply(@Plus,7) out=Apply(dynamic,8)", 1),
+            ("", "saved=@Apply out=Apply(@Plus,7)", 1),
+            ("cb=@Twice", "out=Apply(@Plus,7)", 1),
+            ("IF n=4 THEN Touch() FI", "out=Apply(@Plus,7)", 1),
+            ("IF n=4 THEN out=1 FI", "out=Apply(@Plus,7)", 1),
+            ("IF out=4 THEN RETURN(0) FI", "out=Apply(@Plus,7)", 1),
+        ];
+        for (prefix, main, expected) in cases {
+            let sem = source(&format!(
+                "
+                BYTE out=$600
+                BYTE FUNC POINTER dynamic(BYTE n)
+                BYTE FUNC POINTER saved(BYTE FUNC POINTER fn(BYTE n) BYTE v)
+                BYTE FUNC Plus(BYTE n) RETURN(n+1)
+                BYTE FUNC Twice(BYTE n) RETURN(n+n)
+                PROC Touch() out=2 RETURN
+                BYTE FUNC Apply(BYTE FUNC POINTER cb(BYTE v) BYTE n)
+                  {prefix}
+                RETURN(cb(n))
+                PROC Main() {main} RETURN"
+            ));
+            let (selected, mut plan) =
+                crate::linker::select_semir_with_plan(&sem, SemLinkPolicy::EntryReachable).unwrap();
+            let (raw, optimized) = prepare(&selected, &mut plan, true).unwrap();
+            assert_eq!(indirect_count(&raw), 1);
+            assert_eq!(indirect_count(&optimized), expected, "{prefix} {main}");
+            let before = routine(&raw, "Apply");
+            let after = routine(&optimized, "Apply");
+            assert_eq!(before.convention, nir::NirCallConvention::TargetPublic);
+            if expected == 0 {
+                assert_eq!(after.convention, nir::NirCallConvention::TargetInternal);
+                assert_ne!(after.signature.id, before.signature.id);
+                assert_eq!(after.params, before.params[1..]);
+                let mut calls = 0;
+                for op in routine(&optimized, "Main")
+                    .blocks
+                    .iter()
+                    .flat_map(|b| &b.ops)
+                {
+                    if let nir::NirOp::Call {
+                        callee: nir::NirCallee::User { id, .. },
+                        args,
+                        signature,
+                        ..
+                    } = op
+                        && *id == after.id
+                    {
+                        calls += 1;
+                        assert_eq!(args.len(), 1);
+                        assert_eq!(signature.as_ref(), Some(&after.signature));
+                    }
+                }
+                assert_eq!(calls, 2);
+                let captures = |p: &NirProgram| {
+                    p.routines
+                        .iter()
+                        .flat_map(|r| &r.locals)
+                        .filter(|l| {
+                            l.purpose == nir::NirLocalPurpose::ArgumentCapture
+                                && matches!(l.ty.kind, nir::NirTypeKind::Callable { .. })
+                        })
+                        .count()
+                };
+                assert!(captures(&raw) > 0);
+                assert_eq!(captures(&optimized), 0);
+                let (_, other) = prepare(&selected, &mut plan, false).unwrap();
+                assert_eq!(indirect_count(&other), 1);
+                let (_, mut all) =
+                    crate::linker::select_semir_with_plan(&sem, SemLinkPolicy::RetainAll).unwrap();
+                assert_eq!(indirect_count(&prepare(&sem, &mut all, true).unwrap().1), 1);
+            } else {
+                assert_eq!(after.signature, before.signature);
+                assert_eq!(after.params, before.params);
+            }
+        }
+    }
+
+    fn routine<'a>(program: &'a NirProgram, name: &str) -> &'a nir::NirRoutine {
+        program
+            .routines
+            .iter()
+            .find(|r| r.name.eq_ignore_ascii_case(name))
+            .unwrap()
+    }
+
+    #[test]
+    fn callback_slots_are_removed_per_receiver_only_after_their_last_use() {
+        let sem = source(
+            "BYTE out=$600,seed=$6FF
+             BYTE FUNC POINTER saved(BYTE n)
+             BYTE FUNC Plus(BYTE n) RETURN(n+1)
+             BYTE FUNC Twice(BYTE n) RETURN(n+n)
+             BYTE FUNC Choose(BYTE FUNC POINTER a(BYTE v) BYTE FUNC POINTER b(BYTE v) BYTE n)
+               IF n=0 THEN RETURN(a(n)) FI
+             RETURN(b(n))
+             BYTE FUNC Keep(BYTE FUNC POINTER a(BYTE v) BYTE FUNC POINTER b(BYTE v) BYTE n)
+               IF n=0 THEN RETURN(a(n)) FI
+               LET x=b(n)
+               saved=b
+             RETURN(x)
+             PROC Main()
+               out=Choose(@Plus,@Twice,seed)
+               out=Keep(@Plus,@Twice,seed)
+             RETURN",
+        );
+        let (selected, mut plan) =
+            crate::linker::select_semir_with_plan(&sem, SemLinkPolicy::EntryReachable).unwrap();
+        let (raw, optimized) = prepare(&selected, &mut plan, true).unwrap();
+        let original = routine(&raw, "Choose");
+        let other = routine(&raw, "Keep");
+        assert_eq!(original.signature, other.signature);
+        assert_eq!(indirect_count(&optimized), 0);
+        let choose = routine(&optimized, "Choose");
+        let keep = routine(&optimized, "Keep");
+        assert_eq!(choose.params, original.params[2..]);
+        assert_eq!(keep.params, other.params[1..]);
+        assert_ne!(choose.signature.id, keep.signature.id);
+    }
+
+    #[test]
+    fn partial_scalar_call_keeps_the_interface_at_every_site() {
+        let sem = source(
+            "BYTE out=$600
+             BYTE FUNC Plus(BYTE n) RETURN(n+1)
+             BYTE FUNC Apply(BYTE FUNC POINTER cb(BYTE v) BYTE n)
+             RETURN(cb(n))
+             PROC Main() out=Apply(@Plus,7) out=Apply(@Plus,8) RETURN",
+        );
+        let mut program = nir::optimize_program(&nir::lower_program(&sem)).unwrap();
+        let original = routine(&program, "Apply").signature.clone();
+        // The scalar NIR contract permits an omitted trailing argument.
+        let args = program
+            .routines
+            .iter_mut()
+            .flat_map(|r| &mut r.blocks)
+            .flat_map(|b| &mut b.ops)
+            .find_map(|op| match op {
+                nir::NirOp::Call {
+                    args,
+                    signature: Some(sig),
+                    ..
+                } if sig == &original => Some(args),
+                _ => None,
+            })
+            .unwrap();
+        args.pop();
+        nir::verify_program(&program).unwrap();
+        nir::known_callbacks::resolve(&mut program, &BTreeSet::new()).unwrap();
+        assert_eq!(indirect_count(&program), 0);
+        assert_eq!(routine(&program, "Apply").signature, original);
+    }
+
+    #[test]
+    fn callback_return_bounds_require_internal_in_bounds_byte_views() {
+        use nir::{NirCallee, NirOp, NirPlace, NirPlaceKind, NirValue};
+        let sem = source(
+            "TYPE Wide=VARIANT [YES [CARD value] NO [BYTE code]]
+             BYTE input=$6FF,out=$600
+             BYTE POINTER alias
+             Wide FUNC Make(BYTE n)
+               IF n=0 THEN RETURN(Wide.NO(42)) FI
+             RETURN(Wide.YES(CARD(n)))
+             Wide FUNC Via(Wide FUNC POINTER cb(BYTE v) BYTE n)
+             RETURN(cb(n))
+             PROC Main()
+               CASE Via(@Make,input) OF
+                 WHEN Wide.YES(v) THEN out=BYTE(v)
+                 WHEN Wide.NO(c) THEN out=c
+               ESAC
+             RETURN",
+        );
+        let original = nir::optimize_program(&nir::lower_program(&sem)).unwrap();
+        let faults = |p: &NirProgram| {
+            p.routines
+                .iter()
+                .flat_map(|r| &r.blocks)
+                .flat_map(|b| &b.ops)
+                .filter(|op| {
+                    matches!(
+                        op,
+                        NirOp::Call {
+                            callee: NirCallee::Fault(_),
+                            ..
+                        }
+                    )
+                })
+                .count()
+        };
+        assert!(faults(&original) > 0);
+        for case in ["internal", "out of bounds", "escaped"] {
+            let mut program = original.clone();
+            let block = program
+                .routines
+                .iter_mut()
+                .flat_map(|r| &mut r.blocks)
+                .find(|b| {
+                    b.ops.iter().any(|op| {
+                        matches!(
+                            op,
+                            NirOp::Store {
+                                place: NirPlace {
+                                    kind: NirPlaceKind::Index { .. },
+                                    ..
+                                },
+                                ..
+                            }
+                        )
+                    })
+                })
+                .unwrap();
+            let (base, index) = block
+                .ops
+                .iter_mut()
+                .find_map(|op| match op {
+                    NirOp::Store {
+                        place:
+                            NirPlace {
+                                kind:
+                                    NirPlaceKind::Index {
+                                        base_addr, index, ..
+                                    },
+                                ..
+                            },
+                        ..
+                    } => Some((base_addr.clone(), index)),
+                    _ => None,
+                })
+                .unwrap();
+            if case == "out of bounds" {
+                let NirValue::IntegerConst { bits, .. } = index else {
+                    panic!()
+                };
+                *bits = 3;
+            } else if case == "escaped" {
+                let alias = program.globals.iter().find(|g| g.name == "alias").unwrap();
+                block.ops.push(NirOp::Store {
+                    place: NirPlace {
+                        kind: NirPlaceKind::Global {
+                            id: alias.id,
+                            name: alias.name.clone(),
+                        },
+                        ty: alias.ty.clone(),
+                    },
+                    src: base,
+                    ty: alias.ty.clone().unwrap(),
+                });
+            }
+            nir::verify_program(&program).unwrap();
+            nir::known_callbacks::resolve(&mut program, &BTreeSet::new()).unwrap();
+            assert_eq!(indirect_count(&program), 0);
+            assert_eq!(faults(&program) == 0, case == "internal", "{case}");
+        }
+    }
+
     #[test]
     fn lowering_records_imported_ids_independently_of_display_names() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

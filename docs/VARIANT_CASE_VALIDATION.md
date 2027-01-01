@@ -91,6 +91,22 @@ or ABI assumption is introduced. MIR6502 reaches PrintBE in 23 cycles with
 45-byte cartridge / 281-byte standalone images, versus 34 cycles and 80/363
 bytes before propagation; printing is excluded.
 
+## Known callbacks
+
+After resolving a callback in a linked modern MIR6502 routine that
+returns an aggregate, NIR recomputes return bounds once in callee-first
+order. A direct edge alone establishes no byte values. Every normal
+return must supply a bound for the same relative byte of the complete
+result. The call still clears earlier memory facts.
+
+The return analysis can follow a record pointer cast to a byte pointer
+of the same width and address space. The address must have an exact
+origin and every use must remain internal and in bounds. This covers
+stores to unused bytes during construction. A stored pointer, unknown
+index or out-of-range use prevents this proof. Snapshot forwarding
+retains its existing address restrictions. The [callback audit](Action_2027/KNOWN_CALLBACK_AUDIT.md)
+describes the affected calls and transfers.
+
 ## Checked results
 
 Postfix `?` has one unguarded arm for each resolved constructor. Its

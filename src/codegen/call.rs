@@ -289,8 +289,17 @@ impl Generator {
         }
         debug_assert_call_abi_shape(name, &info, args.len());
         let supplied_params = &info.params[..args.len()];
-        if supplied_params.iter().any(|slot| slot.size == 4) || args.iter().any(|arg| self.expr_uses_wide_integer(arg)) {
-            if !self.emit_left_to_right_staged_call_arguments(args, supplied_params) { return false; }
+        // A REAL conversion needs the floating-point package. Forwarding
+        // bytes of its operand would pass packed decimal data to the callee.
+        // Protect earlier arguments while materializing each result.
+        if supplied_params.iter().any(|slot| slot.size == 4)
+            || args.iter().any(|arg| {
+                self.expr_uses_wide_integer(arg) || self.native_real_expression(arg).is_some()
+            })
+        {
+            if !self.emit_left_to_right_staged_call_arguments(args, supplied_params) {
+                return false;
+            }
             self.emit_call_target(&info, span, tail_jump);
             return true;
         }

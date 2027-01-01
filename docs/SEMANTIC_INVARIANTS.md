@@ -187,12 +187,12 @@ validity. NIR uses ordinary typed join edges and existing terminal faults.
 
 Selection preparation remains inside its enclosing runtime consumer. Indexed
 destinations are captured before the RHS; surrounding arguments survive calls
-in selectors, guards and yields. Loop tests repeat their selection effects;
-discarding a result does not discard observable evaluation. These rules also
-apply when a yielded scalar becomes a constructor payload. Target restrictions
-such as classic constant-only FOR steps remain backend capabilities. The
-[language guide](tutorials/IF_CASE_EXPRESSIONS.md) specifies the public syntax,
-type and coverage rules.
+in selectors, guards and yields. `WHILE` and `UNTIL` repeat their selection
+effects on every test. Discarding a result preserves observable evaluation.
+These rules also apply when a yielded scalar becomes a constructor payload.
+The classic backend requires constant `FOR` steps. The
+[language guide](tutorials/IF_CASE_EXPRESSIONS.md) specifies the public
+syntax, type and coverage rules.
 
 CASE retains ordered arms and the distinction between no ELSE and an explicit
 empty ELSE. SemIR owns selector type, constant interval validation, overlap
@@ -245,6 +245,13 @@ This applies to:
 Names used inside these bodies resolve in the enclosing routine or global
 scope. A `FOR` target is an ordinary assignment target resolved through normal
 lookup, not a loop-local declaration.
+
+On each entry to `FOR i=start TO end`, evaluate and assign `start`, then
+evaluate `end` once in the counter's type. The inclusive limit can observe
+the initialized counter. Calls, selections and volatile reads in the limit
+execute even when the first test skips the body. Every test compares the
+current counter with that saved value. A nested loop captures a new limit
+each time the outer body reaches it. Use `WHILE` for a changing limit.
 
 SemIR owns the resolved `FOR` step control fact. Constant steps are classified
 as ascending or descending with an explicit magnitude; an unclassifiable step
@@ -814,15 +821,16 @@ These gaps should be closed slowly, with tests added before broad rewiring.
 ## Checked results and local error handlers
 
 Modern Atari MIR6502 and Motorola 68000 (bare or Amiga) accept postfix `?`
-on a concrete two-constructor variant with `OK` and `FAILED`. The latter
+on a concrete two-constructor variant with `OK` and `ERROR`. A legacy
+`FAILED` is also accepted in place of `ERROR`. The failure alternative
 carries one error. A statement requires nullary `OK` and an expression
-requires one success value. The semantic model resolves both constructor
-IDs and canonical field IDs.
+requires one success value. The semantic model resolves constructor and
+field IDs for each type independently.
 Constructor order, field names and the spelling of type aliases do not
 determine compatibility.
 
 A matching routine-local `ON` takes precedence. Otherwise a function can
-construct its own `FAILED` with exactly the same error type. Each handler
+construct its own failure with exactly the same error type. Each handler
 has a private immutable binding, declaration-site scope and returning body.
 Checks inside a handler are invalid. Any routine local read before being
 written in the handler must be initialized at every incoming check, including

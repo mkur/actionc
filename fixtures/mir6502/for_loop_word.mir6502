@@ -8,8 +8,8 @@ b0 bb0:
   store.w global g0+0, #$0000
   jump b1
 b1 bb1:
-  v1 =.w load global g0+0
-  v3 = cmp.w v1 le #$012C
+  v2 =.w load global g0+0
+  v3 = cmp.w v2 le #$012C
   branch bool v3 ? b2 : b3
 b2 bb2:
   v4 =.w load global g0+0

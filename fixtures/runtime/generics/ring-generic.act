@@ -1,0 +1,19 @@
+TYPE Queue<T,CONST CARD N>=[CARD head,tail,count T ARRAY items(N)]
+Queue<BYTE,Capacity> ring=$0801
+
+BYTE FUNC Put<T,CONST CARD N>(Queue<T,N> POINTER q T item)
+  IF q^.count=N THEN RETURN(0) FI
+  q^.items(q^.tail)=item
+  q^.tail==+1
+  IF q^.tail=N THEN q^.tail=0 FI
+  q^.count==+1
+RETURN(1)
+
+CARD FUNC Get<CONST CARD N>(Queue<BYTE,N> POINTER q)
+  CARD value
+  IF q^.count=0 THEN RETURN($FFFF) FI
+  value=q^.items(q^.head)
+  q^.head==+1
+  IF q^.head=N THEN q^.head=0 FI
+  q^.count==-1
+RETURN(value)

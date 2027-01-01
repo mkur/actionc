@@ -212,6 +212,7 @@ pub(crate) fn compile_runtime_image() -> Result<RuntimeImage, Vec<Diagnostic>> {
         &loaded,
         SemanticOptions {
             typed_error_propagation: false,
+            generic_parameters: false,
             if_expressions: false,
             case_expressions: false,
             let_bindings: false,

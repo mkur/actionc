@@ -1,6 +1,7 @@
 nir program
 global i: Byte
 global total: Byte
+global limit: Byte
 
 routine r0 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[-]
 bb0:
@@ -19,4 +20,22 @@ bb2:
   store i = %t5
   goto bb1
 bb3:
+  store i = 1
+  %t6:Byte = load volatile limit
+  goto bb4
+bb4:
+  %t7:Byte = load i
+  %t8:condition = cmp %t7 Le %t6 operand_ty=Byte
+  branch %t8 ? bb5 : bb6
+bb5:
+  store volatile limit = 0
+  %t9:Byte = load i
+  %t10:condition = cmp %t9 Gt 254 operand_ty=Byte
+  branch %t10 ? bb6 : bb7
+bb7:
+  %t11:Byte = load i
+  %t12:Byte = %t11 Add 1
+  store i = %t12
+  goto bb4
+bb6:
   return

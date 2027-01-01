@@ -1,7 +1,7 @@
 use super::*;
 
 impl Generator {
-    pub(super) fn generate_program(&mut self, program: &Program) {
+    pub(super) fn generate_program(&mut self, program: &Program, load_origin: u16) {
         for item in program.modules.iter().flat_map(|module| &module.items) {
             if let Item::Data(data) = item {
                 self.diagnostics.push(Diagnostic::new(data.span, "DATA requires semantic lowering before code generation"));
@@ -11,7 +11,7 @@ impl Generator {
         let _modern_profile = self.profile.enables_modern_optimizations();
         self.apply_runtime_helper_sets(program);
         if self.segment_storage {
-            self.generate_compatible_program_source_order(program);
+            self.generate_compatible_program_source_order(program, load_origin);
             return;
         }
         for module in &program.modules {
@@ -24,7 +24,7 @@ impl Generator {
         self.emit_native_real_literal_pool();
     }
 
-    pub(super) fn generate_compatible_program_source_order(&mut self, program: &Program) {
+    fn generate_compatible_program_source_order(&mut self, program: &Program, load_origin: u16) {
         let last_routine_position = program
             .modules
             .iter()
@@ -58,7 +58,7 @@ impl Generator {
                         self.generate_routine(routine);
                         self.compatible_cursor = Some(self.current_absolute_address());
                     }
-                    Item::Set(set) => self.apply_compatible_code_pointer_set(set),
+                    Item::Set(set) => self.apply_compatible_code_pointer_set(set, load_origin),
                     _ => {}
                 }
             }
@@ -139,7 +139,7 @@ impl Generator {
         true
     }
 
-    pub(super) fn apply_compatible_code_pointer_set(&mut self, set: &SetDirective) {
+    fn apply_compatible_code_pointer_set(&mut self, set: &SetDirective, load_origin: u16) {
         if self.apply_compatible_symbol_memory_set(set) {
             return;
         }
@@ -149,22 +149,24 @@ impl Generator {
         let Some(value) = self.constant_u16(&set.value) else {
             return;
         };
-        match address {
-            0x000E | 0x0491 => {
-                self.compatible_cursor = Some(if value >= self.emitter.origin {
-                    value.max(self.deferred_output_cursor)
-                } else {
-                    value
-                })
-            }
+        let cursor = match address {
+            0x000E | 0x0491 => value,
             0x000F | 0x0492 => {
-                let current = self
-                    .compatible_cursor
-                    .unwrap_or(self.current_absolute_address());
-                self.compatible_cursor = Some((current & 0x00FF) | ((value & 0x00FF) << 8));
+                (self.current_compatible_location() & 0x00FF) | ((value & 0x00FF) << 8)
             }
-            _ => {}
-        }
+            _ => return,
+        };
+        // A SET restoring the load base must skip the reserved launcher.
+        // Other fixed cursors (including zero-page allocations) stay absolute.
+        self.compatible_cursor = Some(
+            if cursor == load_origin && load_origin != self.emitter.origin {
+                self.deferred_output_cursor
+            } else if matches!(address, 0x000E | 0x0491) && cursor >= self.emitter.origin {
+                cursor.max(self.deferred_output_cursor)
+            } else {
+                cursor
+            },
+        );
     }
 
     pub(super) fn apply_compatible_symbol_memory_set(&mut self, set: &SetDirective) -> bool {

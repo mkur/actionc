@@ -5,29 +5,29 @@ USE ATARI.CIO.DRIVER
 
 PUBLIC TYPE Result=VARIANT [
   OK
-  FAILED [BYTE status]
+  ERROR [BYTE status]
 ]
 
 PUBLIC TYPE ReadResult=VARIANT [
   DATA [CARD count]
   END_OF_FILE [CARD count]
-  FAILED [BYTE status]
+  ERROR [BYTE status]
 ]
 
 ; An exact read can run out of bytes or fail at the device.
 PUBLIC TYPE ReadError=VARIANT [
   END_OF_FILE
-  FAILED [BYTE status]
+  ERROR [BYTE status]
 ]
 
 PUBLIC TYPE ReadStatus=VARIANT [
   OK
-  FAILED [ReadError reason]
+  ERROR [ReadError reason]
 ]
 
 PUBLIC TYPE ReadValue<T>=VARIANT [
   OK [T value]
-  FAILED [ReadError reason]
+  ERROR [ReadError reason]
 ]
 
 PUBLIC TYPE Reader=[
@@ -46,9 +46,9 @@ CONST BYTE ALREADY_OPEN=129, INVALID_CHANNEL=134, EOF_STATUS=136
 PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
   BYTE ARRAY name(256)
   BYTE i
-  IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
+  IF channel>7 THEN RETURN(Result.ERROR(INVALID_CHANNEL)) FI
   LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
-  IF block^.handler#$FF THEN RETURN(Result.FAILED(ALREADY_OPEN)) FI
+  IF block^.handler#$FF THEN RETURN(Result.ERROR(ALREADY_OPEN)) FI
 
   ; CIO expects an ATASCII EOL after the file name. Leave path unchanged.
   i=0
@@ -62,28 +62,28 @@ PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
   block^.mode=mode
   block^.aux=aux
   LET status=DRIVER.Execute(channel,OPEN_FILE)
-  IF status>=128 THEN RETURN(Result.FAILED(status)) FI
+  IF status>=128 THEN RETURN(Result.ERROR(status)) FI
 RETURN(Result.OK)
 
 ; Binary transfers use a byte count. A zero IOCB length would ask CIO to
 ; transfer one character through A, so handle empty requests here.
 PUBLIC ReadResult FUNC BGet(BYTE channel BYTE POINTER buffer CARD size)
-  IF channel>7 THEN RETURN(ReadResult.FAILED(INVALID_CHANNEL)) FI
+  IF channel>7 THEN RETURN(ReadResult.ERROR(INVALID_CHANNEL)) FI
   IF size=0 THEN RETURN(ReadResult.DATA(0)) FI
 
   LET status=Transfer(channel,GET_BYTES,buffer,size)
   ; EOF may accompany a partial final block.
   LET count=DRIVER.iocb(channel).length
   IF status=EOF_STATUS THEN RETURN(ReadResult.END_OF_FILE(count)) FI
-  IF status>=128 THEN RETURN(ReadResult.FAILED(status)) FI
+  IF status>=128 THEN RETURN(ReadResult.ERROR(status)) FI
 RETURN(ReadResult.DATA(count))
 
 PUBLIC Result FUNC BPut(BYTE channel BYTE POINTER buffer CARD size)
-  IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
+  IF channel>7 THEN RETURN(Result.ERROR(INVALID_CHANNEL)) FI
   IF size=0 THEN RETURN(Result.OK) FI
 
   LET status=Transfer(channel,PUT_BYTES,buffer,size)
-  IF status>=128 THEN RETURN(Result.FAILED(status)) FI
+  IF status>=128 THEN RETURN(Result.ERROR(status)) FI
 RETURN(Result.OK)
 
 BYTE FUNC Transfer(BYTE channel,command BYTE POINTER buffer CARD size)
@@ -97,9 +97,9 @@ PUBLIC ReadResult FUNC ReadBlock(BYTE channel BYTE POINTER buffer CARD size)
 RETURN(BGet(channel,buffer,size))
 
 PUBLIC Result FUNC Close(BYTE channel)
-  IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
+  IF channel>7 THEN RETURN(Result.ERROR(INVALID_CHANNEL)) FI
   LET status=DRIVER.Execute(channel,CLOSE_FILE)
-  IF status>=128 THEN RETURN(Result.FAILED(status)) FI
+  IF status>=128 THEN RETURN(Result.ERROR(status)) FI
 RETURN(Result.OK)
 
 ; Attach to an open channel. Keep the buffer alive until the last read.
@@ -122,20 +122,19 @@ RETURN
 ; EOF can accompany a final block. Consume its bytes before reporting EOF.
 CARD FUNC Refill(Reader POINTER input)
   CARD count
-  USE ALL FROM ReadResult
   IF input^.atEnd THEN RETURN(0) FI
 
   LET start=input^.buffer
   CASE BGet(input^.channel,start,input^.capacity) OF
-    WHEN DATA(n) THEN
+    WHEN ReadResult.DATA(n) THEN
       count=n
 
-    WHEN END_OF_FILE(n) THEN
+    WHEN ReadResult.END_OF_FILE(n) THEN
       count=n
       input^.atEnd=1
 
-    WHEN FAILED(status) THEN
-      input^.error=ReadError.FAILED(status)
+    WHEN ReadResult.ERROR(status) THEN
+      input^.error=ReadError.ERROR(status)
       input^.atEnd=1
       RETURN(0)
   ESAC
@@ -197,19 +196,19 @@ RETURN(1)
 PUBLIC ReadValue<BYTE> FUNC NextByte(Reader POINTER input)
   BYTE value
   IF ReadByte(input,@value)=0 THEN
-    RETURN(ReadValue<BYTE>.FAILED(input^.error))
+    RETURN(ReadValue<BYTE>.ERROR(input^.error))
   FI
 RETURN(ReadValue<BYTE>.OK(value))
 
 PUBLIC ReadStatus FUNC ReadExact(Reader POINTER input BYTE POINTER dest CARD count)
   IF ReadBytes(input,dest,count)=0 THEN
-    RETURN(ReadStatus.FAILED(input^.error))
+    RETURN(ReadStatus.ERROR(input^.error))
   FI
 RETURN(ReadStatus.OK)
 
 PUBLIC ReadStatus FUNC SkipExact(Reader POINTER input CARD count)
   IF SkipBytes(input,count)=0 THEN
-    RETURN(ReadStatus.FAILED(input^.error))
+    RETURN(ReadStatus.ERROR(input^.error))
   FI
 RETURN(ReadStatus.OK)
 

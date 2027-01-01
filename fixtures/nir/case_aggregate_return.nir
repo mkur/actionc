@@ -1,0 +1,61 @@
+nir program
+global Point: type RecordType { name: "Point", fields: [RecordFieldType { id: Some(FieldId(0)), name: "x", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 0 }, RecordFieldType { id: Some(FieldId(1)), name: "y", ty: ValueType { base: Fund(Card), pointer: false }, storage: Value, offset: 1 }], size: 3 } fields=2
+global MaybePoint: type RecordType { name: "MaybePoint", fields: [RecordFieldType { id: Some(FieldId(3)), name: "__variant_tag", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 0 }, RecordFieldType { id: Some(FieldId(2)), name: "__variant_2_0", ty: ValueType { base: Named("Point"), pointer: false }, storage: Value, offset: 1 }], size: 4 } fields=2
+
+routine r0 Pick signature=s2783810815 convention=target-public activation=classic-static entry=relocatable params=[item, fallback] locals=[__actionc_value_0, __actionc_value_1, __actionc_value_2, Pick::block0::p]
+  param p0 item: Record MaybePoint duration=routine-static size=4 align=1
+  param p1 fallback: Record Point duration=routine-static size=3 align=1
+  local __actionc_value_0: MaybePoint duration=routine-static size=4 align=1 purpose=aggregate-capture
+  local __actionc_value_1: Point duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local __actionc_value_2: Point duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local Pick::block0::p: Point duration=routine-static size=3 align=1 purpose=aggregate-capture
+bb0:
+  copy_bytes __actionc_value_0 = item size=4
+  %t0:Byte = load __actionc_value_0.+0
+  %t1:condition = cmp %t0 Eq 2 operand_ty=Byte
+  branch %t1 ? bb2 : bb3
+bb2:
+  copy_bytes Pick::block0::p = __actionc_value_0.+1 size=3
+  copy_bytes __actionc_value_1 = Pick::block0::p size=3
+  return value(__actionc_value_1)
+bb3:
+  %t2:condition = cmp %t0 Eq 1 operand_ty=Byte
+  branch %t2 ? bb4 : bb5
+bb4:
+  copy_bytes __actionc_value_2 = fallback size=3
+  return value(__actionc_value_2)
+bb5:
+  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
+  exit
+
+routine r1 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[a, b, __actionc_value_3, __actionc_value_4, __actionc_value_5, __actionc_value_6, Main::block2::v]
+  local a: Point duration=routine-static size=3 align=1 init zero_fill=3 section=local mutable=true
+  local b: Point duration=routine-static size=3 align=1 init zero_fill=3 section=local mutable=true
+  local __actionc_value_3: Point* duration=routine-static size=2 align=1
+  local __actionc_value_4: Point duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local __actionc_value_5: MaybePoint duration=routine-static size=4 align=1 purpose=aggregate-capture
+  local __actionc_value_6: Point duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local Main::block2::v: Point duration=routine-static size=3 align=1 purpose=aggregate-capture
+bb6:
+  store a.+0 = 1
+  %t0:Card = cast Int -> Card $102
+  store a.+1 = %t0
+  store b.+0 = 3
+  %t1:Card = cast Int -> Card $204
+  store b.+1 = %t1
+  %t2:Point* = addr Main::block2::v
+  store __actionc_value_3 = %t2
+  copy_bytes __actionc_value_5.+1 = a size=3
+  store __actionc_value_5.+0 = 2
+  copy_bytes __actionc_value_6 = b size=3
+  aggregate __actionc_value_4 = call Pick(value(__actionc_value_5), value(__actionc_value_6)) signature=s2783810815 convention=target-public effects=reads:unknown writes:unknown opaque
+  %t3:Point* = load __actionc_value_3
+  copy_bytes *%t3 = __actionc_value_4 size=3
+  %t4:Card = load Main::block2::v.+1
+  call PrintCE(%t4) signature=s333384462 convention=target-public effects=reads:unknown writes:unknown external opaque
+  return
+
+routine r2 SYS.PrintCE signature=s333384462 convention=target-public activation=classic-static entry=external+relocatable params=[M_SYS_PRINTCE_VALUE_6B298CB9] locals=[-]
+  param p0 M_SYS_PRINTCE_VALUE_6B298CB9: Scalar Card duration=routine-static size=2 align=1
+bb7:
+  fallthrough

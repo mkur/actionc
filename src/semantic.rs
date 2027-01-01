@@ -30,7 +30,8 @@ mod unions;
 mod patterns;
 pub use variants::{VariantConstructorId, VariantConstructor, VariantType, VariantFacts};
 mod generics;
-pub use generics::{GenericTypeFacts, GenericTypeInstance};
+mod routine_instances;
+pub use generics::{BoundArgument, GenericTypeFacts, GenericTypeInstance};
 mod initializers;
 mod let_binding;
 mod null;
@@ -465,6 +466,8 @@ pub(crate) const TYPED_ERROR_PROPAGATION_UNSUPPORTED: &str =
 pub struct SemanticOptions {
     /// Modern typed result checks and local error handlers on MIR6502 and MIR68K.
     pub typed_error_propagation: bool,
+    /// Constant parameters and specialized source routines.
+    pub generic_parameters: bool,
     /// Modern integer/enum IF values, independent of CASE statement support.
     pub if_expressions: bool,
     /// Modern integer/enum CASE values; variant selectors remain staged.
@@ -493,6 +496,7 @@ impl SemanticOptions {
     pub const fn modern() -> Self {
         Self {
             typed_error_propagation: true,
+            generic_parameters: true,
             if_expressions: true,
             case_expressions: true,
             let_bindings: true,
@@ -519,6 +523,7 @@ impl SemanticOptions {
 
     pub const fn with_target(mut self, target: TargetId) -> Self {
         self.target = target;
+        self.generic_parameters &= matches!(target, TargetId::Atari6502);
         self.typed_error_propagation &=
             matches!(target, TargetId::Atari6502 | TargetId::Motorola68000);
         self
@@ -575,6 +580,7 @@ pub fn analyze_compilation_with_options(
 
 impl Analyzer {
     fn finish(mut self) -> Result<SemanticModel, Vec<Diagnostic>> {
+        self.check_routine_instances();
         if !self.diagnostics.is_empty() {
             return Err(self.diagnostics);
         }
@@ -1190,6 +1196,15 @@ impl Analyzer {
                             RoutineKind::Proc => SymbolClass::Proc,
                             RoutineKind::Func { .. } => SymbolClass::Func,
                         };
+                        if !routine.parameters.is_empty() {
+                            if let Some(id) = self.declare_module_symbol(
+                                module_id, scope, routine.name.clone(), class, None,
+                                routine.visibility, routine.span,
+                            ) {
+                                self.register_template(scope, Some(module_id), id, routine);
+                            }
+                            continue;
+                        }
                         let ty = match &routine.kind {
                             RoutineKind::Proc => None,
                             RoutineKind::Func { return_type } => {
@@ -1485,7 +1500,11 @@ impl Analyzer {
         for region in &program.modules {
             for item in &region.items {
                 if let Item::Routine(routine) = item {
-                    self.resolve_predeclared_routine_signature(scope, routine);
+                    if routine.parameters.is_empty() {
+                        self.resolve_predeclared_routine_signature(scope, routine);
+                    } else {
+                        self.validate_routine_template(scope, routine);
+                    }
                 }
             }
         }
@@ -1502,7 +1521,9 @@ impl Analyzer {
                 match item {
                     Item::Data(data) => self.analyze_data(scope, data),
                     Item::Routine(routine) => {
-                        self.analyze_routine_body(scope, Some(module_id), routine)
+                        if routine.parameters.is_empty() {
+                            self.analyze_routine_body(scope, Some(module_id), routine)
+                        }
                     }
                     Item::Set(set) => {
                         self.lower_expr(scope, &set.address);
@@ -1577,7 +1598,9 @@ impl Analyzer {
                 Item::Declaration(decl) => self.analyze_decl(self.global_scope, decl, false),
                 Item::Routine(routine) => {
                     self.declare_routine(self.global_scope, routine);
-                    self.analyze_routine_body(self.global_scope, None, routine);
+                    if routine.parameters.is_empty() {
+                        self.analyze_routine_body(self.global_scope, None, routine);
+                    }
                 }
                 Item::Statement(stmt) => {
                     self.analyze_stmt(self.global_scope, stmt, ControlContext::global())
@@ -1610,6 +1633,13 @@ impl Analyzer {
             RoutineKind::Proc => SymbolClass::Proc,
             RoutineKind::Func { .. } => SymbolClass::Func,
         };
+        if !routine.parameters.is_empty() {
+            if let Some(id) = self.declare(scope, routine.name.clone(), class, None, routine.span) {
+                self.register_template(scope, None, id, routine);
+                self.validate_routine_template(scope, routine);
+            }
+            return;
+        }
         let ty = match &routine.kind {
             RoutineKind::Proc => None,
             RoutineKind::Func { return_type } => {
@@ -1633,6 +1663,14 @@ impl Analyzer {
         module: Option<ModuleId>,
         routine: &Routine,
     ) {
+        let symbol = self.symbols.lookup_exact(parent_scope, &routine.name);
+        self.check_routine_body(parent_scope, module, routine, symbol);
+    }
+
+    fn check_routine_body(
+        &mut self, parent_scope: ScopeId, module: Option<ModuleId>, routine: &Routine,
+        symbol: Option<SymbolId>,
+    ) {
         if routine.inline.requested() && routine.is_external {
             self.diagnostics.push(Diagnostic::new(
                 routine.inline.span.unwrap_or(routine.span),
@@ -1647,7 +1685,6 @@ impl Analyzer {
         let routine_scope = self
             .symbols
             .add_scope(ScopeKind::Routine, Some(parent_scope));
-        let symbol = self.symbols.lookup_exact(parent_scope, &routine.name);
         self.active_routine_symbol = symbol;
         self.routine_scopes.push(RoutineScope {
             name: routine.name.clone(),
@@ -1695,7 +1732,7 @@ impl Analyzer {
         }
         self.analyze_binding_statements(routine_scope, &routine.body, context);
         self.handler_flow = None;
-        self.validate_routine_return_paths(routine);
+        self.validate_routine_return_paths(routine_scope, routine);
         self.active_module = previous_module;
         self.active_routine = previous_routine;
         self.active_routine_symbol = previous_routine_symbol;
@@ -2113,7 +2150,7 @@ impl Analyzer {
         }
     }
 
-    fn validate_routine_return_paths(&mut self, routine: &Routine) {
+    fn validate_routine_return_paths(&mut self, scope: ScopeId, routine: &Routine) {
         if routine.is_external || !matches!(routine.kind, RoutineKind::Func { .. }) {
             return;
         }
@@ -2124,7 +2161,7 @@ impl Analyzer {
         {
             return;
         }
-        let flow = routine_control_flow_with_variants(routine, &self.variants);
+        let flow = routine_control_flow_with_variants(routine, &self.variants, &self.symbols, scope);
         if flow.may_fall_through {
             self.diagnostics.push(Diagnostic::new(
                 routine.span,
@@ -2524,6 +2561,14 @@ impl Analyzer {
         expr: &Expr,
         condition: bool,
     ) -> subject::SemSubject {
+        if let ExprKind::Call{callee,args} = &expr.kind
+            && let Some((callee,args))=self.generic_call(scope,callee,args,expr.span) {
+            return subject::SemSubject::Expr(subject::SemExpr {
+                ty:self.call_value_type_or_error(&callee,expr.span),
+                kind:subject::SemExprKind::Call {callee:Box::new(callee),args},
+                span:expr.span,
+            });
+        }
         let subject = match &expr.kind {
             ExprKind::Check { .. } => self.analyze_check(scope, expr, false),
             ExprKind::Selection(selection) => self.classify_selection(scope, selection, expr.span),
@@ -2562,6 +2607,11 @@ impl Analyzer {
                 kind: subject::SemExprKind::Literal(subject::SemLiteral::Char(*value)),
                 span: expr.span,
             }),
+            ExprKind::RoutineInstance { .. } => {
+                self.diagnostics.push(Diagnostic::new(expr.span,
+                    "call the specialized routine with (...) or take its address with @"));
+                self.subject_error(expr.span)
+            }
             ExprKind::TypeRef(ty) => {
                 self.validate_type_ref(scope, ty, expr.span);
                 subject::SemSubject::TypeRef(subject::SemTypeRef {
@@ -2625,7 +2675,15 @@ impl Analyzer {
                         kind: subject::SemExprKind::AddressOfSymbol(id), span: expr.span,
                     });
                 }
-                match self.classify_subject(scope, inner) {
+                let subject = if let ExprKind::RoutineInstance { definition, arguments } = &inner.kind {
+                    let Some(id) = self.select_explicit(scope, definition, arguments, inner.span) else {
+                        return self.subject_error(expr.span);
+                    };
+                    self.classify_symbol_subject(id, inner.span)
+                } else {
+                    self.classify_subject(scope, inner)
+                };
+                match subject {
                     subject::SemSubject::Place(place) => {
                         if self.reject_read_only_address(&place, expr.span) {
                             return self.subject_error(expr.span);
@@ -2753,6 +2811,11 @@ impl Analyzer {
                 if self.reject_aggregate_address_conversion(&left)
                     || self.reject_aggregate_address_conversion(&right)
                 {
+                    return self.subject_error(expr.span);
+                }
+                if self.generics.checking.is_some() && (left.ty.is_record() || right.ty.is_record()) {
+                    self.diagnostics.push(Diagnostic::new(expr.span,
+                        "a generic operation on aggregate values requires an explicit field or address"));
                     return self.subject_error(expr.span);
                 }
                 let uses_real = left.ty.is_real() || right.ty.is_real();
@@ -3355,10 +3418,19 @@ impl Analyzer {
     }
 
     fn contextual_scalar_cast_type(&self, scope: ScopeId, expr: &Expr) -> Option<ScalarType> {
-        self.builtin_scalar_type(scope, &enums::expression_name(expr)?)
+        let name = enums::expression_name(expr)?;
+        if let Some(id) = name.simple_name().and_then(|n| self.lookup_symbol(scope, n))
+            && let Some(bound) = self.generics.bindings.get(&id) {
+            return bound.as_scalar();
+        }
+        self.builtin_scalar_type(scope, &name)
     }
 
     fn classify_symbol_subject(&mut self, symbol_id: SymbolId, span: Span) -> subject::SemSubject {
+        if self.generics.templates.contains_key(&symbol_id) {
+            self.diagnostics.push(Diagnostic::new(span, "generic routine requires specialization"));
+            return self.subject_error(span);
+        }
         if let Some(flow) = &mut self.handler_flow
             && let Some(reads) = &mut flow.reads
             && flow.pending.contains(&symbol_id) && flow.writing != Some(span)
@@ -3916,6 +3988,7 @@ impl Analyzer {
     }
 
     fn validate_call(&mut self, scope: ScopeId, callee: &Expr, args: &[Expr], span: Span) {
+        if self.generic_call(scope,callee,args,span).is_some(){ return; }
         if self.can_subject_be_indexed(scope, callee) {
             self.index_subject(scope, callee, args, span);
             return;
@@ -4465,6 +4538,10 @@ impl Analyzer {
         let Some(symbol_id) = self.symbols.lookup_exact(scope, &routine.name) else {
             return;
         };
+        self.resolve_signature_for(scope, routine, symbol_id);
+    }
+
+    fn resolve_signature_for(&mut self, scope: ScopeId, routine: &Routine, symbol_id: SymbolId) {
         for param in &routine.params { self.prepare_type_applications(scope, &param.ty, param.span); }
         if let RoutineKind::Func { return_type } = &routine.kind {
             self.prepare_type_applications(scope, return_type, routine.span);
@@ -5122,6 +5199,9 @@ impl Analyzer {
                     }
                     let destination_width =
                         self.value_storage_width(destination_type).unwrap_or(0);
+                    if self.resolve_routine_initializer(scope, destination_type, element) {
+                        continue;
+                    }
                     if let Some(signature) = destination_type.as_callable_pointer().filter(|s| s.has_aggregate_boundary()) {
                         let valid = match &element.kind {
                             InitializerElementKind::Literal { value: crate::ast::InitializerLiteral::Nil, negative: false } => true,
@@ -5485,7 +5565,7 @@ impl Analyzer {
                 }
             };
             return ValueType::callable_pointer(CallableType::new(
-                callable.kind.clone(),
+                self.generics.callable_kind(&self.symbols, scope, &callable.kind, return_type.as_ref()),
                 params,
                 return_type,
             ));
@@ -5598,8 +5678,9 @@ impl Analyzer {
                 Some(self.value_type_from_type_ref(scope, return_type))
             }
         };
+        let kind = self.generics.callable_kind(&self.symbols, scope, &routine.kind, return_type.as_ref());
         SemanticCallableSignature {
-            kind: routine.kind.clone(),
+            kind,
             params,
             variadic: None,
             return_type,
@@ -6645,9 +6726,14 @@ pub(super) fn routine_control_flow_facts(routine: &Routine) -> RoutineControlFlo
     routine_control_flow_with_cases(routine, &|_| false)
 }
 
-pub(super) fn routine_control_flow_with_variants(routine: &Routine, variants: &VariantFacts) -> RoutineControlFlowFacts {
-    routine_control_flow_with_cases(routine, &|span| variants.matches.keys()
-        .any(|site| site.start == span.start && site.end == span.end))
+pub(super) fn routine_control_flow_with_variants(
+    routine: &Routine, variants: &VariantFacts, symbols: &SymbolTable, scope: ScopeId,
+) -> RoutineControlFlowFacts {
+    routine_control_flow_with_cases(routine, &|span| variants.matches.keys().any(|site| {
+        site.start == span.start && site.end == span.end
+            && std::iter::successors(Some(site.scope), |id| symbols.scopes[id.0].parent)
+                .any(|owner| owner == scope)
+    }))
 }
 
 fn routine_control_flow_with_cases(routine: &Routine, exhaustive: &dyn Fn(Span) -> bool) -> RoutineControlFlowFacts {

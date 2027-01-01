@@ -171,7 +171,22 @@ LET annotations, payload types, layout queries, constructors and patterns.
 `Option<BYTE>` and `Option<CHAR>` are different nominal types even when their
 layouts match. Import aliases of the same definition share instances. Names
 inside a generic definition resolve in that definition's scope.
-There are no runtime type dictionaries, allocations, or generic routine inference.
+The compiler lays out each concrete type at compile time.
+
+On modern Atari MIR6502 you can also parameterize a routine and give a
+type a capacity. The [stack example](../../samples/generic-routines/game.act)
+declares `S.Stack<CARD,8> addresses`. At `S.Pop(@addresses)` the compiler
+infers `CARD` and `8`. The returned value is an `S.Option<CARD>`, so the
+`SOME` pattern binds a word. An empty stack yields `NONE` without reading
+an element. Both `Pop` and `Push` use ordinary concrete calls.
+
+Use `S.Pop::<CARD,8>(@addresses)` to specify both arguments, or
+`@S.Pop::<CARD,8>` to take the routine address. The same
+[module](../../samples/generic-routines/stacks.act) defines `Map<T,U>`.
+`S.Map::<BYTE,CARD>(key,@Score)` calls `Score` once for `SOME` and skips it
+for `NONE`. A callback changes the payload while preserving the choice.
+See the [syntax reference](../SYNTAX_EXTENSIONS.md#generic-routines-and-constant-parameters)
+for the inference and storage rules.
 
 See [generic-types.act](../../samples/generic-types.act) for executable
 Option/Result composition and a three-node `TreeOf<INT>` arena. It builds with
@@ -186,7 +201,7 @@ currently represented by the source type system.
 Regular self/mutual recursion through pointers is finite and supported. Inline
 layout cycles and recursive specialization that increases argument structure
 are diagnosed. Limits are 64 nested type applications, 64 active instantiations,
-and 1,024 distinct concrete instances per compilation. Reusing an instance does
+and separate limits of 1,024 type instances and 1,024 routine instances per compilation. Reusing an instance does
 not consume another slot.
 
 ## Nested patterns
@@ -257,9 +272,9 @@ labels if some of its values remain reachable. Enum selectors still include
 unnamed byte values. CASE does not introduce a loop: EXIT still exits the
 enclosing loop, and RETURN exits the routine.
 
-Not yet supported: generic routines or omitted/inferred type arguments,
-direct ARRAY payload declarations, volatile variants,
-absolute/alias-backed variant declarations or raw/static variant initializers.
+Always supply type arguments on constructors and patterns. Direct ARRAY
+payload declarations, volatile variants, absolute or alias-backed variant
+declarations and raw or static variant initializers remain unsupported.
 Use a record payload to contain an inline array. Typed pointers into explicitly
 managed memory are available, but validation does not make arbitrary pointers
 safe.
@@ -267,8 +282,10 @@ safe.
 ## Returning early with a checked result
 
 Modern Atari MIR6502 and MIR68K accept `?` on an ordinary variant with exactly two
-alternatives, `OK` and `FAILED`. The latter carries one error. The names
+alternatives, `OK` and `ERROR`. The latter carries one error. The names
 are case insensitive. Declaration order and field names are immaterial.
+Existing variants with `OK` and `FAILED` also work with `?`. Use the
+declared constructor name in a `CASE` pattern.
 The classic backend supports explicit `CASE` for these results.
 
 The [portable two-read example](../../fixtures/native/typed_error_propagation.act)
@@ -287,7 +304,7 @@ RETURN(CIO.ReadValue<CARD>.OK((CARD(high) LSH 8)%low))
 ```
 
 Each `?` evaluates its operand once. `OK(value)` supplies a snapshot.
-On the first failure, `ReadLength` returns its own `FAILED` immediately.
+On the first failure, `ReadLength` returns its own `ERROR` immediately.
 The two result types carry different success values and exactly the same
 error type, `CIO.ReadError`. This is also why a read of byte `$88` can
 succeed even though CIO uses status `$88` for end of file.
@@ -302,7 +319,7 @@ PROC PrintLength(CIO.Reader POINTER input)
       WHEN CIO.ReadError.END_OF_FILE THEN
         SYS.PrintE("Short file")
         RETURN
-      WHEN CIO.ReadError.FAILED(status) THEN
+      WHEN CIO.ReadError.ERROR(status) THEN
         SYS.PrintBE(status)
         RETURN
     ESAC
@@ -336,7 +353,7 @@ An invalid active tag raises Atari `Error(105)` or the 68K fault
 Keep cleanup in the routine that owns the resource. The
 [Koala reader](../../samples/graphics/koala/koala.act) saves the decode
 result, closes the file, then reports any decode error before considering
-a close error. See the [complete score example](../../manual/chapters/17-generics.md#returning-early-on-a-failed-read)
+a close error. See the [complete score example](../../manual/chapters/18-errors.md#returning-early-on-a-failed-read)
 and the [MIR6502 measurements](../Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 ## Storage and copies

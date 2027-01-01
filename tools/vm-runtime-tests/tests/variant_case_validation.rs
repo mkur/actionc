@@ -68,3 +68,53 @@ fn invalid_nested_payloads_still_fault_before_any_guard_or_user_else() {
         }
     }
 }
+
+#[atari_test::case]
+fn aggregate_case_returns_match_the_single_return_form() {
+    let source = "TYPE Point=[BYTE x CARD y]
+        TYPE Maybe=VARIANT [NONE SOME [Point value]]
+        BYTE ARRAY out=$600
+        Point FUNC Pick(Maybe item Point other)
+          CASE item OF
+            WHEN Maybe.SOME(p) THEN RETURN(p)
+            WHEN Maybe.NONE THEN RETURN(other)
+          ESAC
+        Point FUNC SelectPoint(Maybe item Point other)
+          Point result
+          CASE item OF
+            WHEN Maybe.SOME(p) THEN result=p
+            WHEN Maybe.NONE THEN result=other
+          ESAC
+        RETURN(result)
+        Maybe FUNC Copy(Maybe item)
+          CASE item OF
+            WHEN Maybe.SOME(p) THEN RETURN(Maybe.SOME(p))
+            WHEN Maybe.NONE THEN RETURN(Maybe.NONE)
+          ESAC
+        BYTE FUNC Present(Maybe item)
+          CASE item OF
+            WHEN Maybe.SOME(p) IF p.x>0 THEN RETURN(1)
+            ELSE RETURN(0)
+          ESAC
+        PROC Test(Maybe item Point other BYTE i)
+          LET a=Pick(Copy(item),other)
+          LET b=SelectPoint(item,other)
+          out(i)=a.x out(i+1)=BYTE(a.y) out(i+2)=BYTE(a.y RSH 8)
+          out(i+3)=b.x out(i+4)=BYTE(b.y) out(i+5)=BYTE(b.y RSH 8)
+          out(i+6)=Present(item)
+        RETURN
+        PROC Main()
+          Point a,b
+          a.x=1 a.y=$1234 b.x=2 b.y=$5678
+          Test(Maybe.SOME(a),b,0)
+          Test(Maybe.NONE,b,7)
+          DO OD
+        RETURN";
+    check(
+        source,
+        &[
+            1, 0x34, 0x12, 1, 0x34, 0x12, 1, 2, 0x78, 0x56, 2, 0x78, 0x56, 0,
+        ],
+        false,
+    );
+}

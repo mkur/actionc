@@ -8,9 +8,10 @@ const INTERNAL_SYSLIB_MODULE: &str = "ACTION.RUNTIME.SYSLIB";
 
 pub(crate) fn generate_semir_standalone_profile_at_origin(
     semir: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
+    let origin = origin.into();
     let program_entry = semir
         .program_entry_routine()
         .map(|routine| routine.symbol.name.clone());
@@ -233,7 +234,7 @@ pub(crate) fn has_cart_runtime_extensions(
 
 pub(crate) fn generate_semir_cart_profile_at_origin(
     semir: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
     let program_entry = semir
@@ -940,7 +941,7 @@ fn rewrite_expr_names(expr: &mut Expr, replacements: &BTreeMap<String, String>) 
         ExprKind::Missing
         | ExprKind::Raw
         | ExprKind::CurrentLocation
-        | ExprKind::TypeRef(_)
+        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -1160,7 +1161,7 @@ fn collect_expr_names(expr: &Expr, candidates: &BTreeSet<String>, output: &mut B
         ExprKind::Missing
         | ExprKind::Raw
         | ExprKind::CurrentLocation
-        | ExprKind::TypeRef(_)
+        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)

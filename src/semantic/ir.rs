@@ -591,6 +591,8 @@ pub enum SemStmt {
         condition: Option<SemCondition>,
         span: Span,
     },
+    /// Assign start, then evaluate end once in the counter's type, even if
+    /// the first test fails. Each entry captures a fresh inclusive limit.
     For {
         target: SemLValue,
         start: SemExpr,
@@ -2771,7 +2773,14 @@ impl<'a> IrBuilder<'a> {
         program
     }
 
-    fn attach_generic_instances(&self, program: &mut SemProgram) {
+    fn attach_generic_instances(&mut self, program: &mut SemProgram) {
+        for instance in &self.model.generics.routines {
+            let template = &self.model.generics.templates[&instance.definition];
+            let symbol = self.symbol_ref_by_id(instance.symbol, template.routine.span);
+            let routine = self.lower_routine_for(instance.scope, &template.routine, symbol);
+            let index = program.modules.iter().position(|m| m.id == template.module).unwrap_or(0);
+            program.modules[index].items.push(SemItem::Routine(routine));
+        }
         for instance in self.model.generics.instances.iter().rev() {
             let layout = self.model.layout.record_for_owner(instance.owner).expect("complete concrete generic layout");
             let symbol = self.symbol_ref_by_id(instance.owner, layout.span);
@@ -2859,6 +2868,7 @@ impl<'a> IrBuilder<'a> {
                 let initializer = self.model.data_initializers[&symbol.id].clone();
                 vec![SemItem::Data(SemDataDeclaration { symbol, initializer, span: data.span })]
             }
+            Item::Routine(routine) if !routine.parameters.is_empty() => Vec::new(),
             Item::Routine(routine) => vec![SemItem::Routine(self.lower_routine(scope, routine))],
             Item::Statement(stmt) => self
                 .lower_stmt(scope, stmt)
@@ -3348,6 +3358,10 @@ impl<'a> IrBuilder<'a> {
             .unwrap_or_else(|| {
                 self.synthetic_symbol_ref(&routine.name, SymbolClass::Proc, routine.span)
             });
+        self.lower_routine_for(parent_scope, routine, symbol)
+    }
+
+    fn lower_routine_for(&mut self, parent_scope: ScopeId, routine: &Routine, symbol: SemSymbolRef) -> SemRoutine {
         let routine_scope = self
             .model
             .routine_scopes
@@ -3401,7 +3415,7 @@ impl<'a> IrBuilder<'a> {
             annotations: routine.annotations.clone(),
             effects: SemEffects::default(),
             control_flow: {
-                let facts = routine_control_flow_with_variants(routine, &self.model.variants);
+                let facts = routine_control_flow_with_variants(routine, &self.model.variants, &self.model.symbols, routine_scope);
                 SemControlFlow {
                     always_returns: facts.always_returns,
                     may_fall_through: facts.may_fall_through,
@@ -4008,6 +4022,11 @@ impl<'a> IrBuilder<'a> {
             ExprKind::CString(value) => SemExprKind::Literal(SemLiteral::CString(value.clone())),
             ExprKind::Char(value) => SemExprKind::Literal(SemLiteral::Char(*value)),
             ExprKind::TypeRef(_) => SemExprKind::Raw(expr.text.clone()),
+            ExprKind::RoutineInstance { .. } => {
+                let symbol = self.direct_symbol_ref_for_expr(scope, expr)
+                    .expect("checked routine specialization");
+                self.expr_kind_for_symbol(scope, expr, symbol)
+            }
             ExprKind::Name(name) => self
                 .direct_symbol_ref_for_expr(scope, expr)
                 .map(|symbol| self.expr_kind_for_symbol(scope, expr, symbol))
@@ -4896,7 +4915,7 @@ impl<'a> IrBuilder<'a> {
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
             | ExprKind::CurrentLocation
-            | ExprKind::TypeRef(_)
+            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -5202,6 +5221,9 @@ impl<'a> IrBuilder<'a> {
     }
 
     fn direct_symbol_ref_for_expr(&self, scope: ScopeId, expr: &Expr) -> Option<SemSymbolRef> {
+        if let Some(&symbol) = self.model.generics.selected.get(&super::ExpressionSite::new(scope, expr.span)) {
+            return Some(self.symbol_ref_by_id(symbol, expr.span));
+        }
         match &expr.kind {
             ExprKind::Name(name) => self.symbol_ref(scope, name, expr.span),
             ExprKind::Field { base, field } => {
@@ -5262,6 +5284,17 @@ impl<'a> IrBuilder<'a> {
                     Item::Routine(routine) => {
                         let routine_symbol =
                             self.model.symbols.lookup_exact(top_scope, &routine.name);
+                        if !routine.parameters.is_empty() {
+                            for instance in &self.model.generics.routines {
+                                if Some(instance.definition) == routine_symbol {
+                                    let scope = self.model.routine_scopes.iter()
+                                        .find(|r| r.symbol == Some(instance.symbol))
+                                        .expect("checked routine instance").scope;
+                                    self.collect_numeric_define_statements(scope, &routine.body, &mut defines);
+                                }
+                            }
+                            continue;
+                        }
                         let routine_scope = self
                             .model
                             .routine_scopes
@@ -5474,8 +5507,7 @@ impl<'a> IrBuilder<'a> {
     fn resolved_type_ref(&self, scope: ScopeId, ty: &TypeRef) -> ValueType {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
             let Some(definition) = self.qualified_symbol_ref(scope, definition, Span::new(0, 0)) else { return ValueType::error(); };
-            let arguments: Vec<_> = arguments.iter().map(|ty| self.resolved_type_ref(scope, ty)).collect();
-            let Some(owner) = self.model.generics.instance(definition.id, &arguments) else { return ValueType::error(); };
+            let Some(owner) = self.model.generics.resolved_instance(&self.model.symbols, scope, definition.id, arguments, |arg| self.resolved_type_ref(scope, arg)) else { return ValueType::error(); };
             let mut value = ValueType::aggregate(self.model.symbols.symbols[owner.0].aggregate_identity(owner));
             value.pointer = ty.pointer;
             return value;
@@ -5497,7 +5529,8 @@ impl<'a> IrBuilder<'a> {
                 if param.storage == VarStorage::Array { ValueType::pointer_to(value) } else { value }
             }).collect();
             return ValueType::callable_pointer(CallableType::new(
-                callable.kind.clone(), params, result,
+                self.model.generics.callable_kind(&self.model.symbols, scope, &callable.kind, result.as_ref()),
+                params, result,
             ));
         }
         let mut value = ValueType::from(ty);

@@ -96,7 +96,8 @@ with Action!.
 
 Start with [the first program](manual/guide.md) in **Modern Action!**.
 [Part II](manual/contents.md#part-ii-the-core-language) covers the core language.
-[Part III](manual/advanced.md) explores advanced types and modules.
+[Part III](manual/advanced.md) covers advanced types, generic routines,
+error handling and modules.
 
 For the **HTML and PDF** preview, open the latest successful [manual build](https://github.com/mkur/actionc/actions/workflows/manual.yml)
 and download the `actionc-manual` artifact. You can also

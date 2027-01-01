@@ -828,7 +828,7 @@ fn simplify_constant_branches(routine: &mut NirRoutine) {
     remove_unreachable_blocks(routine);
 }
 
-fn eliminate_dead_pure_temps(routine: &mut NirRoutine) {
+pub(super) fn eliminate_dead_pure_temps(routine: &mut NirRoutine) {
     loop {
         let cfg = NirCfg::from_routine(routine);
         let use_def = NirUseDef::from_routine(routine);

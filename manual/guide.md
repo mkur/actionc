@@ -62,8 +62,9 @@ have the Atari ask for a name each time the program runs.
 
 [Part II](contents.md#part-ii-the-core-language) is the language reference.
 Each chapter gives the rule, a program and its output.
-[Part III](advanced.md) covers advanced types and programs in several files.
-[Chapter 26](chapters/26-machine-code.md) follows a call into 6502 code.
+[Part III](advanced.md) covers advanced types, [error handling](chapters/18-errors.md)
+and programs in several files.
+[Chapter 27](chapters/27-machine-code.md) follows a call into 6502 code.
 [Appendix F](action-36.md) connects the original cartridge manual’s
 language chapters to this book.
 

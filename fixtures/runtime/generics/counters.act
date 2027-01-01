@@ -1,0 +1,14 @@
+MODULE Counters
+
+PUBLIC BYTE total
+
+PROC RecordCall()
+  total==+1
+RETURN
+
+PUBLIC BYTE FUNC Next<CONST BYTE Channel>()
+  OWN BYTE count=[0]
+  RecordCall()
+  count==+1
+RETURN(count)
+ENDMODULE

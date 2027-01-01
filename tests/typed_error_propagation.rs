@@ -126,13 +126,17 @@ fn verified(source: &str) {
 #[test]
 fn reversed_and_generic_shapes_preserve_exact_error_identity() {
     verified(
-        "TYPE R<T>=VARIANT [ok [T n] Failed [BYTE e]] TYPE Status=VARIANT [FAILED [BYTE why] OK] Status FUNC Skip() RETURN(Status.OK) R<CARD> FUNC Run() Skip()? LET n=R<BYTE>.ok(5)? RETURN(R<CARD>.OK(n)) PROC Main() RETURN",
+        "TYPE R<T>=VARIANT [ok [T n] Error [BYTE e]] TYPE Status=VARIANT [ERROR [BYTE why] OK] Status FUNC Skip() RETURN(Status.OK) R<CARD> FUNC Run() Skip()? LET n=R<BYTE>.ok(5)? RETURN(R<CARD>.OK(n)) PROC Main() RETURN",
     );
     rejected(
         "TYPE E=VARIANT [A B] TYPE Other=VARIANT [A B] TYPE R<T>=VARIANT [OK FAILED [T why]] R<E> result R<Other> FUNC Convert() result? RETURN(R<Other>.OK) PROC Main() RETURN",
         "cannot forward",
     );
     for shape in [
+        "OK ERROR",
+        "OK ERROR [BYTE x,y]",
+        "OK ERROR [BYTE code] FAILED [BYTE e]",
+        "NONE SOME [BYTE value]",
         "OK [BYTE x,y] FAILED [BYTE e]",
         "OK FAILED",
         "OK FAILED [BYTE code] END_OF_FILE",
@@ -152,7 +156,11 @@ fn reversed_and_generic_shapes_preserve_exact_error_identity() {
         "OK carries a value",
     );
     rejected(
-        "TYPE R=VARIANT [OK FAILED [BYTE e]] TYPE S=VARIANT [OK FAILED [CARD e]] R r1 S FUNC F() r1? RETURN(S.OK) PROC Main() RETURN",
+        "TYPE R=VARIANT [OK ERROR [BYTE e]] TYPE S=VARIANT [OK FAILED [CARD e]] R r1 S FUNC F() r1? RETURN(S.OK) PROC Main() RETURN",
+        "cannot forward",
+    );
+    rejected(
+        "TYPE A=VARIANT [X Y] TYPE B=VARIANT [X Y] TYPE R=VARIANT [OK ERROR [A why]] TYPE S=VARIANT [OK ERROR [B why]] R r1 S FUNC F() r1? RETURN(S.OK) PROC Main() RETURN",
         "cannot forward",
     );
     rejected(

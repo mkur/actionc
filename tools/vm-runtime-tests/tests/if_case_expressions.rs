@@ -83,10 +83,9 @@ PROC Main()
   DO OD
 RETURN
 "#;
-    // Classic FOR currently requires a constant STEP. Keep the same effectful
-    // start/end expressions there, and exercise repeated STEP selection in MIR.
+    // Both bounds run once. Only the MIR runtime STEP adds three Mark(1) calls.
     let trace = [
-        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 2, 2, 2, 1, 2,
+        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 1, 2,
     ];
     let mut expected = vec![0xCC; 0x500];
     expected[..9].copy_from_slice(&[7, 25, 23, 71, 30, 0, 1, 2, 2]);
@@ -99,7 +98,7 @@ RETURN
         &expected,
     );
     let trace = [
-        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 1, 1, 1, 1, 2,
     ];
     expected[0x80..0x80 + trace.len()].copy_from_slice(&trace);
     expected[0x3E] = trace.len() as u8;

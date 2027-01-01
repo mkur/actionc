@@ -1,0 +1,38 @@
+MODULE RecordStack
+TYPE Point=[BYTE x CARD y]
+TYPE Option=VARIANT [NONE SOME [Point value]]
+TYPE Stack=[BYTE count Point ARRAY items(2)]
+
+PROC Clear(Stack POINTER s)
+  s^.count=0
+RETURN
+
+BYTE FUNC Push(Stack POINTER s Point item)
+  IF s^.count>=2 THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+
+Option FUNC Pop(Stack POINTER s)
+  IF s^.count=0 THEN RETURN(Option.NONE) FI
+  s^.count==-1
+RETURN(Option.SOME(s^.items(s^.count)))
+
+Stack points
+Point p
+BYTE found=$600
+CARD result=$601
+PROC Done=$07F0()
+PROC Main()
+  Clear(@points)
+  p.x=42 p.y=$4234
+  IF Push(@points,p) THEN
+    p.x=0 p.y=0
+    CASE Pop(@points) OF
+    WHEN Option.SOME(q) THEN found=q.x result=q.y
+    WHEN Option.NONE THEN found=0
+    ESAC
+  FI
+  Done()
+RETURN
+ENDMODULE

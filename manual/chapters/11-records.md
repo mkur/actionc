@@ -1,8 +1,8 @@
 # 11. Records and enumerations
 
-A record gives related values one name. An enumeration gives names
-to the possible states of one value. A player can have a position, a
-score and a state. You can save the whole player or change one field.
+Save a checkpoint before awarding the player 50 points. A **record**
+lets you copy the position and score together, then change just
+the live score.
 
 ### **Listing 11–1.** Keep a checkpoint
 
@@ -37,15 +37,9 @@ ENDMODULE
 
 ## Fields and layout
 
-`TYPE Player=` introduces a type. For a record you can also write
-`RECORD Player=`. Inside the brackets, each field has
-its own declaration. The next line creates two objects of that type.
-The values in `[7 100]` initialize the fields in declaration order.
-A word takes one initializer even though it occupies two bytes.
-
-On Atari, fields are packed together. The address of a field is the
-base of the record plus its offset in bytes. Here is `live` after the
-award, when the score is 150 or `$0096`.
+`Player` has two **fields**, a byte for `x` and a word for `score`.
+`[7 100]` sets them in declaration order. The Atari packs the fields
+together. After the award, `live` holds 7 and 150 (`$0096`).
 
 | Byte offset | Field | Stored byte |
 | ---: | --- | --- |
@@ -53,84 +47,96 @@ award, when the score is 150 or `$0096`.
 | 1 | low byte of `score` | `$96` |
 | 2 | high byte of `score` | `$00` |
 
-`SIZEOF(Player)` gives 3 and `OFFSETOF(Player,score)` gives 1. Use
-these queries when code must agree with the layout. `ALIGNOF(Player)`
-gives the required alignment. Another target may insert padding.
-
-A declaration such as `Player ARRAY team(2)=[7 100 8 200]` supplies
-values for two consecutive players. `team(1).score` selects 200.
-A partial list fills the remaining fields with zero. An excess value
-is an error. [Chapter 14](14-arrays.md)
-puts an array inside a record.
+`SIZEOF(Player)` gives 3. The score starts one byte into the
+record, so `OFFSETOF(Player,score)` gives 1.
 
 ## Copying or sharing
 
-`saved=live` copies the whole record. The destination must have the same
-declared record type. Matching field layouts alone are insufficient.
-`LET before=live` takes an immutable snapshot. The copy includes any
-embedded array. A copied pointer still points to the same object.
+`saved=live` copies both fields. `LET before=live` takes a read-only
+copy. `Award(@live)` passes the address of the original. The dot
+in `who.score` follows the pointer to that field. Only `live.score`
+rises to 150. The copies still hold 100 and position 7.
 
-`Award(@live)` passes the address of the original. With a record pointer
-the dot can select a field directly. `who.score` therefore changes the
-original score. Pass a record value when a routine needs its own copy
-and a pointer when the caller should see its changes.
+> **Try it.** Replace `Award(@live)` with `Award(@saved)`. Now
+> the three lines read 100, 150 and 7.
 
 ## States with names
 
-### **Listing 11–2.** Advance a game
+START begins play, pauses the game and resumes it. How can you
+tell which action comes next? Give each phase a name in an
+**enumeration**. The program simulates three presses of START
+and then the loss of one ship.
+
+### **Listing 11–2.** Start, pause and resume a game
 
 ```action
 MODULE STATES
 USE SYS
 
-TYPE Phase=ENUM [TITLE PLAYING PAUSED=5]
+TYPE Phase=ENUM [
+  TITLE PLAYING PAUSED=5 GAME_OVER
+]
 TYPE Game=[Phase state BYTE lives]
-Game current=[Phase.TITLE 3]
+Game current=[Phase.TITLE 1]
+
+PROC Show()
+  CASE current.state OF
+    WHEN Phase.TITLE THEN
+      SYS.PrintE("TITLE")
+    WHEN Phase.PLAYING THEN
+      SYS.PrintE("PLAYING")
+    WHEN Phase.PAUSED THEN
+      SYS.PrintE("PAUSED")
+    WHEN Phase.GAME_OVER THEN
+      SYS.PrintE("GAME_OVER")
+    ELSE SYS.PrintE("UNKNOWN")
+  ESAC
+RETURN
+
+PROC Start()
+  IF current.state=Phase.PLAYING THEN
+    current.state=Phase.PAUSED
+  ELSE
+    current.state=Phase.PLAYING
+  FI
+  Show()
+RETURN
 
 PROC Main()
-  LET old=current.state
-  current.state=CASE old OF
-    WHEN Phase.TITLE THEN Phase.PLAYING
-    WHEN Phase.PLAYING THEN Phase.PAUSED
-    ELSE Phase.TITLE
-  ESAC
-  SYS.PrintBE(BYTE(old))
-  SYS.PrintBE(BYTE(current.state))
+  Show()
+  Start()
+  Start()
+  Start()
+  current.lives==-1
+  IF current.lives=0 THEN
+    current.state=Phase.GAME_OVER
+  FI
+  Show()
 RETURN
 
 ENDMODULE
 ```
 
 ```output
-0
-1
+TITLE
+PLAYING
+PAUSED
+PLAYING
+GAME_OVER
 ```
 
-Each member occupies one byte. Numbering starts at zero and advances by
-one unless you supply a value. Here `TITLE` is 0, `PLAYING` is 1 and
-`PAUSED` is 5. Duplicate names, duplicate values and numbers outside
-0 through 255 are errors.
+Only the second press finds the game already in `Phase.PLAYING`.
+It pauses play. The third press resumes it. Losing the last ship
+then takes the game to `Phase.GAME_OVER`.
 
-Use the type name to qualify a member. Two enumerations can both have
-a `TITLE` and remain distinct. Compare members of the same type. A
-`WHEN` can list several members separated by commas. Integer ranges
-do not apply to enumeration labels.
-
-`BYTE(old)` exposes the numeric code. `Phase(4)` converts the other way.
-It produces a valid but unnamed value. This is why the selection needs
-an `ELSE` even if every named state has its own arm. A conversion does
-not validate input from a file.
-
-> **Try it.** Start the game in `Phase.PLAYING`. The program prints
-> 1 and 5. Start with `Phase.PAUSED` to test the fallback.
+> **Try it.** Start with `[Phase.TITLE 2]`. One ship survives,
+> so the last two lines both read PLAYING.
 
 ## From a byte table to an array of records
 
-How do you store the number of the player beside each score?
-Cartridge programs often kept a packed byte array and moved a record
-pointer through it. The original manual calls each group of bytes a
-**virtual record**. With modern Action! you can declare the table in
-terms of its entries.
+Two players have 900 points. Which one reached that score first?
+Keep each player number beside its score in an array of records
+in the order the scores arrived.
 
 ### **Listing 11–3.** Break a tie in favor of the first player
 
@@ -139,13 +145,16 @@ MODULE WINNER
 USE SYS
 
 TYPE Entry=[BYTE player CARD score]
-Entry ARRAY board(4)=[7 900  3 250  5 900  2 600]
+Entry ARRAY board(4)=[
+  7 900  3 250  5 900  2 600
+]
 
 PROC Main()
   BYTE i,best
   best=0
   FOR i=1 TO 3 DO
-    IF board(i).score>board(best).score THEN
+    IF board(i).score
+       >board(best).score THEN
       best=i
     FI
   OD
@@ -162,32 +171,77 @@ PLAYER 7
 900
 ```
 
-This table always has at least one entry. Use the first as the
-provisional winner. Player 5 draws level with player 7. The test
-uses `>`, so matching the best score leaves the winner unchanged.
+Player 7 starts in the lead. Player 5 draws level. The `>` test
+changes `best` only for a higher score, so player 7 wins.
 
 ## Reading an old table
 
-On the Atari the same twelve bytes could appear in an older program
-as the following declaration. Each group holds a player number,
-the low byte of a score and the high byte.
+The cartridge manual calls each group of bytes in a packed table
+a **virtual record**. Here are the same four entries as bytes.
 
 ```text
 BYTE ARRAY data(12)=[
-  7 $84 $03   3 $FA $00   5 $84 $03   2 $58 $02
+  7 $84 $03   3 $FA $00
+  5 $84 $03   2 $58 $02
 ]
 ```
 
 ![Four groups of three bytes. In board(2) the score bytes are 84 and 03 in hexadecimal at offsets 7 and 8.](../images/record-table.svg)
 
-**Figure 11–1.** The boxes show hexadecimal bytes. The numbers below
-count bytes from the start of the table. The highlighted pair holds
-`$0384`, or 900.
+**Figure 11–1.** Each group holds a player number and a score, low
+byte first. The highlighted bytes hold `$0384`, or 900.
 
-For entry 2, skip two groups of three bytes to reach player 5. The
-score starts one byte farther on at offset 7. In general the byte
-offset of a score is `i*SIZEOF(Entry) + OFFSETOF(Entry,score)`.
-The compiler does this calculation for `board(i).score`. When reading
-a file, check that its field order, widths and byte order agree first.
+For `board(2).score` skip two three-byte entries and one player
+number. The score starts at offset 7. For any `board(i).score`
+the byte offset is `i*SIZEOF(Entry) + OFFSETOF(Entry,score)`.
 
 > **Try it.** Change `>` to `>=`. Now player 5 wins the tie.
+
+## What a phase stores
+
+Each `Phase` value in [Listing 11–2](#states-with-names) occupies
+one byte. Numbering starts at zero unless you choose a different
+start. Setting `PAUSED=5` leaves a gap. Counting continues from
+there, so `GAME_OVER` gets 6.
+
+| Member | Stored byte in decimal |
+| --- | ---: |
+| `Phase.TITLE` | 0 |
+| `Phase.PLAYING` | 1 |
+| `Phase.PAUSED` | 5 |
+| `Phase.GAME_OVER` | 6 |
+
+`BYTE(Phase.PAUSED)` gives 5. The reverse conversion, `Phase(5)`,
+gives `Phase.PAUSED`. But what if you read a 4 from a saved game?
+`Phase(4)` produces a value of the right type with no member name.
+Converting a byte does not check whether the game recognizes it.
+
+Insert `current.state=Phase(4)` just before the first `Show()`
+in `Main`. The first line reads UNKNOWN. Keep an `ELSE` arm for
+unrecognized values even when you’ve listed every named member.
+
+## Syntax and rules
+
+| Form | Rule |
+| --- | --- |
+| [`TYPE Player=[BYTE x CARD score]`](#fields-and-layout) | Declare fields in storage order. `RECORD Player=…` is another spelling. |
+| `Player live=[7 100]` | Supply one value per scalar field. Missing trailing fields start at zero. Extra values are an error. |
+| [`saved=live`](#copying-or-sharing) | Copy the whole record. Both sides must have the same declared record type. |
+| `LET before=live` | Keep a read-only copy of the value at this point. |
+| `Player POINTER who` | Use `who.score` to reach the field in the original player through its address. |
+| [`Entry ARRAY board(4)`](#from-a-byte-table-to-an-array-of-records) | Store four records. Select a field of the third with `board(2).score`. |
+| `SIZEOF(Player)` | Count the bytes in one record. `ALIGNOF(Player)` gives its required alignment. |
+| `OFFSETOF(Player,score)` | Count bytes from the start of the record to the field. |
+| [`TYPE Phase=ENUM […]`](#states-with-names) | Give each member a distinct name and a distinct code from 0 to 255. |
+| `WHEN Phase.PLAYING THEN …` | Match a member of the selector’s type. Separate several members with commas. Integer ranges are illegal here. |
+
+**Copies.** Pass a record value when the routine needs its own
+copy and a pointer when it should update the caller’s record.
+The copy includes any embedded arrays, as in
+[Chapter 14](14-arrays.md#putting-the-initials-inside-a-record).
+A copied pointer still points to the same object.
+
+**Enumerations.** Qualify each member with its type name. Two
+enumerations can both have a `TITLE`. Assign and compare values
+of the same type. Use `BYTE` to get the numeric code for arithmetic
+or indexing.

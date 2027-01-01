@@ -110,6 +110,14 @@ as qualified expressions/patterns. Their lexical scopes carry no executable
 operation, storage, effects or name lookup
 into NIR; constructor computation and validation retain the existing contract.
 
+For a SemIR `FOR`, the entry path stores the start value and evaluates the
+inclusive limit before branching to the test. The limit is a typed value
+that dominates the test, including when a selection yields it at a join.
+Only the counter is reloaded for each comparison. Backedges bypass all
+limit computation, including calls and volatile loads. A target must keep
+the captured value available across body calls and nested loops. The step
+and wrap guard retain their separate execution points.
+
 Modern LET bindings enter NIR as ordinary typed local storage, initializer
 computation, stores and loads. SemIR resolves sequential scopes and enforces
 immutability before this boundary; there is no executable LET operation or
@@ -188,6 +196,10 @@ lifetimes and variant validation. A `SemCall` carries ordered preparation and an
 optional aggregate result place. Classic projects preparation as a compiler-only
 `Prepared` expression, executed at the original expression evaluation point.
 It is not source syntax and must remain visible to call/effect/helper visitors.
+An Action! string literal supplies a static address directly, including
+in calls that prepare other arguments. Evaluating that address has no
+effects. Reading a string pointer from mutable storage still requires
+the ordinary ordered capture.
 
 Logical NIR represents whole-object arguments and returns as `NirValue::Aggregate`
 with a typed place. `NirOp::Call.aggregate_result` names a complete caller-owned
@@ -208,6 +220,22 @@ duration. Existing scalar signatures bypass this expansion unchanged.
 Physical NIR is verified again. Signature IDs retain logical nominal identity;
 they are not recomputed from the erased physical pointer signature. MIR consumes
 only this verified physical view, with no SemIR lookup or source reconstruction.
+
+### Internal signatures for known callbacks
+
+Before aggregate ABI expansion, linked modern MIR6502 compilation may remove a
+resolved callback parameter from a routine whose entries are all known direct
+calls. Every caller must supply a complete argument list with the same typed
+routine address at that position. The parameter must have no remaining storage
+references after callback resolution and capture cleanup. Exposed entries,
+variadic routines, foreign bodies and partial calls keep their interfaces.
+
+NIR gives the shortened signature a fresh `TargetInternal` identity and updates
+the declaration and every incoming call together. The original signature may
+still describe other routines. Surviving parameters keep their storage IDs and
+relative order. Removing a routine address operand leaves the instructions
+that evaluate surrounding arguments in place. The verifier checks the rewritten
+calls before ABI expansion. MIR still chooses all physical argument locations.
 
 ### Bounded aggregate storage proofs
 

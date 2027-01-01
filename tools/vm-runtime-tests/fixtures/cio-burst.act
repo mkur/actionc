@@ -9,20 +9,19 @@ PROC Finished=$07F0()
 PROC Report(CIO.Result outcome)
   CASE outcome OF
     WHEN CIO.Result.OK THEN SYS.PrintE("OK")
-    WHEN CIO.Result.FAILED(status) THEN SYS.PrintBE(status)
+    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(status)
   ESAC
 RETURN
 
 PROC CopyBlock(CARD size)
-  USE ALL FROM CIO.ReadResult
   CASE CIO.BGET(2,@buffer(0),size) OF
-    WHEN DATA(n) THEN
+    WHEN CIO.ReadResult.DATA(n) THEN
       SYS.Print("DATA ") SYS.PrintCE(n)
       Report(CIO.BPUT(3,@buffer(0),n))
-    WHEN END_OF_FILE(n) THEN
+    WHEN CIO.ReadResult.END_OF_FILE(n) THEN
       SYS.Print("EOF ") SYS.PrintCE(n)
       Report(CIO.BPUT(3,@buffer(0),n))
-    WHEN FAILED(status) THEN
+    WHEN CIO.ReadResult.ERROR(status) THEN
       SYS.PrintBE(status)
   ESAC
 RETURN

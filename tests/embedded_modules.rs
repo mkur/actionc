@@ -1418,3 +1418,95 @@ fn check_break_is_qualified_and_linked_only_on_use() {
         }
     }
 }
+
+#[atari_test::case]
+fn option_result_copied_compiler_builds_independent_and_combined_clients() {
+    let dir = TestDir::new();
+    let original = Path::new(env!("CARGO_BIN_EXE_actionc"));
+    let compiler = dir.path().join(original.file_name().unwrap());
+    fs::copy(original, &compiler).unwrap();
+    let build = |uses: &str, body: &str| {
+        dir.source(
+            "main.act",
+            &format!("MODULE CLIENT\nUSE SYS\n{uses}\nPROC Main()\n{body}\nRETURN\nENDMODULE"),
+        );
+        let output = Command::new(&compiler)
+            .current_dir(dir.path())
+            .args([
+                "--mode",
+                "mir6502",
+                "--runtime",
+                "standalone",
+                "-o",
+                "main.xex",
+                "main.act",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{uses}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let image = fs::read(dir.path().join("main.xex")).unwrap();
+        assert!(!image.is_empty());
+        image
+    };
+    let both = "USE OPTIONS AS O\nUSE RESULTS AS R";
+    let baseline = build("", "SYS.PrintBE(1)");
+    assert_eq!(
+        build(both, "SYS.PrintBE(1)"),
+        baseline,
+        "unused imports changed the executable"
+    );
+    build(
+        "USE OPTIONS AS O",
+        "SYS.PrintBE(O.IsNone(O.Option<BYTE>.NONE))",
+    );
+    build(
+        "USE RESULTS AS R",
+        "SYS.PrintBE(R.IsError(R.Result<BYTE,BYTE>.ERROR(7)))",
+    );
+    build(
+        both,
+        "LET item=O.Option<BYTE>.SOME(0)
+        LET value=R.Result<O.Option<BYTE>,BYTE>.OK(item)
+        SYS.PrintBE(O.UnwrapOr(R.UnwrapOr(value,O.Option<BYTE>.NONE),99))",
+    );
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[atari_test::case]
+fn option_result_embedded_origins_precede_host_files() {
+    let dir = TestDir::new();
+    dir.source("options.act", "MODULE OPTIONS\nENDMODULE");
+    dir.source("results.act", "MODULE RESULTS\nENDMODULE");
+    let source = dir.source(
+        "main.act",
+        "MODULE CLIENT
+        USE OPTIONS AS O
+        USE RESULTS AS R
+        PROC Main()
+          LET value=O.IsNone(O.Option<BYTE>.NONE)
+        RETURN
+        ENDMODULE",
+    );
+    let loaded = load_compilation(&source, &ModuleLoadOptions::default()).unwrap();
+    for name in ["OPTIONS", "RESULTS"] {
+        assert!(
+            loaded
+                .modules
+                .iter()
+                .any(|m| m.origin.to_string() == format!("<embedded:{name}>"))
+        );
+    }
+    let classic =
+        CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::Standalone);
+    let error = compile_file(&source, &classic).unwrap_err();
+    assert!(
+        error.diagnostics().iter().any(|d| d
+            .message
+            .contains("generic routines require modern Atari MIR6502")),
+        "{error:?}"
+    );
+}

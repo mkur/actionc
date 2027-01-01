@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="264" viewBox="0 0 968 264">
+  <title>Clearing a table of three scores</title>
+  <desc>The byte pairs for 950, 750 and 600 are 182 and 3, 238 and 2, 88 and 2. Clearing three bytes leaves 0, 512 and 600. Clearing six bytes leaves three zeros.</desc>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="30" fill="#1d1b19" text-anchor="middle">
+    <text x="298" y="29">scores(0)</text>
+    <text x="560" y="29">scores(1)</text>
+    <text x="822" y="29">scores(2)</text>
+    <path d="M176 58V42h244v16 M438 58V42h244v16 M700 58V42h244v16" fill="none" stroke="#1d1b19" stroke-width="3"/>
+    <g text-anchor="end">
+      <text x="150" y="107">Start</text>
+      <text x="150" y="175">3 bytes</text>
+      <text x="150" y="243">6 bytes</text>
+    </g>
+    <path d="M176 68h244v54H176Z M438 68h244v54H438Z M700 68h244v54H700Z M560 136h122v54H560Z M700 136h244v54H700Z" fill="#eae5d8"/>
+    <path d="M176 136h244v54H176Z M438 136h122v54H438Z M176 204h244v54H176Z M438 204h244v54H438Z M700 204h244v54H700Z" fill="#073a84"/>
+    <g fill="none" stroke="#1d1b19" stroke-width="2">
+      <path d="M176 68h244v54H176Z M438 68h244v54H438Z M700 68h244v54H700Z M298 68v54 M560 68v54 M822 68v54"/>
+      <path d="M176 136h244v54H176Z M438 136h244v54H438Z M700 136h244v54H700Z M560 136v54 M822 136v54"/>
+      <path d="M176 204h244v54H176Z M438 204h244v54H438Z M700 204h244v54H700Z"/>
+      <path d="M298 137v52 M298 205v52 M560 205v52 M822 205v52" stroke="white"/>
+    </g>
+    <text x="237" y="106">182</text>
+    <text x="359" y="106">3</text>
+    <text x="499" y="106">238</text>
+    <text x="621" y="106">2</text>
+    <text x="761" y="106">88</text>
+    <text x="883" y="106">2</text>
+    <text x="621" y="174">2</text>
+    <text x="761" y="174">88</text>
+    <text x="883" y="174">2</text>
+    <g fill="white">
+      <text x="237" y="174">0</text>
+      <text x="359" y="174">0</text>
+      <text x="499" y="174">0</text>
+      <text x="237" y="242">0</text>
+      <text x="359" y="242">0</text>
+      <text x="499" y="242">0</text>
+      <text x="621" y="242">0</text>
+      <text x="761" y="242">0</text>
+      <text x="883" y="242">0</text>
+    </g>
+  </g>
+</svg>

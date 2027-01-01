@@ -1,0 +1,36 @@
+; A checked operation carries its first error until the caller handles it.
+MODULE RESULTS
+
+PUBLIC TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]
+
+PUBLIC Result<U,E> FUNC Map<T,E,U>(Result<T,E> input U FUNC POINTER apply(T item))
+  LET x=input?
+RETURN(Result<U,E>.OK(apply(x)))
+
+PUBLIC Result<U,E> FUNC AndThen<T,E,U>(Result<T,E> input Result<U,E> FUNC POINTER next(T item))
+  LET x=input?
+RETURN(next(x))
+
+PUBLIC Result<T,F> FUNC MapError<T,E,F>(Result<T,E> input F FUNC POINTER convert(E reason))
+  CASE input OF
+    WHEN Result<T,E>.OK(x) THEN RETURN(Result<T,F>.OK(x))
+    WHEN Result<T,E>.ERROR(reason) THEN RETURN(Result<T,F>.ERROR(convert(reason)))
+  ESAC
+
+; The caller evaluates fallback even when input is successful.
+PUBLIC T FUNC UnwrapOr<T,E>(Result<T,E> input T fallback)
+  CASE input OF
+    WHEN Result<T,E>.OK(x) THEN RETURN(x)
+    WHEN Result<T,E>.ERROR(_) THEN RETURN(fallback)
+  ESAC
+
+PUBLIC BYTE FUNC IsOk<T,E>(Result<T,E> input)
+  CASE input OF
+    WHEN Result<T,E>.OK(_) THEN RETURN(1)
+    WHEN Result<T,E>.ERROR(_) THEN RETURN(0)
+  ESAC
+
+PUBLIC BYTE FUNC IsError<T,E>(Result<T,E> input)
+RETURN(IsOk(input)=0)
+
+ENDMODULE

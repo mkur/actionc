@@ -1,0 +1,47 @@
+MODULE STEPS_BENCH
+USE RESULTS AS R
+BYTE seed=$06FF,success=$600
+CARD output=$601
+PROC Done=$07F0()
+
+R.Result<BYTE,BYTE> FUNC First(BYTE n)
+  ; count first
+  IF n=0 THEN RETURN(R.Result<BYTE,BYTE>.ERROR(41)) FI
+RETURN(R.Result<BYTE,BYTE>.OK(n))
+
+R.Result<CARD,BYTE> FUNC Second(BYTE n)
+  ; count second
+  IF n=1 THEN RETURN(R.Result<CARD,BYTE>.ERROR(42)) FI
+RETURN(R.Result<CARD,BYTE>.OK(CARD(n)+256))
+
+R.Result<CARD,BYTE> FUNC Nested(BYTE item)
+  CASE First(item) OF
+    WHEN R.Result<BYTE,BYTE>.ERROR(e) THEN RETURN(R.Result<CARD,BYTE>.ERROR(e))
+    WHEN R.Result<BYTE,BYTE>.OK(n) THEN
+      CASE Second(n) OF
+        WHEN R.Result<CARD,BYTE>.ERROR(reason) THEN RETURN(R.Result<CARD,BYTE>.ERROR(reason))
+        WHEN R.Result<CARD,BYTE>.OK(v) THEN RETURN(R.Result<CARD,BYTE>.OK(v))
+      ESAC
+  ESAC
+
+R.Result<CARD,BYTE> FUNC Checked(BYTE item)
+  LET n=First(item)?
+RETURN(Second(n))
+
+R.Result<CARD,BYTE> FUNC Indirect(BYTE item R.Result<CARD,BYTE> FUNC POINTER next(BYTE n))
+  LET n=First(item)?
+RETURN(next(n))
+
+R.Result<CARD,BYTE> FUNC Wrapped(BYTE item)
+RETURN(R.AndThen(First(item),@Second))
+
+PROC Main()
+  ; counters
+  LET answer=R.AndThen(First(seed),@Second)
+  CASE answer OF
+    WHEN R.Result<CARD,BYTE>.ERROR(e) THEN success=0 output=e
+    WHEN R.Result<CARD,BYTE>.OK(n) THEN success=1 output=n
+  ESAC
+  Done()
+RETURN
+ENDMODULE

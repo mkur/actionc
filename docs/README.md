@@ -8,7 +8,7 @@ crowding the active reference set.
 
 - [Modern Action! — Programmer’s Manual](../manual/README.md) covers the
   [modern core language](../manual/contents.md#part-ii-the-core-language) and
-  [advanced types and modules](../manual/advanced.md).
+  [advanced types, generic routines, error handling and modules](../manual/advanced.md).
   It also explains how to build the PDF and HTML editions.
 - [../USAGE.md](../USAGE.md) - command-line reference for `actionc` and the run
   helper.
@@ -239,6 +239,9 @@ crowding the active reference set.
   - [Standalone measurements and traces](benchmarks/6502-inline-profitability/README.md)
     for branch alignment, shared tests, register transfers and path savings
     in `Walk`, `TryClimb` and `Jump`.
+  - [Reject unprofitable inlining trials earlier](MIR6502_EARLY_INLINE_REJECTION_IMPLEMENTATION_PLAN.md)
+    and [standalone results](benchmarks/6502-early-inline-rejection/README.md)
+    cover prediction accuracy and the cost of rejected `-Os` trials.
 - [MIR6502 generalized code outlining and tail merging](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
   - [implemented size savings](benchmarks/6502-generalized-outlining/README.md)
     from sharing common endings and instruction sequences under `-Os` with
@@ -553,6 +556,20 @@ crowding the active reference set.
     with backend/runtime acceptance gates; guard follow-on delivered by the ADT plan.
 - [Algebraic data types](Action_2027/ALGEBRAIC_DATA_TYPES_IMPLEMENTATION_PLAN.md)
   - sliced delivery of aggregate values/calls, variants, generics and matching.
+- [Generic routines and constant parameters](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_DESIGN.md)
+  - Compile-time specialization of modern Atari MIR6502 routines and
+    fixed-capacity types, with a [stack example](../samples/generic-routines/game.act).
+  - [Implementation plan](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_IMPLEMENTATION_PLAN.md)
+  - [Standalone measurements](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_RESULTS.md)
+- [Option and Result library design](Action_2027/OPTION_RESULT_LIBRARY_DESIGN.md)
+  - Bundled modules for optional values and typed failures, with
+    [CIO and stack examples](../samples/option-result/README.md).
+  - [Implementation plan](Action_2027/OPTION_RESULT_LIBRARY_IMPLEMENTATION_PLAN.md)
+  - [Standalone measurements](Action_2027/OPTION_RESULT_LIBRARY_RESULTS.md)
+- [Direct calls for known callbacks](Action_2027/KNOWN_CALLBACK_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
+  - [Dispatch and capture audit](Action_2027/KNOWN_CALLBACK_AUDIT.md)
+  - [Standalone results](Action_2027/KNOWN_CALLBACK_RESULTS.md)
+  - [Removing unused callback arguments](Action_2027/KNOWN_CALLBACK_FRAME_RESULTS.md)
 - [Untagged unions](Action_2027/UNIONS_IMPLEMENTATION_PLAN.md) - accepted plan for
   overlapping typed storage views; public support remains gated during delivery.
 - [resident_library.md](resident_library.md) - resident library notes.

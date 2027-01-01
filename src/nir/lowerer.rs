@@ -2239,13 +2239,17 @@ impl NirBuilder {
                 let after_label = self.next_block_label();
                 let start = self.value(start);
                 self.assign_or_store(target.clone(), target_ty.clone(), start, is_volatile);
+                // The limit may read the initialized counter or have effects.
+                // Only the counter load belongs on the loop's backedge.
+                let limit = self.nir_value(end);
                 self.finish_open_goto(&test_label);
                 self.start_block(test_label.clone());
                 let compare = match step_control {
                     SemForStep::Down(_) => NirCompareOp::Ge,
                     SemForStep::Up(_) | SemForStep::Unknown => NirCompareOp::Le,
                 };
-                let condition = self.for_limit_condition(&target, end, compare, is_volatile);
+                let condition =
+                    self.for_condition(&target, &target_ty, compare, limit, is_volatile);
                 self.terminate_branch(condition, &body_label, &after_label);
                 self.loop_exits.push(after_label.clone());
                 self.start_block(body_label);
@@ -2254,8 +2258,13 @@ impl NirBuilder {
                     && self.current_is_open()
                 {
                     let step_label = self.next_block_label();
-                    let condition =
-                        self.for_wrap_condition(&target, &target_ty, op, threshold, is_volatile);
+                    let condition = self.for_condition(
+                        &target,
+                        &target_ty,
+                        op,
+                        nir_scalar_constant(&target_ty, threshold),
+                        is_volatile,
+                    );
                     self.terminate_branch(condition, &after_label, &step_label);
                     self.start_block(step_label);
                 }
@@ -3622,39 +3631,12 @@ impl NirBuilder {
         }
     }
 
-    fn for_limit_condition(
-        &mut self,
-        target: &NirPlace,
-        end: &SemExpr,
-        op: NirCompareOp,
-        is_volatile: bool,
-    ) -> NirValue {
-        let left_ty = target.ty.clone().unwrap_or_else(NirFacts::condition_type);
-        let left_temp = self.next_temp();
-        self.push_load(left_temp, left_ty.clone(), target.clone(), is_volatile);
-        let right = self.nir_value(end);
-        let dest = self.next_temp();
-        let ty = NirFacts::condition_type();
-        self.push(NirOp::Compare {
-            dest,
-            ty: ty.clone(),
-            operand_ty: left_ty.clone(),
-            op,
-            left: NirValue::Temp {
-                id: left_temp,
-                ty: left_ty,
-            },
-            right,
-        });
-        NirValue::Temp { id: dest, ty }
-    }
-
-    fn for_wrap_condition(
+    fn for_condition(
         &mut self,
         target: &NirPlace,
         target_ty: &NirType,
         op: NirCompareOp,
-        threshold: u64,
+        right: NirValue,
         is_volatile: bool,
     ) -> NirValue {
         let left_temp = self.next_temp();
@@ -3670,7 +3652,7 @@ impl NirBuilder {
                 id: left_temp,
                 ty: target_ty.clone(),
             },
-            right: nir_scalar_constant(target_ty, threshold),
+            right,
         });
         NirValue::Temp { id: dest, ty }
     }

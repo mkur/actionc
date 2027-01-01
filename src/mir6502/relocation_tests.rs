@@ -30,6 +30,33 @@ fn rebase(bytes: &[u8], relocations: &[CodegenRelocation], origin: u16) -> Vec<u
     result
 }
 
+#[atari_test::case]
+fn procedure_pointer_zero_test_relocates_with_its_target() {
+    let nir = crate::mir6502::selection::transaction_tests::source(
+        "BYTE result=$0680 PROC POINTER draw(BYTE x) \
+         PROC Mark(BYTE x) result=x RETURN \
+         PROC Main() draw=@Mark IF draw=NULL THEN result=99 ELSE draw(7) FI RETURN",
+    );
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
+        let compile = |origin| {
+            crate::mir6502::generate_output_with_config_and_runtime(
+                &nir,
+                origin,
+                &Mir6502Config::optimized(),
+                runtime,
+            )
+            .unwrap()
+        };
+        let original = compile(0x3000);
+        let moved = compile(0x41C7);
+        assert_eq!(
+            rebase(&original.bytes, &original.relocations, moved.origin),
+            moved.bytes,
+            "{runtime:?}"
+        );
+    }
+}
+
 #[test]
 fn rebased_indexed_arrays_execute_at_the_new_address() {
     check_rebased_indexed_arrays(crate::runtime::Runtime::ActionCart);

@@ -283,8 +283,28 @@ pub struct DeclEntry {
 pub struct TypeDecl {
     pub visibility: Visibility,
     pub name: String,
-    pub parameters: Vec<String>,
+    pub parameters: Vec<GenericParameter>,
     pub definition: TypeDefinition,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenericParameter {
+    pub constant: Option<FundType>,
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GenericArgumentKind {
+    /// A simple name can also denote a constant. The formal decides.
+    Type(TypeRef),
+    Constant(Box<Expr>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenericArgument {
+    pub kind: GenericArgumentKind,
     pub span: Span,
 }
 
@@ -345,7 +365,7 @@ pub enum TypeBase {
     /// identifier spelling.
     NativeReal,
     Named(QualifiedName),
-    Applied { definition: QualifiedName, arguments: Vec<TypeRef> },
+    Applied { definition: QualifiedName, arguments: Vec<GenericArgument> },
     Callable(Box<CallableTypeRef>),
 }
 
@@ -357,6 +377,7 @@ pub enum VarStorage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Routine {
+    pub parameters: Vec<GenericParameter>,
     pub inline: crate::routine_options::InlineHint,
     pub visibility: Visibility,
     /// A signature-only callable whose implementation is selected by the
@@ -478,7 +499,7 @@ pub enum RoutineKind {
     Func { return_type: Box<TypeRef> },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FundType {
     Byte,
     Card,
@@ -691,6 +712,7 @@ pub enum ExprKind {
     /// semantics reject it; compiler intrinsics such as `SYS.SIZEOF` consume
     /// it only after their callee identity has been resolved.
     TypeRef(TypeRef),
+    RoutineInstance { definition: QualifiedName, arguments: Vec<GenericArgument> },
     Number(NumberLiteral),
     String(String),
     CString(Vec<u8>),
