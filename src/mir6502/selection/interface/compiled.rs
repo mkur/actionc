@@ -67,7 +67,7 @@ impl Published {
     ) -> usize {
         let remaining = self.queue(p, index, trace);
         self.require(p, p.routines[index].id, trace);
-        remaining
+        remaining.local
     }
 
     /// Keep spill reservations current while delaying the memory summary
@@ -77,7 +77,7 @@ impl Published {
         p: &MirProgram,
         index: usize,
         trace: &Trace,
-    ) -> usize {
+    ) -> branch_storage::SpillBudget {
         let r = &p.routines[index];
         // A missing child includes self recursion and unfinished SCCs.
         // Leave the entire chain opaque to residence queries.
@@ -96,7 +96,7 @@ impl Published {
                 }
                 if self.exits.handlers().continuation(r.id, op).is_none() {
                     trace.count("callee_first_open_dependencies", 1);
-                    return r.frame.spills.len();
+                    return branch_storage::SpillBudget::full(r);
                 }
             }
             if let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op {
@@ -108,20 +108,20 @@ impl Published {
             .any(|id| !self.waiting.contains_key(id) && !self.footprints.contains_key(id))
         {
             trace.count("callee_first_open_dependencies", 1);
-            return r.frame.spills.len();
+            return branch_storage::SpillBudget::full(r);
         }
         // Decide spill capacity immediately. A synthetic machine-entry view
         // may shift instruction indices and cannot release installed slots.
         let plan = branch_storage::plan(r, self.fuse_branches);
-        let remaining = if plan.remaining_spills < r.frame.spills.len()
+        let remaining = if plan.spills.local < r.frame.spills.len()
             && r.blocks
                 .iter()
                 .flat_map(|b| &b.ops)
                 .any(|op| matches!(op, MirOp::MachineBlock { .. }))
         {
-            r.frame.spills.len()
+            branch_storage::SpillBudget::full(r)
         } else {
-            plan.remaining_spills
+            plan.spills
         };
         assert!(
             self.waiting

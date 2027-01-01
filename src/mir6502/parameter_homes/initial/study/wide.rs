@@ -145,6 +145,7 @@ fn standalone_callee_first_range_capture() {
                     })
                     .unwrap();
                 assert_eq!(event.data["provisional_spills"], 10);
+                assert_eq!(event.data["frame_spills"], 5);
                 assert_eq!(event.data["remaining_spills"], 4);
                 assert!(
                     !event.data["resident_bytes"]

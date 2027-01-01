@@ -1,4 +1,4 @@
-//! Storage needed by the last compare and its branch in the scheduled body.
+//! Frame storage and potential block-local scratch in the scheduled body.
 //! The selector still owns the rewrite after structural cleanup.
 use super::*;
 use crate::mir6502::{
@@ -26,45 +26,93 @@ fn candidate(block: &MirBlock) -> Option<MirTempId> {
     Some(*temp)
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::mir6502) struct SpillBudget {
+    pub frame: usize,
+    pub local: usize,
+}
+
+impl SpillBudget {
+    pub(in crate::mir6502) fn full(r: &MirRoutine) -> Self {
+        let frame = r.frame.spills.len();
+        Self {
+            frame,
+            local: frame,
+        }
+    }
+}
+
 /// Sites are valid only until the first edit to this routine.
 pub(in crate::mir6502) struct Plan {
     pub flags: BTreeSet<MirSite>,
-    pub remaining_spills: usize,
+    pub spills: SpillBudget,
+}
+
+#[derive(Default)]
+struct Slot {
+    read: bool,
+    written: bool,
+    defined: bool,
+    duplicate: bool,
+    first_block: Option<MirBlockId>,
+    crosses_blocks: bool,
+}
+
+impl Slot {
+    fn access(&mut self, site: MirSite) {
+        let block = site.block();
+        self.crosses_blocks |= *self.first_block.get_or_insert(block) != block;
+    }
 }
 
 pub(in crate::mir6502) fn plan(r: &MirRoutine, enabled: bool) -> Plan {
     let mut plan = Plan {
         flags: BTreeSet::new(),
-        remaining_spills: r.frame.spills.len(),
+        spills: SpillBudget::full(r),
     };
-    if !enabled || r.frame.spills.is_empty() {
+    if !enabled
+        || r.frame.spills.is_empty()
+        || (r.blocks.len() <= 1 && !r.blocks.iter().any(|b| candidate(b).is_some()))
+    {
         return plan;
     }
-    let index = std::cell::LazyCell::new(|| {
-        // Logical results also project onto spills. Only physical accesses
-        // (including address operands) can have a separate claim on the slot.
-        let mut reads = BTreeSet::new();
-        let mut writes = BTreeSet::new();
-        let mut slots = BTreeSet::new();
-        for &id in &r.frame.spills {
-            if !slots.insert(id) {
-                writes.insert(id); // Ambiguous frame entry. Keep both reservations.
+    let mut slots = BTreeMap::<MirSpillId, Slot>::new();
+    for &id in &r.frame.spills {
+        slots
+            .entry(id)
+            .and_modify(|s| s.duplicate = true)
+            .or_default();
+    }
+    // Logical results also project onto spills. Only physical accesses can
+    // have a separate claim on the slot. Possible writes block elimination
+    // but do not establish a definition for a cross-block value.
+    let uses = MirTempUseDefIndex::observing_homes(r, |site, homes| {
+        for home in &homes.reads {
+            if let MirHomeByte::Spill { id, .. } = home
+                && let Some(slot) = slots.get_mut(id)
+            {
+                slot.read = true;
+                slot.access(site);
             }
         }
-        let uses = MirTempUseDefIndex::observing_homes(r, |homes| {
-            for home in &homes.reads {
-                if let MirHomeByte::Spill { id, .. } = home {
-                    reads.insert(*id);
+        for home in &homes.writes {
+            if let MirHomeByte::Spill { id, .. } = home
+                && let Some(slot) = slots.get_mut(id)
+            {
+                slot.written = true;
+                if homes.definite_writes.contains(home) {
+                    slot.defined = true;
+                    slot.access(site);
                 }
             }
-            for home in &homes.writes {
-                if let MirHomeByte::Spill { id, .. } = home {
-                    writes.insert(*id);
-                }
-            }
-        });
-        (uses, slots, reads, writes)
+        }
     });
+    // The local allocator requires a single block. Leave these cells in
+    // the frame for ordinary storage or separate cross-block placement.
+    plan.spills.local -= slots
+        .values()
+        .filter(|s| !s.duplicate && s.read && s.defined && s.crosses_blocks)
+        .count();
     for b in &r.blocks {
         let Some(temp) = candidate(b) else { continue };
         let Some(id) = temp.0.checked_mul(2) else {
@@ -75,9 +123,10 @@ pub(in crate::mir6502) fn plan(r: &MirRoutine, enabled: bool) -> Plan {
             block: b.id,
             op_index: b.ops.len() - 1,
         };
-        let (uses, slots, reads, writes) = &*index;
-        if !slots.contains(&spill)
-            || reads.contains(&spill)
+        let Some(slot) = slots.get(&spill) else {
+            continue;
+        };
+        if slot.read
             || !uses.definitions_of_temp(temp).map(|d| d.site).eq([site])
             || !uses
                 .uses_of_temp(temp)
@@ -90,8 +139,9 @@ pub(in crate::mir6502) fn plan(r: &MirRoutine, enabled: bool) -> Plan {
         plan.flags.insert(site);
         // The unique definition and checked temp-to-spill mapping make this
         // a distinct slot. Another store can still need it after fusion.
-        if !writes.contains(&spill) {
-            plan.remaining_spills -= 1;
+        if !slot.written && !slot.duplicate {
+            plan.spills.frame -= 1;
+            plan.spills.local -= 1;
         }
     }
     plan

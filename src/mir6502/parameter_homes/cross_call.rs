@@ -549,7 +549,7 @@ pub(super) fn walk(
                 trace.count("scheduled_unmatched_calls", unresolved);
             }
             let r = &s.program.routines[index];
-            let remaining_spills = s.published.queue(s.program, index, trace);
+            let spills = s.published.queue(s.program, index, trace);
             let bytes = planned.entry(id).or_default();
             // The scheduled body has real scratch locations and a finalized
             // capture. Add those to inherited bytes, never subtract from a
@@ -557,12 +557,13 @@ pub(super) fn walk(
             bytes.extend(r.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
             bytes.extend(zero_page::scratch_bytes(r));
             s.reservations.reserve(
-                r, pool.scratch.as_deref().unwrap_or_default(), remaining_spills, bytes,
+                r, pool.scratch.as_deref().unwrap_or_default(), spills.local, bytes,
             );
             if installed {
                 trace.event("cross-call-planned-subtree", || serde_json::json!({
                     "routine": r.name, "routine_id": id.0, "resident_bytes": bytes,
-                    "provisional_spills": r.frame.spills.len(), "remaining_spills": remaining_spills,
+                    "provisional_spills": r.frame.spills.len(),
+                    "frame_spills": spills.frame, "remaining_spills": spills.local,
                     "replacement_scratch": zero_page::scratch_bytes(r).collect::<Vec<_>>(),
                 }));
             }

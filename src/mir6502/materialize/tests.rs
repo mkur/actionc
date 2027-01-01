@@ -25769,13 +25769,13 @@ fn standalone_callee_first_branch_spill_budget() {
     let check = |r: &MirRoutine, enabled, flags, count| {
         let plan = branch_storage::plan(r, enabled);
         assert_eq!(plan.flags.len(), flags);
-        assert_eq!(plan.remaining_spills, count);
+        assert_eq!(plan.spills.frame, count);
         let mut selected = r.clone();
         branch_storage::select_reference(&mut selected, enabled);
         spills::prune_unused_spills(&mut selected);
         assert_eq!(selected.frame.spills.len(), count);
         let reserved = |source: &[MirFixedZpSlot]| {
-            zp::spill_reservations(&r.frame, source, plan.remaining_spills).collect::<Vec<_>>()
+            zp::spill_reservations(&r.frame, source, plan.spills.local).collect::<Vec<_>>()
         };
         let pool: Vec<_> = (0xe0..=0xef).map(MirFixedZpSlot).collect();
         assert!(reserved(&pool).is_empty());
@@ -25803,7 +25803,7 @@ fn standalone_callee_first_branch_spill_budget() {
     check(&r, true, 0, 1);
     r.blocks[1].ops.clear();
     r.frame.spills.push(MirSpillId(0));
-    assert_eq!(branch_storage::plan(&r, true).remaining_spills, 2);
+    assert_eq!(branch_storage::plan(&r, true).spills.frame, 2);
 }
 
 #[atari_test::case]
@@ -25836,7 +25836,7 @@ fn standalone_callee_first_branch_exit_writes() {
     open.routines[1].blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
     open.routines[1].blocks[1].ops.push(call);
     open.routines[1].frame.spills = vec![MirSpillId(0)];
-    assert_eq!(branch_storage::plan(&open.routines[1], true).remaining_spills, 0);
+    assert_eq!(branch_storage::plan(&open.routines[1], true).spills.frame, 0);
     let mut early = Published::new(&open, 0x3000, true);
     assert_eq!(early.publish(&open, 1, &trace::Trace::disabled()), 1);
     assert!(early.exits.get(open.routines[1].id).is_none());
@@ -25855,4 +25855,59 @@ fn standalone_callee_first_branch_exit_writes() {
     let effects = p.routines[0].effects.clone();
     p.routines[0].blocks[2].ops.push(MirOp::Barrier { effects });
     check(&p, true, MirKnownMemoryWrites::Unknown);
+}
+
+#[atari_test::case]
+fn standalone_callee_first_spill_scope() {
+    use crate::mir6502::{
+        lower_program,
+        selection::{interface::compiled::Published, transaction_tests::source},
+    };
+    let mut p = lower_program(&source("PROC Main() RETURN")).unwrap();
+    let r = &mut p.routines[0];
+    let id = MirSpillId(6);
+    let cell = MirAddr::Direct(MirMem::Spill { id, offset: 0 });
+    let store = MirOp::Store {
+        dst: cell.clone(),
+        src: MirValue::ConstU8(7),
+        width: MirWidth::Byte,
+    };
+    let load = MirOp::Load {
+        src: cell,
+        dst: MirDef::Reg(MirReg::A),
+        width: MirWidth::Byte,
+    };
+    r.frame.spills = vec![id];
+    r.blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
+    r.blocks.truncate(2);
+    r.blocks[0].terminator = MirTerminator::Jump(MirEdge::plain(MirBlockId(1)));
+    r.blocks[0].ops = vec![store.clone()];
+    r.blocks[1].ops = vec![load.clone(), load.clone()];
+
+    let budget = |p: &MirProgram, enabled| {
+        let mut compiled = Published::new(p, 0x3000, enabled);
+        let counts = compiled.queue(p, 0, &trace::Trace::disabled());
+        (counts.frame, counts.local)
+    };
+    assert_eq!(budget(&p, true), (1, 0));
+    assert_eq!(budget(&p, false), (1, 1));
+    let mut selected = p.clone();
+    assert!(spills::lower_block_local_byte_spills_to_zero_page(&mut selected).is_empty());
+    assert_eq!(selected.routines[0].frame.spills, [id]);
+
+    // Repeated reads only count once. Uncertain claims stay reserved.
+    let mut duplicate = p.clone();
+    duplicate.routines[0].frame.spills.push(id);
+    assert_eq!(budget(&duplicate, true), (2, 2));
+    let mut opaque = p.clone();
+    opaque.routines[0].blocks[1].ops.push(MirOp::MachineBlock {
+        id: MirMachineBlockId(0),
+        effects: MirEffects { opaque: true, ..Default::default() },
+    });
+    assert_eq!(budget(&opaque, true), (1, 1));
+    p.routines[0].blocks[0].ops.clear();
+    assert_eq!(budget(&p, true), (1, 1));
+    p.routines[0].blocks[1].ops = vec![store, load];
+    assert_eq!(budget(&p, true), (1, 1));
+    assert!(!spills::lower_block_local_byte_spills_to_zero_page(&mut p).is_empty());
 }
