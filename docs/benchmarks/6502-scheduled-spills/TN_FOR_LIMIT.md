@@ -26,7 +26,8 @@ with each compiler.
 The two 9,334-byte images are byte-identical. Of the 141 extra bytes
 since `488e8e3c`, 124 are instructions in 13 other routines and 13 are
 new spill cells. Only three instruction bytes and one cell belong to
-`PopUp.d`. Treat the wider cost of saving loop limits separately.
+`PopUp.d`. The [FOR growth audit](TN_FOR_GROWTH.md) accounts for all
+141 bytes and measures two ways to reduce the loop overhead.
 
 ## How Range takes the last byte
 

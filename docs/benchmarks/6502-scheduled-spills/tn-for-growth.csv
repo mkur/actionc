@@ -1,0 +1,15 @@
+routine,source,limits,code_before,code_after,stores,wider_cmp,net_counter_loads,extra_branches,pointer_setup,other_code,cell_bytes,xex_delta,direct_saves,reverse_saves,selective_combined_saves
+Print,LIB.ACT#L300,1,35,49,3,1,2,2,6,0,1,15,6,2,8
+Window,LIB.ACT#L731/739/749,3,300,324,9,3,6,6,0,0,1,25,0,6,6
+Range,LIB.ACT#L787,1,122,130,3,1,2,2,0,0,1,9,0,2,2
+Instr,TN.ACT#L96,1,55,67,3,1,2,2,4,0,1,13,6,2,8
+PrintFname,TN.ACT#L106,1,35,49,3,1,2,2,6,0,1,15,6,2,8
+Sort,TN.ACT#L188,1,248,254,3,1,0,2,0,0,1,7,0,0,0
+Path,TN.ACT#L210,1,87,93,3,1,0,2,0,0,1,7,0,0,0
+Draw,TN.ACT#L243,1,143,149,3,1,0,2,0,0,1,7,0,0,0
+TagAll,TN.ACT#L392,1,89,95,3,1,0,2,0,0,1,7,0,0,0
+FindNext,TN.ACT#L401,1,42,48,3,1,0,2,0,0,1,7,0,0,0
+SetWin,TN.ACT#L497,1,605,611,3,1,0,2,0,0,1,7,0,0,0
+Copy,TN.ACT#L945,1,625,633,3,0,3,2,0,0,1,9,0,2,2
+Handle,TN.ACT#L1134,1,754,762,3,1,2,2,0,0,1,9,0,2,2
+PopUp,LIB.ACT#L938,0,245,248,0,0,0,0,0,3,1,4,0,0,0

@@ -1,0 +1,156 @@
+# Where TN's 141 extra bytes went after the FOR change
+
+1 January 2027 · `29fdfe76` · Standalone MIR6502 `-O2` · [Per-routine counts](tn-for-growth.csv)
+
+**TN grew from 9,193 to 9,334 bytes.** Saving the limit once per loop
+entry added 13 bytes of storage. The instructions around the 15 runtime
+limits account for 124 more bytes. The last four come from the loss of
+[PopUp.d's zero-page placement](TN_FOR_LIMIT.md).
+
+Two isolated MIR6502 experiments together recovered **36 bytes** while
+keeping all 15 captures. I would start with the three string length reads,
+then change comparison order only where the loop body can afford to lose
+the counter in the accumulator.
+
+## Byte accounting
+
+I compiled the same [TN](../../../samples/tn/modern/TN.ACT) and
+[library](../../../samples/tn/modern/LIB.ACT) at `$2C00` with `488e8e3c`
+and its child `ce41a550`. The latter introduced single evaluation and
+produced the same XEX as `29fdfe76`, byte for byte. Of 99 emitted
+procedures, 14 grew and 85 stayed the same length. The seven loops
+with constant limits contributed no growth.
+
+| Change in the listing | Extra bytes |
+|---|---:|
+| 15 absolute stores of the captured limit at three bytes each | 45 |
+| 15 additional two-byte conditional branches | 30 |
+| Net increase in counter loads, eight zero-page and one absolute | 19 |
+| Extra pointer setup in `Print`, `PrintFname` and `Instr` | 16 |
+| 14 comparisons changed from zero-page to absolute addressing | 14 |
+| 13 one-byte cells holding captured limits | 13 |
+| Three wider operands and one cell for `PopUp.d` | 4 |
+| **Total XEX growth** | **141** |
+
+The [CSV](tn-for-growth.csv) assigns each byte to a routine. All columns
+after `limits` are bytes. [Window](../../../samples/tn/modern/LIB.ACT#L731-L752)
+grew most, by 25 bytes. Its three successive loops share one spill cell.
+[Print](../../../samples/tn/modern/LIB.ACT#L296-L303) and
+[PrintFname](../../../samples/tn/modern/TN.ACT#L102-L109) each grew by 15
+bytes and [Instr](../../../samples/tn/modern/TN.ACT#L94-L100) by 13.
+Together these four routines account for 68 bytes.
+
+## Why Range needs eight more code bytes
+
+The [NIR lowering](../../../src/nir/lowerer.rs#L2238-L2254) stores the
+start value, evaluates the inclusive limit, then enters the test. The
+[loop contract](../../NIR_TARGET_SHAPE.md#L113-L119) requires this even
+on a zero-trip entry. A backedge may reload the counter but must bypass
+the original limit expression.
+
+In [Range](../../../samples/tn/modern/LIB.ACT#L779-L796), `len` is at
+`$A1` and `i` at `$A0`. The old test took six bytes and reread `len`
+on every visit.
+
+```asm
+test
+    LDA $A1
+    CMP $A0
+    BCC exit
+```
+
+The current sequence takes 14 bytes plus a cell for the snapshot.
+The first two instructions run once per entry to the inner loop.
+
+```asm
+    LDA $A1
+    STA saved_limit
+test
+    LDA $A0
+    CMP saved_limit
+    BCC body
+    BNE exit
+body
+```
+
+The old comparison put the limit in A. Carry clear alone means the
+limit is below the counter. The new comparison puts the counter in A.
+Continuing on less than **or equal** needs two branches. The existing
+[comparison reversal](../../../src/mir6502/materialize/compare_branch.rs#L2630-L2663)
+expects two memory operands. The saved limit is still a virtual temporary
+when MIR selects the [two-flag condition](../../../src/mir6502/materialize/compare_branch.rs#L3715-L3733).
+It becomes an addressable spill later.
+
+## Why all 13 cells are in ordinary RAM
+
+The [register allocation trace](../../../src/mir6502/materialize/home_census.rs#L984-L1020)
+classifies nine limits as live across calls. It classifies the other six
+as live across backedges, including all three in `Window`. The saved values span
+blocks, so the [block-local allocator](../../../src/mir6502/materialize/spills.rs#L2362-L2410)
+excludes them. Instrumenting the [later spill allocator](../../../src/mir6502/parameter_homes/spills.rs#L100-L160)
+in a compiler copy produced the following breakdown. The instrumented
+control matched the current XEX.
+
+| Routines | Why the saved limit stayed in RAM |
+|---|---|
+| `Path`, `TagAll` | Both use observable `=*` entry points. The allocator considers ordinary Action ABI routines. |
+| `Instr` | It has no call, so the cross-call allocator skips it. |
+| `SetWin`, `Copy` | Existing reservations, local use and the [call and memory checks](../../../src/mir6502/parameter_homes/spills/hazards.rs#L126-L135) rule out every byte. |
+| `Print`, `PrintFname`, `Window`, `Range`, `Sort`, `Draw`, `FindNext`, `Handle` | Remaining choices collide with occupied bytes. The [sharing check](../../../src/mir6502/parameter_homes/spills/contexts.rs#L119-L178) treats these routines as potentially reentrant because they are reachable from entries whose addresses escape. |
+
+## Two experiments that keep the saved value
+
+**Use the existing pointer for the length read.** All three string routines
+already hold `s` in consecutive zero-page bytes. The entry sequence
+copies it to `$AC/$AD` with `LDA`, `STA` and `STX` before reading `s(0)`.
+The [late direct-access matcher](../../../src/mir6502/materialize/pointer_retention/direct.rs#L87-L103)
+expects [two loads and two stores](../../../src/mir6502/analysis/record_bases.rs#L641-L649).
+Here the high byte is still in X, so the second load is missing.
+In an isolated build I selected the resident pair for the immediate
+offset-zero load before temporary assignment. That saved six bytes
+per routine. The 18-byte saving exceeds the 16-byte increase because
+`Instr` already had some pointer setup in the old loop test. Its new
+loop body also reloads the low byte.
+
+**Compare the snapshot against the counter.** After temporary assignment,
+I exchanged the operands of unsigned byte tests with a direct counter load,
+a saved spill and a carry-clear-or-zero branch. `LDA saved_limit`,
+`CMP counter`, `BCC exit` saves two bytes in nine loops, including the
+three in `Window`. The other six bodies immediately use the counter in A.
+They are `Sort`, `Path`, `Draw`, `TagAll`, `FindNext` and `SetWin`.
+Reversing those tests forces a reload that costs the two bytes just saved.
+
+| Isolated compiler at `$2C00` | XEX bytes | Print, 16 characters | 12 menus | 64-file panel setup | Long copy |
+|---|---:|---:|---:|---:|---:|
+| Current | 9,334 | 770 | 60,492 | 634,097 | 233,972 |
+| Direct length reads only | 9,316 | 761 | 60,492 | 635,091 | 233,972 |
+| Reverse all 15 comparisons only | 9,316 | 751 | 60,400 | 636,795 | 235,440 |
+| Direct reads and all 15 reversals | 9,298 | 742 | 60,395 | 636,924 | 235,440 |
+| Direct reads and nine reversals | **9,298** | **742** | **60,395** | **635,118** | **233,964** |
+
+Timings are VM cycles. Skipping those six reversals saved 1,806 panel
+cycles and 1,476 long-copy cycles at equal size. The remaining panel
+slowdown against current was 1,021 cycles. The [timing hook](../../../tools/vm-runtime-tests/tests/support/tn_machine.rs#L141-L155)
+counted 1,010 additional branch page crossings, including 896 in
+[FormatDirectoryRow](../../../samples/tn/modern/TN.ACT#L407-L418).
+At `$2C24`, 36 bytes higher, panel setup took 634,207 cycles for current
+and 634,097 for the selective build. Timing depends on placement.
+
+## Checks and limits
+
+I compared procedure ranges, operands and data labels with the standalone
+CLI and used `actionc-emit --trace-mir6502` to follow each saved limit
+from `home-plan` to the final listing. The [trace command](TN_FOR_LIMIT.md#reproduce-the-failure-and-trace)
+accepts repeated `--trace-routine` options for the routines in the CSV.
+
+I replayed the captured XEX files through the [TN harness](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs#L959-L969).
+A diagnostic copy also ran the [ordered string read checks](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs#L570-L631)
+for lengths 0, 1, 2, 3, 16, 254 and 255, timing the loops with `Putchar`
+stubbed. Directory, panel, copy, menu and read checks passed. The selective
+build also passed the [standalone FOR fixture](../../../tools/vm-runtime-tests/tests/for_limits.rs).
+
+These are measurements from isolated compiler copies. The experiments
+leave the `PopUp.d` placement failure open. A production change needs to
+preserve observable scratch accesses, register and flag liveness, read
+order and overflow guards. No change to the language or NIR is needed
+for these two opportunities.

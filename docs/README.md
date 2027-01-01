@@ -335,6 +335,9 @@ crowding the active reference set.
   - [TN loop limit and zero-page placement audit](benchmarks/6502-scheduled-spills/TN_FOR_LIMIT.md)
     traces the lost byte for `PopUp.d` and measures the effect of restoring
     it on menu handling and directory display.
+  - [TN FOR code size audit](benchmarks/6502-scheduled-spills/TN_FOR_GROWTH.md)
+    accounts for the 141-byte increase and measures two ways to reduce
+    it while evaluating each loop limit once.
   - [Helper storage implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
     covers early placement across arithmetic helpers and the facts that
     callers need for arithmetic and `SArgs`.
