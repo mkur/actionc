@@ -44,6 +44,9 @@ jobs:
       - name: Show Rust toolchain
         run: rustc --version --verbose
 
+      - name: Check the SIN256 and COS256 table and evaluator
+        run: python tools/generate_trig256.py --check
+
       - name: Test workspace
         run: cargo test --locked
 

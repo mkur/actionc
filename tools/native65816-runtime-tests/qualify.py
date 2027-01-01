@@ -68,6 +68,7 @@ def input_hashes():
               + list((HERE / 'tests').rglob('*'))
               + list((ROOT / 'fixtures/o65').glob('*'))
               + [ROOT / 'fixtures/runtime/for_limits.act',
+                 ROOT / 'fixtures/runtime/generated_sine.act',
                  ROOT / 'fixtures/runtime/generated_words.act',
                  ROOT / 'tools/inspect_o65.py',
                  ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', HERE / 'Cargo.toml',

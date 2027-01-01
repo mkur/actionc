@@ -301,6 +301,10 @@ pub enum SemDeclarationStorage {
         /// A separate mutable pointer must survive even when the element
         /// backing has a known address.
         mutable_descriptor: bool,
+        /// Source-level permission, independent of physical RAM mutability.
+        writable_elements: bool,
+        /// The fixed address owns a load image rather than an aliasing view.
+        placed_image: bool,
         /// Exact numeric element-backing address resolved by semantic
         /// constant evaluation. Source syntax remains in the declaration's
         /// initializer as debug metadata.
@@ -2303,6 +2307,12 @@ fn declaration_storage_summary(storage: &SemDeclarationStorage) -> String {
                 "array {}/{action_storage:?}/{origin:?}",
                 array_type_summary(array_type)
             );
+            if matches!(storage, SemDeclarationStorage::Array { writable_elements: false, .. }) {
+                summary.push_str("/const");
+            }
+            if matches!(storage, SemDeclarationStorage::Array { placed_image: true, .. }) {
+                summary.push_str("/owned");
+            }
             if let Some(address) = fixed_address {
                 summary.push_str(&format!("/fixed=${address:04X}"));
             }
@@ -2784,6 +2794,8 @@ impl<'a> IrBuilder<'a> {
                     super::RecordFieldStorage::Value => SemDeclarationStorage::Scalar,
                     super::RecordFieldStorage::InlineArray { array_type, .. } => SemDeclarationStorage::Array {
                         mutable_descriptor: false,
+                        writable_elements: true,
+                        placed_image: false,
                         array_type: array_type.clone(),
                         length: array_type.length().map(|length| SemExpr {
                             kind: SemExprKind::Literal(SemLiteral::Constant(ConstValue { ty: ScalarType::Size, bits: u64::from(length) })),
@@ -2962,6 +2974,8 @@ impl<'a> IrBuilder<'a> {
                         entry.size.as_ref().map(|size| self.lower_expr(scope, size))
                     };
                     SemDeclarationStorage::Array {
+                        writable_elements: !symbol.is_immutable,
+                        placed_image: entry.placement.is_some(),
                         mutable_descriptor: self.model.array_shapes.contains_key(&symbol.id)
                             || ((length.is_some() || entry.initializer.is_some())
                                 && self.model.rebound_arrays.contains(&symbol.id)),
@@ -3230,6 +3244,8 @@ impl<'a> IrBuilder<'a> {
                 let storage = if field.storage == VarStorage::Array {
                     SemDeclarationStorage::Array {
                         mutable_descriptor: false,
+                        writable_elements: true,
+                        placed_image: false,
                         array_type: match &descriptor
                             .as_ref()
                             .expect("inline array requires canonical field facts")
@@ -4045,11 +4061,11 @@ impl<'a> IrBuilder<'a> {
                 }
             }
             ExprKind::Binary { op, left, right } => self.lower_binary_expr(scope, *op, left, right),
-            ExprKind::Call { .. } if self.model.layout_query_value(scope, expr.span).is_some() => {
+            ExprKind::Call { .. } if self.model.intrinsic_value(scope, expr.span).is_some() => {
                 SemExprKind::Literal(SemLiteral::Constant(
                     self.model
-                        .layout_query_value(scope, expr.span)
-                        .expect("guarded layout-query value"),
+                        .intrinsic_value(scope, expr.span)
+                        .expect("guarded compile-time intrinsic"),
                 ))
             }
             ExprKind::Call { callee, .. }
@@ -4922,8 +4938,10 @@ impl<'a> IrBuilder<'a> {
                 | SymbolClass::Generator | SymbolClass::Data | SymbolClass::Record => PlaceAccess::ReadOnly,
             },
             SemLValueKind::UnresolvedName(_) => PlaceAccess::Error,
-            SemLValueKind::Deref { pointer } if pointer.ty.is_cstring() => PlaceAccess::ReadOnly,
-            SemLValueKind::Index { base, .. } if base.ty.is_cstring() => PlaceAccess::ReadOnly,
+            SemLValueKind::Deref { pointer: base } | SemLValueKind::Index { base, .. }
+                if base.ty.is_cstring()
+                    || matches!(&base.kind, SemExprKind::Symbol(s)
+                        if s.is_immutable && s.class == SymbolClass::Array) => PlaceAccess::ReadOnly,
             SemLValueKind::Deref { .. } | SemLValueKind::Index { .. } | SemLValueKind::MultiIndex(_) => PlaceAccess::Assignable,
             SemLValueKind::Field { base, .. } => {
                 if base.ty.is_pointer() { PlaceAccess::Assignable } else { base.access }

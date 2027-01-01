@@ -117,6 +117,7 @@ pub(super) struct ClassicStaticInitializer {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct ClassicStaticInitializerFacts {
+    pub(super) placed: Vec<(String, u16, Vec<StorageInit>)>,
     by_span: BTreeMap<(usize, usize), ClassicStaticInitializer>,
     // Typed projection marks named shaped arrays whose base is mutable.
     mutable_arrays: HashSet<String>,

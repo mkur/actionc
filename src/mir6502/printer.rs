@@ -161,6 +161,9 @@ fn write_routine(out: &mut String, routine: &super::ir::MirRoutine) {
 
 fn global_init_summary(init: &MirGlobalInit) -> String {
     match init {
+        MirGlobalInit::Placed { address, image, descriptor } => format!(
+            " placed ${address:04X} bytes=[{}]{} descriptor={descriptor}", bytes_summary(&image.bytes), relocations_summary(image)
+        ),
         MirGlobalInit::Bytes {
             image,
             zero_fill,

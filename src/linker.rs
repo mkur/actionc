@@ -341,6 +341,15 @@ pub(crate) fn select_semir_with_plan(
                 })
                 .copied()
                 .collect::<BTreeSet<_>>();
+            // The loader writes these ranges even when only a numeric address
+            // reaches a device. Reselection retains the same storage roots.
+            for item in program.modules.iter().flat_map(|module| &module.items) {
+                if let SemItem::Declaration(declaration) = item
+                    && matches!(declaration.storage, SemDeclarationStorage::Array { placed_image: true, .. })
+                {
+                    roots.insert(SemLinkNode::Storage(declaration.symbol.id));
+                }
+            }
             roots.extend(graph.edges().filter_map(|(source, edge)| {
                 (matches!(source, SemLinkNode::Storage(_))
                     && matches!(edge.target, SemLinkNode::Routine(_))

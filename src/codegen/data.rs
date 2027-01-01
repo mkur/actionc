@@ -36,6 +36,25 @@ impl Generator {
         self.record_declaration_storage_ranges(name, span, start, self.current_absolute_address());
     }
 
+    pub(super) fn emit_placed_images(&mut self) {
+        for (name, base, data) in std::mem::take(&mut self.static_initializers.placed) {
+            let origin = self.emitter.origin;
+            let primary = std::mem::replace(&mut self.emitter, Emitter::with_origin(origin));
+            for item in data {
+                match item {
+                    StorageInit::Byte(value) => self.emitter.emit_u8(value),
+                    StorageInit::Relocation { kind, target, addend, span } =>
+                        self.emit_storage_relocation(kind, &target, addend, span),
+                    _ => unreachable!("checked placed array initializer"),
+                }
+            }
+            let image = std::mem::replace(&mut self.emitter, primary);
+            if let Err(errors) = self.emitter.attach_segment(name, base, image) {
+                self.diagnostics.extend(errors);
+            }
+        }
+    }
+
     pub(super) fn emit_array_backing_storage(&mut self) {
         let mut position = self.emitter.position();
         for backing in self.layout.array_backings.clone() {
@@ -87,6 +106,11 @@ impl Generator {
                     self.emitter.emit_zeroes(kind.width());
                     return;
                 };
+                self.emitter.record_fixed_target(address, addend, match kind {
+                    StorageRelocationKind::Low8 => CodegenRelocationKind::Low8,
+                    StorageRelocationKind::High8 => CodegenRelocationKind::High8,
+                    StorageRelocationKind::Word16 => CodegenRelocationKind::Word16,
+                });
                 match kind {
                     StorageRelocationKind::Low8 => self.emitter.emit_u8(value as u8),
                     StorageRelocationKind::High8 => self.emitter.emit_u8((value >> 8) as u8),
@@ -143,6 +167,14 @@ impl Generator {
             } else {
                 MachineSymbolAddress::Absolute(slot.address)
             });
+        }
+        // Classic layout emits declarations in order. A forward reference
+        // to an owned fixed image already has a resolved backing address,
+        // even before the target's slot exists in the current layout.
+        if let Some((_, address, _)) = self.static_initializers.placed.iter()
+            .find(|(symbol, _, _)| normalize_name(symbol) == normalized)
+        {
+            return Some(MachineSymbolAddress::Absolute(*address));
         }
         if let Some(routine) = self.routines.get(&normalized) {
             return Some(

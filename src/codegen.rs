@@ -13,6 +13,7 @@ pub const RUNAD: u16 = 0x02E2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodegenOutput {
+    pub additional: LoadRanges,
     pub bytes: Vec<u8>,
     pub origin: u16,
     pub run_address: u16,
@@ -53,6 +54,7 @@ impl CodegenRelocationKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinalizedEmission {
+    pub(crate) additional: LoadRanges,
     pub(crate) bytes: Vec<u8>,
     pub(crate) relocations: Vec<CodegenRelocation>,
 }
@@ -415,6 +417,8 @@ mod routine;
 mod program;
 
 mod output;
+mod ranges;
+pub use ranges::{LoadRanges, LoadSegment, LoadLocation, LoadRelocation};
 use output::*;
 pub(crate) use output::{CodeOrigin, WaitForKey, load_file_len};
 pub use output::{format_hex, format_load_file};

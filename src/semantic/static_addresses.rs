@@ -15,6 +15,7 @@ impl Analyzer {
         &mut self,
         scope: ScopeId,
         element: &InitializerElement,
+        destination: &ValueType,
     ) -> bool {
         let (target, addend) = match &element.kind {
             InitializerElementKind::SubobjectAddress { target, addend, .. } => {
@@ -63,6 +64,11 @@ impl Analyzer {
         if let Some(mut address) = self.static_subobject_address(&value)
             && let Some(sum) = address.addend.checked_add(addend)
         {
+            if destination.is_pointer() && self.is_const_array(address.target) {
+                self.diagnostics.push(Diagnostic::new(element.span,
+                    "cannot initialize a writable pointer from a CONST array"));
+                return true;
+            }
             address.addend = sum;
             self.static_subobject_addresses
                 .insert(ExpressionSite::new(scope, element.span), address);

@@ -62,6 +62,12 @@ impl Emitter {
         for (label, offset) in block.labels {
             self.bind_label_at_position(label, base + offset, Span::new(0, 0))?;
         }
+        for mut r in block.additional.relocations {
+            if let LoadLocation::Primary(offset) = &mut r.site {
+                *offset = u16::try_from(base + usize::from(*offset)).map_err(|_| Diagnostic::new(Span::new(0,0), "fixed reference outside the primary segment"))?;
+            }
+            self.additional.relocations.push(r);
+        }
         self.patches.extend(block.patches.into_iter().map(|mut p| {
             p.offset += base;
             p

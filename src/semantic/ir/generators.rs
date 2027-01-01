@@ -194,7 +194,12 @@ impl Analyzer {
                 self.check_generator_value(scope, expr)?;
                 true
             }
-            SemExprKind::Binary { left, right, .. } => {
+            SemExprKind::Trig256 {
+                phase: left,
+                amplitude: right,
+                ..
+            }
+            | SemExprKind::Binary { left, right, .. } => {
                 self.check_generator_value(scope, left)?;
                 self.check_generator_value(scope, right)?;
                 true
@@ -214,8 +219,15 @@ impl Analyzer {
         Ok(())
     }
 
-    fn generator_value(&mut self, scope: ScopeId, value: &Expr) -> Result<SemExpr, Diagnostic> {
+    fn lower_generator_expr(&mut self, scope: ScopeId, value: &Expr) -> SemExpr {
+        let previous = std::mem::replace(&mut self.in_generator_expression, true);
         let value = self.lower_expr(scope, value);
+        self.in_generator_expression = previous;
+        value
+    }
+
+    fn generator_value(&mut self, scope: ScopeId, value: &Expr) -> Result<SemExpr, Diagnostic> {
+        let value = self.lower_generator_expr(scope, value);
         self.check_generator_value(Some(scope), &value)?;
         Ok(value)
     }
@@ -357,7 +369,7 @@ impl Analyzer {
             return None;
         }
         let (Some(ty), Some(count)) = (ty, count) else {
-            self.diagnostics.push(Diagnostic::new(span, "generator initializer requires an explicit constant array size and a BYTE, CHAR, CARD or INT element type"));
+            self.diagnostics.push(Diagnostic::new(span, "array initializer requires an explicit constant array size and a BYTE, CHAR, CARD or INT element type"));
             return None;
         };
         if !matches!(
@@ -369,7 +381,7 @@ impl Analyzer {
         {
             self.diagnostics.push(Diagnostic::new(
                 span,
-                "generator initializer requires an explicitly sized, one-dimensional module ARRAY",
+                "array initializer requires an explicitly sized, one-dimensional module ARRAY",
             ));
             return None;
         }
@@ -380,7 +392,7 @@ impl Analyzer {
         {
             self.diagnostics.push(Diagnostic::new(
                 span,
-                "generator array extent must be between 1 and 65535 bytes",
+                "initialized array extent must be between 1 and 65535 bytes",
             ));
             return None;
         }
@@ -427,7 +439,7 @@ impl Analyzer {
             }
             let mut arguments = vec![];
             for arg in args {
-                let value = self.lower_expr(scope, arg);
+                let value = self.lower_generator_expr(scope, arg);
                 if let Err(error) = self.check_generator_value(None, &value) {
                     self.diagnostics.push(error);
                     return None;

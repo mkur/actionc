@@ -503,6 +503,14 @@ invocation. Each `YIELD` contributes one converted value in source order.
 The complete list shares a limit of 1,000,000 statement executions,
 expression visits, loop tests and backedges combined.
 
+The contextual intrinsics `SIN256` and `COS256` require two `BYTE` inputs
+and produce a signed `INT`. A full turn spans 256 phases. Round to the
+nearest integer with halves away from zero. Cosine advances the phase by
+64 with byte wrap. Generator evaluation charges both operands and the
+operation. Outside generators, semantic analysis must fold the call to
+a constant or diagnose it. SemIR receives only the resulting value.
+User declarations take precedence over either intrinsic.
+
 Generated lists must exactly fill the declared element count, including
 ordinary literals and address references. The destination must occupy
 1–65,535 bytes. Individual calls can yield zero elements. Discard partial
@@ -511,6 +519,25 @@ SemIR computes relocation offsets from that expansion and preserves the
 ordinary array's writability and backing identity. Generators have no
 runtime entry, frame, instructions or storage in NIR. See the
 [design note](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md).
+
+### Read-only and placed storage
+
+`CONST` on an array protects the binding and its elements. Scalar constants
+remain storage-free. `SemDeclarationStorage::Array` separates
+`writable_elements`, actual descriptor rebinding (`mutable_descriptor`)
+and ownership of a fixed image (`placed_image`). Reject writes, including
+compound updates and loop targets, and conversion to a writable pointer
+or array parameter. Preserve numeric hardware addresses and static address
+selectors. A raw alias, machine block or device can still modify RAM.
+A read-only binding alone never justifies folding or moving a load.
+
+`AT` resolves the constant address of element zero on Atari XEX. Like
+`CONST`, it requires the same explicit count, supported scalar element
+type and exact bracketed list as a generated initializer. A view declared
+with `=address` owns no image. A placed declaration remains live even if
+only a numeric address reaches hardware. The verifier checks image extent
+and ownership. Emission checks final collisions with program storage,
+the launcher and loader vectors.
 
 ## Array Semantics
 

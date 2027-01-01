@@ -91,7 +91,7 @@ fn measure_input(
                 })
                 .collect::<Vec<_>>()
         })?;
-        (summary, crate::codegen::load_file_len(emission.bytes.len()))
+        (summary, crate::codegen::load_file_len(emission.bytes.len()) + emission.additional.encoded_len())
     };
 
     let mut memory = summary.physical_memory.clone();

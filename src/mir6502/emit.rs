@@ -164,7 +164,7 @@ pub(super) fn cleanup_plan(
     trace.authorize_measurement(input)?;
     let (mut forms, summary, _) = plan::link(input, View::Physical(references, false), trace, None, None)?;
     forms.checked_relocations().map_err(patch_errors)?;
-    Ok((summary, crate::codegen::load_file_len(forms.position())))
+    Ok((summary, input.program().load_file_len(forms.position())))
 }
 
 enum View<'a> {
@@ -390,6 +390,11 @@ fn emit_with_layout(
     if trace.planned {
         let (forms, summary, layout) = plan::link(input, view, trace, outline, branches)?;
         *emitter = forms;
+        if input.program().globals.iter().any(|g| matches!(g.init, Some(MirGlobalInit::Placed { .. }))) {
+            let mut ctx = MirEmitContext::with_layout(input.program(), input.origin(), layout, Default::default());
+            emit_placed_images(&mut ctx, emitter)?;
+            return Ok((summary, ctx.layout));
+        }
         return Ok((summary, layout));
     }
     let mir = input.program();
@@ -467,6 +472,7 @@ fn emit_with_layout(
             emit_routine(&mut ctx, routine, emitter);
         }
         emit_outline(&mut ctx, emitter);
+        emit_placed_images(&mut ctx, emitter)?;
         if ctx.diagnostics.is_empty() {
             Ok((ctx.summary, ctx.layout))
         } else {
@@ -1527,6 +1533,9 @@ impl MirObjectLayout {
 
     fn global_data_address(&self, mir: &MirProgram, id: SymbolId) -> Option<Absolute> {
         if let Some(global) = mir.globals.iter().find(|global| global.id == id) {
+            if let Some(MirGlobalInit::Placed { address, .. }) = &global.init {
+                return Some(Absolute::new(*address));
+            }
             let placement = self.globals.get(&id).copied()?;
             let address = placement_address(placement)?;
             let address = global
@@ -2087,6 +2096,17 @@ fn bind_data_label(
     }
 }
 
+fn emit_placed_images(ctx: &mut MirEmitContext<'_>, primary: &mut TrackedEmitter) -> Result<(), Vec<MirDiagnostic>> {
+    for global in &ctx.mir.globals {
+        if let Some(MirGlobalInit::Placed { image, address, .. }) = &global.init {
+            let mut record = TrackedEmitter::with_origin(ctx.origin);
+            emit_data_image(ctx, image, &mut record);
+            primary.attach_segment(global.name.clone(), *address, record).map_err(patch_errors)?;
+        }
+    }
+    if ctx.diagnostics.is_empty() { Ok(()) } else { Err(std::mem::take(&mut ctx.diagnostics)) }
+}
+
 fn emit_global_storage(
     ctx: &mut MirEmitContext<'_>,
     global: &super::ir::MirGlobal,
@@ -2221,6 +2241,11 @@ fn emit_data_relocation(
             emitter.emit_zeroes(kind.width());
         }
     } else {
+        emitter.record_fixed_target(target.address(), relocation.addend, match relocation.kind {
+            MirDataRelocationKind::Low8 => CodegenRelocationKind::Low8,
+            MirDataRelocationKind::High8 => CodegenRelocationKind::High8,
+            MirDataRelocationKind::Word16 => CodegenRelocationKind::Word16,
+        });
         match relocation.kind {
             MirDataRelocationKind::Low8 => emitter.emit_u8(value as u8),
             MirDataRelocationKind::High8 => emitter.emit_u8((value >> 8) as u8),
@@ -2242,6 +2267,14 @@ impl StorageInitView for MirGlobalInit {
             } => {
                 emit_data_image(ctx, image, emitter);
                 emitter.emit_zeroes(*zero_fill);
+            }
+            MirGlobalInit::Placed { address, descriptor, .. } => {
+                if *descriptor {
+                    for _ in 0..2 {
+                        emitter.record_fixed_target(*address, 0, CodegenRelocationKind::Word16);
+                        emitter.emit_u16_le(*address);
+                    }
+                }
             }
             MirGlobalInit::ZeroFill { bytes, .. } => emitter.emit_zeroes(*bytes),
             MirGlobalInit::ProgramEndWord { .. } => {
@@ -2302,6 +2335,7 @@ impl StorageInitView for MirGlobalInit {
             } => (image.bytes.len() as u16)
                 .saturating_add(*zero_fill)
                 .max(storage_size),
+            MirGlobalInit::Placed { .. } => storage_size,
             MirGlobalInit::ZeroFill { bytes, .. } => (*bytes).max(storage_size),
             MirGlobalInit::ProgramEndWord { .. } => 2.max(storage_size),
             MirGlobalInit::Descriptor {
