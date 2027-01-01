@@ -108,9 +108,13 @@ pub(crate) fn resolve(
             if let NirOp::Call {
                 callee: NirCallee::Indirect { target, ty },
                 signature: Some(signature),
-                aggregate_result: None,
+                aggregate_result,
+                args,
                 ..
             } = op
+                && aggregate_result
+                    .as_ref()
+                    .is_none_or(|out| distinct_result(out, args))
                 && let Some(param) = parameter(r, block, oi, target, ty, &defs, facts)
                 && let Some(f) = common.get(&param)
                 && signature == &f.signature
@@ -139,6 +143,15 @@ pub(crate) fn resolve(
         *callee = direct;
     }
     verify_program(program)
+}
+
+// Verified aggregate operands are complete ordinary capture locals. Leave
+// their identities and the hidden result pointer to aggregate ABI expansion.
+fn distinct_result(out: &NirPlace, args: &[NirValue]) -> bool {
+    args.iter().all(|arg| match arg {
+        NirValue::Aggregate { place } => direct_storage_id(out) != direct_storage_id(place),
+        _ => true,
+    })
 }
 
 fn transparent(op: &NirOp, facts: &NirRoutineStorageAnalysis) -> bool {

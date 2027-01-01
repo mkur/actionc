@@ -66,14 +66,15 @@ fn report(program: &CompiledProgram, goal: OptimizationGoal, label: &str, cycles
     }
     assert!(code > 0);
     // Count static user sites, excluding the runtime's error vector.
-    // The pointer filter reads Points after Keep, a call barrier.
-    if !label.starts_with("steps ") {
-        let expected = match label {
-            "filter Indirect(item,@Keep,@Points)" | "two callbacks" | "two widths" => 1,
-            _ => 0,
-        };
-        assert_eq!(jumps, expected, "{label} {goal:?}");
-    }
+    // The pointer controls read Points after Keep and Second after First.
+    let expected = match label {
+        "filter Indirect(item,@Keep,@Points)"
+        | "steps Indirect(seed,@Second)"
+        | "two callbacks"
+        | "two widths" => 1,
+        _ => 0,
+    };
+    assert_eq!(jumps, expected, "{label} {goal:?}");
     eprintln!(
         "{goal:?} {label}: xex={} code={code} private={private} indirect={jumps} cycles={cycles:?}",
         program.object_bytes().len()
