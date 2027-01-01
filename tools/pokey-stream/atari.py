@@ -7,6 +7,17 @@ import subprocess
 from py65.devices.mpu6502 import MPU
 
 ROOT = Path(__file__).resolve().parents[2]
+INIT_WRITES = [(1, 0), (17, 0), (15, 3), (31, 3)]
+
+
+def expected_writes(raw, tick):
+    """The two chips share five columns, then receive three each."""
+    i = tick * 11
+    result = []
+    for j, r in enumerate((8, 4, 5, 6, 7)):
+        result.extend([(r, raw[i + 6 + j]), (r + 16, raw[i + 6 + j])])
+    result.extend(zip((0, 2, 3, 16, 18, 19), raw[i:i + 6]))
+    return result
 
 
 def compile_host(directory, source, mode):
