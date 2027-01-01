@@ -35,6 +35,7 @@ const MODULE_AWARE_FIXTURES: &[&str] = &[
     "fixtures/runtime/option-result/steps.act",
     "fixtures/runtime/option-result/translate.act",
     "fixtures/runtime/oscar64/mbfixed.act",
+    "fixtures/runtime/plasma_startup.act",
     "fixtures/runtime/real_output_error.act",
     "fixtures/runtime/resident_check_break.act",
     "fixtures/runtime/resident_console_input.act",
