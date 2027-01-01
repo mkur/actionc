@@ -95,3 +95,18 @@ handles direct entry capture. This SArgs descriptor still describes all
 six bytes. Its last two bytes are unused in the body. Removing them
 from the interface would require a coordinated ABI change. The address
 operand also still prevents leaf inlining. Preserve this interface here.
+
+## The transfer from Filter to Map
+
+The `-O2` listing after cleanup gives Filter the address of Main's
+two-byte result capture in A/X. Main tests its tag and passes the
+**same address** in Y/$A3 to Map. The optimized NIR uses one local as
+both the call result and the next aggregate operand. There is no
+intervening `CopyBytes` to remove.
+
+The two loads and stores inside Map initialize its own mutable input
+from that address. The [aggregate ABI](../../src/backend/aggregate_abi.rs)
+requires an independent value before executing the body. Removing that
+copy would require proving the callee can borrow its input. The existing
+[forwarding contract](../PRIVATE_AGGREGATE_CALL_FORWARDING.md) already
+covers the caller. Keep the ABI copies and test the tag checks next.
