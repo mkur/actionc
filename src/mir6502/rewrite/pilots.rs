@@ -1174,6 +1174,11 @@ pub(in crate::mir6502) fn discover_index_rewrites(
     layout: &crate::mir6502::materialize::MaterializeLayout,
     enable_peepholes: bool,
 ) -> Vec<MirRewritePlan> {
+    let local_live = std::cell::LazyCell::new(|| {
+        crate::mir6502::analysis::machine_liveness::MirMachineLiveness::for_index_selection(
+            routine, context.cfg(),
+        )
+    });
     let mut plans = Vec::new();
     for block in &routine.blocks {
         for (index, candidate) in crate::mir6502::materialize::analyzed_index_rewrite_candidates(
@@ -1219,6 +1224,22 @@ pub(in crate::mir6502) fn discover_index_rewrites(
                 }
                 "delayed-byte-index-consumer" => {
                     delayed_byte_index_plan(block.id, &block.ops, index, candidate, context)
+                }
+                "static-shared-index-copy" | "static-distinct-index-copy" => {
+                    let end = MirSite::Op {
+                        block: block.id,
+                        op_index: index + candidate.consumed - 1,
+                    };
+                    let needs_x = candidate.stat == "static-distinct-index-copy";
+                    if !enable_peepholes || !local_live.live_after(end).is_ok_and(|live| {
+                        !live.register_live(MirReg::A) && !live.register_live(MirReg::Y)
+                            && !(needs_x && live.register_live(MirReg::X))
+                            && !live.flags_live(MirFlagSet::all())
+                    })
+                    {
+                        continue;
+                    }
+                    indexed_byte_copy_plan(block.id, &block.ops, index, candidate, context)
                 }
                 "indexed-byte-copy"
                 | "same-base-indexed-byte-copy"

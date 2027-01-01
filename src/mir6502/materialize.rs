@@ -45,6 +45,7 @@ mod block_args;
 mod call_result;
 mod calls;
 mod cfg;
+pub(in crate::mir6502) use cfg::table_indices::OrderedIndexStores;
 pub(super) mod compare_branch;
 mod copies;
 pub(super) mod direct_aggregate;
@@ -616,6 +617,7 @@ pub(in crate::mir6502) fn analyzed_index_rewrite_candidates(
 ) -> Vec<(usize, IndexRewriteCandidate)> {
     let ops = &block.ops;
     let delayed_byte_indexes = collect_delayed_byte_index_plan(ops);
+    let widths = std::cell::OnceCell::new();
     (0..ops.len())
         .flat_map(|index| {
             let primary = analyzed_index_rewrite_candidate_at(
@@ -640,7 +642,19 @@ pub(in crate::mir6502) fn analyzed_index_rewrite_candidates(
                     )
                 })
                 .flatten();
-            [primary, fallback]
+            // Keep the generic candidate for the checked driver if a live
+            // register or an escaping definition rules out direct selection.
+            let direct = if primary.as_ref().is_some_and(|c| c.stat == "indexed-byte-copy") {
+                indexes::static_byte_copy(
+                    ops,
+                    index,
+                    layout,
+                    widths.get_or_init(|| collect_temp_widths(ops)),
+                )
+            } else {
+                None
+            };
+            [direct, primary, fallback]
                 .into_iter()
                 .flatten()
                 .map(|candidate| (candidate.start, candidate))
@@ -1908,6 +1922,20 @@ fn finish_core_callee_tail(
         }
     }
     allocate_zero_page_slots(program, source_zero_page);
+    // Both selections require a byte table read. Only build a fresh
+    // physical layout when a routine can use it after remapping.
+    if config.enable_peepholes && program.routines.iter().any(|r| {
+        r.blocks.iter().flat_map(|b| &b.ops).any(|op| matches!(op, MirOp::Load {
+            src: MirAddr::AbsoluteIndexedY { .. }, width: MirWidth::Byte, ..
+        }))
+    }) {
+        let assigned = MaterializeLayout::new(program, object_origin)
+            .with_census(trace, "post-zp-indexed-arrays");
+        for routine in &mut program.routines {
+            indexes::masked::select(routine, &assigned, peephole_stats)?;
+            cfg::table_indices::select(routine, &assigned, peephole_stats)?;
+        }
+    }
     // Make local clobbers visible to the first whole-program solve. Both
     // the early publication policy and conservative retry keep the late pass.
     let early = if config.delay_callee_analysis() && scope.is_some() {

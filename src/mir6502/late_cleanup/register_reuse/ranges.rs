@@ -46,10 +46,10 @@ impl<'a> Access<'a> {
                     for op in &b.ops {
                         match op {
                             MirOp::ReadVolatileByte { source: mem }
-                            | MirOp::WriteVolatileByte { destination: mem } => {
+                            | MirOp::WriteVolatileByte { destination: mem, .. } => {
                                 addresses.insert(memory.address(r.id, mem)?);
                             }
-                            // Non-ZP volatile stores and wider volatile operations
+                            // Unresolved and wider volatile operations
                             // are bracketed by full memory barriers. Restrict
                             // their alias footprint only for fully resolved
                             // straight-line direct transfers.

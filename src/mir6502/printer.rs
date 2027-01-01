@@ -396,7 +396,9 @@ fn op_summary(op: &MirOp) -> String {
             format!("{} ={} #{value}", def_summary(dst), width_suffix(*width))
         }
         MirOp::ReadVolatileByte { source } => format!("a =.b volatile-load {}", mem_summary(source)),
-        MirOp::WriteVolatileByte { destination } => format!("volatile-store.b {}, a", mem_summary(destination)),
+        MirOp::WriteVolatileByte { destination, source } => {
+            format!("volatile-store.b {}, {}", mem_summary(destination), reg_summary(*source))
+        }
         MirOp::Load { dst, src, width } => {
             format!(
                 "{} ={} load {}",

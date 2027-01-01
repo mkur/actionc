@@ -432,13 +432,13 @@ pub(in crate::mir6502) fn classify_op(op: &MirOp) -> MirOpEffectSummary {
             record_def(&MirDef::Reg(MirReg::A), MirWidth::Byte, &mut summary);
             write_zn(&mut summary.machine.flag_writes);
         }
-        MirOp::WriteVolatileByte { destination } => {
+        MirOp::WriteVolatileByte { destination, source } => {
             summary.memory.ordered_access = true;
             // Legacy value queries also use may-write to invalidate cached
             // values. Keep that boundary separate from the physical footprint.
             summary.memory.may_write_any_compat = true;
             record_definite_memory_write(destination, &mut summary);
-            summary.machine.register_reads.a = true;
+            set_register(&mut summary.machine.register_reads, *source);
         }
         MirOp::Load { dst, src, width } => {
             record_load_addr(src, *width, &mut summary);
@@ -2215,7 +2215,7 @@ mod tests {
             ),
             (
                 MirOpKind::WriteVolatileByte,
-                MirOp::WriteVolatileByte { destination: MirMem::Absolute(0x4d) },
+                MirOp::WriteVolatileByte { destination: MirMem::Absolute(0x4d), source: MirReg::A },
             ),
             (
                 MirOpKind::Load,
@@ -2938,7 +2938,7 @@ mod tests {
     #[test]
     fn fixed_volatile_store_has_one_write_and_keeps_its_ordering_boundary() {
         let destination = MirMem::Absolute(0x4d);
-        let effects = classify_op(&MirOp::WriteVolatileByte { destination: destination.clone() });
+        let effects = classify_op(&MirOp::WriteVolatileByte { destination: destination.clone(), source: MirReg::A });
         assert_eq!(effects.memory.direct_writes.as_slice(), [MirMemoryRange { base: destination, bytes: 1 }]);
         assert!(effects.memory.direct_reads.is_empty());
         assert!(!effects.memory.may_write_any);
@@ -2948,6 +2948,23 @@ mod tests {
         assert!(!effects.removable_when_results_dead);
         assert_eq!(effects.machine.register_reads, MirRegisterSet { a: true, ..Default::default() });
         assert_eq!(effects.machine.flag_writes, MirFlagSet::default());
+    }
+
+    #[test]
+    fn ordered_absolute_stores_read_only_the_selected_register_and_preserve_flags() {
+        for source in [MirReg::A, MirReg::X, MirReg::Y] {
+            let effects = classify_op(&MirOp::WriteVolatileByte {
+                destination: MirMem::Absolute(0x700),
+                source,
+            });
+            for reg in [MirReg::A, MirReg::X, MirReg::Y] {
+                assert_eq!(effects.reads_reg(reg), reg == source);
+            }
+            assert!(effects.memory.blocks_motion());
+            assert!(effects.memory.may_write_compat(&MirMem::Absolute(0x600)));
+            assert_eq!(effects.machine.register_writes, MirRegisterSet::default());
+            assert_eq!(effects.machine.flag_writes, MirFlagSet::default());
+        }
     }
 
     #[test]

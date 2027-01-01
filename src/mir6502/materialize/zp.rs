@@ -171,7 +171,7 @@ pub(super) fn reserve_used_fixed_zero_page_slots(routine: &mut MirRoutine) {
 fn collect_op_fixed_zero_page(op: &MirOp, slots: &mut Vec<MirFixedZpSlot>) {
     match op {
         MirOp::ReadVolatileByte { source: mem }
-        | MirOp::WriteVolatileByte { destination: mem }
+        | MirOp::WriteVolatileByte { destination: mem, .. }
         | MirOp::Load {
             src: MirAddr::Direct(mem),
             ..

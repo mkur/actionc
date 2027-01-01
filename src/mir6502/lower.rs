@@ -748,7 +748,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
             let fixed_exposures: BTreeSet<_> = blocks.iter().flat_map(|b| &b.ops).filter_map(|op| match op {
                 MirOp::LeaAddr { target: MirMem::Absolute(a), .. }
                 | MirOp::ReadVolatileByte { source: MirMem::Absolute(a) }
-                | MirOp::WriteVolatileByte { destination: MirMem::Absolute(a) } => Some(*a),
+                | MirOp::WriteVolatileByte { destination: MirMem::Absolute(a), .. } => Some(*a),
                 _ => None,
             }).collect();
             let fixed_locals = routine
@@ -1491,7 +1491,7 @@ fn fixed_zero_page_slots(blocks: &[MirBlock]) -> Vec<MirFixedZpSlot> {
 fn collect_op_fixed_zero_page(op: &MirOp, slots: &mut Vec<MirFixedZpSlot>) {
     match op {
         MirOp::ReadVolatileByte { source: mem }
-        | MirOp::WriteVolatileByte { destination: mem } => collect_mem_fixed_zero_page(mem, slots),
+        | MirOp::WriteVolatileByte { destination: mem, .. } => collect_mem_fixed_zero_page(mem, slots),
         MirOp::Load {
             src: MirAddr::Direct(mem),
             ..
@@ -1673,14 +1673,17 @@ fn lower_ops(
                 if is_volatile
                     && width == MirWidth::Byte
                     && let MirAddr::Direct(destination) = &dst
-                    && fixed.address(destination).is_some_and(|address| address < 0x100)
+                    && fixed.address(destination).is_some()
                 {
                     lowered.push(MirOp::Move {
                         dst: MirDef::Reg(super::ir::MirReg::A),
                         src: src_value,
                         width,
                     });
-                    lowered.push(MirOp::WriteVolatileByte { destination: destination.clone() });
+                    lowered.push(MirOp::WriteVolatileByte {
+                        destination: destination.clone(),
+                        source: super::ir::MirReg::A,
+                    });
                     continue;
                 }
                 if is_volatile {

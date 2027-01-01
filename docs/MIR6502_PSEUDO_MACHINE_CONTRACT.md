@@ -1576,13 +1576,25 @@ must preserve the count and order even when a captured lane is dead.
 Caller summaries use the operand's exact read footprint and the actual stores
 that materialization introduces to capture live values.
 
-A volatile byte store to source-fixed zero-page RAM lowers to an ordered
-`volatile-store.b` from A. Each execution issues one store to the resolved byte.
-Private ZP home analysis uses that exact write, including through native calls.
-General value and memory rewrites still treat the store as an ordering and
-invalidation boundary. This preserves polling of interrupt-shared memory across
-the store. Indexed, indirect, wider, and other volatile stores retain the
+A direct volatile byte store to a source-fixed address lowers to
+`volatile-store.b destination, a`. Each execution issues exactly one
+ordered store. Fixed zero-page RAM requires A and retains the exact
+write footprint for private home analysis through native calls.
+An absolute address above zero page permits X or Y after home assignment
+when the selected register contains the requested byte. The absolute
+forms encode as one three-byte instruction taking four cycles. They read
+the selected register and preserve all CPU registers and flags.
+Indexed, indirect, wider and unresolved volatile stores retain their
 opaque ordering barriers.
+
+All ordered stores invalidate memory-derived values and prevent memory
+motion. An already captured byte can survive in a register. A subsequent
+read of its source must still see any change. The [counted loop selector](../src/mir6502/materialize/cfg/table_indices.rs)
+can change the input register with a proof bound to the current routine,
+operation window, replacement and placed homes. It checks each write
+against the original value at that point. Other rewrites must preserve
+the ordered accesses unchanged. A known CPU effect at an absolute store
+does not establish an entry contract for calls to that routine.
 
 The pre-home demand analysis may forward a uniquely defined, uniquely used byte
 `Load` directly through A to an immediate store, compare, unary operation, or
@@ -1922,6 +1934,18 @@ Rules:
   storage may select `AbsoluteIndexedX` or `AbsoluteIndexedY`. The storage ID
   remains authoritative until emission resolves its address. Pointer- and
   descriptor-backed arrays must retain an indirect address strategy.
+- A byte `Load` into X may use `AbsoluteIndexedY` (`LDX abs,Y`, `$BE`).
+  A byte load into Y may use `AbsoluteIndexedX` (`LDY abs,X`, `$BC`).
+  Both read the index and one data byte, define the destination and N/Z,
+  and preserve A, the index, C and V. Both encode a full 16-bit base with
+  the original relocation, even below $0100. Each costs three bytes and
+  four cycles plus one for a page crossing. Same-register indexed loads
+  are invalid.
+- [Static byte copies and masked updates](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
+  require an ordinary RAM span for every possible byte index and
+  incidental bus read. Address selection keeps the original read/write
+  order. Register reuse additionally requires that no intervening store
+  can change the value being reused.
 - Fused byte-value and byte-arithmetic stores may use Y alone for the index
   only when MIR proves that index is byte-sized. A byte element size does not
   prove a byte index: word indexes must contribute both lanes to the effective
