@@ -50,6 +50,22 @@ The test assumed each goal would produce a strictly larger image.
   optimization. Document the baseline and pin the relevant configuration
   when a test depends on a particular optimizer strategy.
 
+### Audit exact binary size assertions
+
+Inventory hard-coded image and routine sizes in MIR6502 compiler and VM
+tests. Record what each assertion protects and whether unrelated code
+generation changes can break it.
+
+- Keep exact sizes for required encodings and fixed layouts. Use upper
+  bounds for genuine memory limits.
+- For individual optimizations, compare the same fixture with the pass
+  disabled and enabled. Check the affected instructions and VM behavior.
+  The [word-load sharing test](../tests/mir6502_word_load_sharing.rs)
+  still measures a 24-byte saving after the allocator fixture shrank by
+  two bytes in both builds.
+- Track whole-program size and execution time for TN, Mr. Robot, PopUp
+  and Kalscope in benchmarks with documented regression thresholds.
+
 ## MIR6502 zero-page allocation for embedded display lists
 
 Resolved for [Music](../samples/toolkit/modern/MUSIC.DEM#L39). Declaring
