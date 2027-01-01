@@ -1,0 +1,27 @@
+MODULE GeneratedLists
+USE ATARI.ANTIC
+
+CONST BYTE ROWS=96
+CONST CARD LINE_BASE=$5400, LIST_SIZE=3+3*ROWS+3
+
+BYTE GENERATOR RepeatedRows(BYTE count, CARD screen)
+  BYTE i
+  FOR i=1 TO count DO
+    YIELD(ANTIC.MODE_D+ANTIC.DL_LMS)
+    YIELD(BYTE(screen))
+    YIELD(BYTE(screen RSH 8))
+  OD
+RETURN
+
+BYTE ARRAY displayList(LIST_SIZE)=[
+  ANTIC.BLANK_8 ANTIC.BLANK_8 ANTIC.BLANK_8
+  RepeatedRows(ROWS,LINE_BASE)
+  ANTIC.JVB <displayList >displayList
+]
+BYTE index=$600, result=$601
+PROC Main()
+  result=displayList(index)
+  displayList(index)=99
+  DO OD
+RETURN
+ENDMODULE

@@ -10,6 +10,7 @@ const CORPUS_ROOTS: &[&str] = &[
 
 const MODULE_AWARE_FIXTURES: &[&str] = &[
     "fixtures/runtime/card_loop_above_byte_range.act",
+    "fixtures/runtime/compile_time_generators.act",
     "fixtures/runtime/fixed_q4_12.act",
     "fixtures/runtime/fixed_q8_8.act",
     "fixtures/runtime/fixed_q8_8_composition.act",

@@ -1414,11 +1414,18 @@ existing Action! raw-block literal layout, not array-initializer string syntax.
 Full symbolic addresses use the selected target's pointer width; integer
 fragments use its endianness. Explicit `<`/`>` selectors retain target identity.
 `*` denotes the current initializer position relative to its DATA object.
-The literal initializer has its own AST/SemIR variant so a future generator can
-produce the same image without changing label semantics. No generators are
-implemented. Labels require `@label` in value expressions and are not callable.
+The literal initializer has its own AST/SemIR variant. The current generator
+consumer is the array initializer. Labeled DATA still accepts literals only.
+Labels require `@label` in value expressions and are not callable.
 The classic backend projects resolved DATA onto initialized inline byte storage;
 NIR backends consume its resolved image. Unrecognized or mixed executable raw blocks remain opaque.
+
+[Compile-time generators](SEMANTIC_INVARIANTS.md#compile-time-generators)
+expand before array layout. NIR receives the same `NirDataImage` and storage
+facts as for a handwritten array, including symbolic fragments at their
+expanded byte offsets. No generator invocation, local or yield reaches NIR.
+The [lowered fixture](../fixtures/nir/compile_time_generators.nir) shows the
+two self-address patches and a runtime element write.
 
 Recommended static data shape:
 

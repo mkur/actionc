@@ -1,3 +1,5 @@
+pub(super) mod generators;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -2868,6 +2870,7 @@ impl<'a> IrBuilder<'a> {
                 let initializer = self.model.data_initializers[&symbol.id].clone();
                 vec![SemItem::Data(SemDataDeclaration { symbol, initializer, span: data.span })]
             }
+            Item::Generator(_) => Vec::new(),
             Item::Routine(routine) if !routine.parameters.is_empty() => Vec::new(),
             Item::Routine(routine) => vec![SemItem::Routine(self.lower_routine(scope, routine))],
             Item::Statement(stmt) => self
@@ -2984,9 +2987,8 @@ impl<'a> IrBuilder<'a> {
                     SemDeclarationStorage::Scalar
                 };
                 let ty = self.sem_type_from_symbol(&symbol);
-                let initializer = entry
-                    .initializer
-                    .as_ref()
+                let initializer = self.model.expanded_initializers.get(&symbol.id)
+                    .or(entry.initializer.as_ref())
                     .map(|initializer| {
                         if let Some(address) = self.model.static_subobject_addresses
                             .get(&super::ExpressionSite::new(scope, initializer.span))
@@ -4256,7 +4258,8 @@ impl<'a> IrBuilder<'a> {
                     addend: *addend,
                 })
                 .unwrap_or(SemInitializerElementKind::Invalid),
-            InitializerElementKind::SubobjectAddress { .. }
+            InitializerElementKind::Invocation { .. }
+            | InitializerElementKind::SubobjectAddress { .. }
             | InitializerElementKind::Invalid => SemInitializerElementKind::Invalid,
         };
         SemInitializerElement {
@@ -4933,7 +4936,7 @@ impl<'a> IrBuilder<'a> {
                 | SymbolClass::Define
                 | SymbolClass::Const
                 | SymbolClass::Type
-                | SymbolClass::Data | SymbolClass::Record => PlaceAccess::ReadOnly,
+                | SymbolClass::Generator | SymbolClass::Data | SymbolClass::Record => PlaceAccess::ReadOnly,
             },
             SemLValueKind::UnresolvedName(_) => PlaceAccess::Error,
             SemLValueKind::Deref { pointer } if pointer.ty.is_cstring() => PlaceAccess::ReadOnly,
@@ -5287,7 +5290,8 @@ impl<'a> IrBuilder<'a> {
                     Item::Statement(Stmt::Define(define)) => {
                         self.collect_numeric_define_decl(top_scope, define, &mut defines);
                     }
-                    Item::Data(_)
+                    Item::Generator(_)
+                    | Item::Data(_)
                     | Item::Include(_)
                     | Item::Set(_)
                     | Item::Declaration(_)
@@ -5746,7 +5750,7 @@ fn expr_class_from_kind(kind: &SemExprKind) -> SemExprClass {
             | SymbolClass::BuiltinProc
             | SymbolClass::BuiltinFunc => SemExprClass::Callable,
             SymbolClass::Var | SymbolClass::Array | SymbolClass::Param => SemExprClass::LValue,
-            SymbolClass::Data | SymbolClass::Define | SymbolClass::Const | SymbolClass::Type | SymbolClass::Record => {
+            SymbolClass::Generator | SymbolClass::Data | SymbolClass::Define | SymbolClass::Const | SymbolClass::Type | SymbolClass::Record => {
                 SemExprClass::Unknown
             }
         },

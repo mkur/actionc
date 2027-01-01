@@ -387,6 +387,8 @@ fn validate_aggregate_static_initializer_facts(
     for module in &program.modules {
         for item in &module.items {
             match item {
+                Item::Generator(generator) => diagnostics.push(Diagnostic::new(generator.span,
+                    "GENERATOR requires semantic lowering through the compiler or SemIR entry point")),
                 Item::Declaration(Decl::Var(decl)) => validate_var_decl_static_initializer_facts(
                     decl,
                     record_layouts,
@@ -422,18 +424,17 @@ fn validate_var_decl_static_initializer_facts(
     static_initializers: &ClassicStaticInitializerFacts,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if record_id_for_type(&decl.ty, record_layouts).is_none() {
-        return;
-    }
+    let aggregate = record_id_for_type(&decl.ty, record_layouts).is_some();
     for entry in &decl.entries {
-        if matches!(
-            entry
-                .initializer
-                .as_ref()
-                .map(|initializer| &initializer.kind),
-            Some(ExprKind::InitializerList(_))
-        ) && static_initializers.get(entry).is_none()
+        let Some(ExprKind::InitializerList(elements)) =
+            entry.initializer.as_ref().map(|value| &value.kind)
+        else { continue };
+        if let Some(call) = elements.iter().find(|element|
+            matches!(element.kind, InitializerElementKind::Invocation { .. }))
         {
+            diagnostics.push(Diagnostic::new(call.span,
+                "unexpanded initializer call requires semantic lowering"));
+        } else if aggregate && static_initializers.get(entry).is_none() {
             diagnostics.push(Diagnostic::new(
                 entry.span,
                 format!(

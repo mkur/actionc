@@ -3825,7 +3825,7 @@ impl NirBuilder {
                     NirForeignCodeTarget::Absolute(AddressValue::data(u64::from(address)))
                 }),
             SymbolClass::Data => self.data_ids_by_symbol.get(&symbol.id).copied().map(NirForeignCodeTarget::Static),
-            SymbolClass::Const => None,
+            SymbolClass::Generator | SymbolClass::Const => None,
         }
     }
 

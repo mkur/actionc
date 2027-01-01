@@ -656,7 +656,8 @@ pub(super) fn scalar_array_initializer_storage(
                     span: element.span,
                 });
             }
-            InitializerElementKind::Constant { .. }
+            InitializerElementKind::Invocation { .. }
+            | InitializerElementKind::Constant { .. }
             | InitializerElementKind::SubobjectAddress { .. }
             | InitializerElementKind::Invalid => {
                 return None;

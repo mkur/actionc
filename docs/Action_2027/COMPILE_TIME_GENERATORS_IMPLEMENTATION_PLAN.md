@@ -1,6 +1,11 @@
 # Compile-time generators implementation plan
 
-**Status — proposed.** The [design note](COMPILE_TIME_GENERATORS_DESIGN.md)
+**Status — slices 0–2 implemented.** The modern profile now expands
+generators in explicitly sized, writable module arrays. The
+[Mode D fixture](../../fixtures/runtime/compile_time_generators.act)
+uses a compiler-chosen address. Slices 3–7 remain planned.
+
+The [design note](COMPILE_TIME_GENERATORS_DESIGN.md)
 defines the language and the two examples. This plan separates generator
 evaluation, read-only storage and Atari placement so each can be tested
 on its own. Each slice should leave existing programs working.
@@ -18,8 +23,8 @@ on its own. Each slice should leave existing programs working.
 | 6. Initialized placement | 4, 5 | Literal arrays support `AT`. Combine with 2 for the placed display list. |
 | 7. Kefrens Mode D | 2, 3, 4, 6 | Remove the two startup builders in separate changes and qualify the demo. |
 
-**Start with 0–2.** This gets a useful display list through the whole
-compiler before changing the loader. Follow with the sine tables, then
+**Next step — slice 3.** The display list now works without loader changes.
+Follow with the sine tables, then
 combine the independent storage changes. Use internal semantic options
 while a feature is incomplete. Enable each finished feature in the modern
 profile after its positive and negative checks pass. Preserve compatibility
@@ -27,7 +32,7 @@ mode and existing identifier uses. No new CLI switch is needed.
 
 ## 0. Establish the comparisons
 
-- Add paired source fixtures to a proposed `tests/compile_time_generators.rs`.
+- Use paired source fixtures in [the integration tests](../../tests/compile_time_generators.rs).
   Start with literal inputs that compile today. Record logical elements,
   address targets and loaded bytes separately. Read arrays through a
   runtime index and write back to a mutable one.
@@ -105,7 +110,7 @@ representation. Diagnose unsupported constructs throughout.
   runtime calls, recursion and nested generator calls. Evaluate only the
   chosen path. Check uninitialized reads and arithmetic faults there,
   preserving existing constant-expression diagnostics.
-- **Proposed work limit.** Start with 1,000,000 units per complete
+- **Current work limit.** Allow 1,000,000 units per complete
   initializer. Charge one per executed statement, expression visit,
   loop test and backedge, including empty loops. Count before optimization
   and share the budget across calls. Use a smaller test limit to exercise
@@ -238,19 +243,22 @@ Check PAL and NTSC before publishing visual or timing claims in
 ## Validation and release
 
 Run affected tests per slice. The first command covers existing regressions.
-The next two use proposed compiler and Atari VM test targets.
+The remaining commands cover generator semantics, emitted data and VM execution.
 
 ```sh
 cargo test --locked --test const_expressions --test fixed_array_backing --test labeled_data --test nir_absolute_arrays
+cargo test --locked --lib generator
 cargo test --locked --test compile_time_generators
 cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test compile_time_generators
+python3 tools/native65816-runtime-tests/qualify.py --test compile_time_generators
+cargo test --locked --manifest-path tools/vm68k-runtime-tests/Cargo.toml --test compile_time_generators
 ```
 
 Exercise modern classic and MIR6502 with ActionCart and Standalone.
 Check unplaced byte and word tables on both 65816 targets and 68k through
-their existing runtime harnesses. Test LF and CRLF through the parser
-and any fixture extraction. Normalize host text only, preserving binary
-and ATASCII bytes.
+NIR and MIR. Execute the native 65816 and 68k images in their VM harnesses.
+Test LF and CRLF through the parser and any fixture extraction. Normalize
+host text only, preserving binary and ATASCII bytes.
 
 For semantic lowering, NIR, verifier, printer or shared contract changes,
 add lowered and optimized snapshots where applicable, explain fixture

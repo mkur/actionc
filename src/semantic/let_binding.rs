@@ -145,6 +145,10 @@ impl Analyzer {
     }
 
     pub(super) fn reject_binding_address(&mut self, symbol: SymbolId, span: Span) -> bool {
+        if self.symbols.symbols[symbol.0].class == SymbolClass::Generator {
+            self.diagnostics.push(Diagnostic::new(span, "a GENERATOR has no runtime address"));
+            return true;
+        }
         if !self.symbols.symbols[symbol.0].is_immutable {
             return false;
         }
