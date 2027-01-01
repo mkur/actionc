@@ -10,13 +10,15 @@ enabled, BASIC off and a second POKEY at `$D210`. Without VBXE, the demo
 displays a message and waits for a key. The [standard edition](../../unlimited-bobs.xex)
 runs without the expansion.
 
-![Four of the fourteen numbered patterns in Unlimited Bobs for VBXE](../../docs/images/unlimited-bobs-vbxe.png)
+![Four of the fifteen numbered patterns in Unlimited Bobs for VBXE](../../docs/images/unlimited-bobs-vbxe.png)
 
-The [demo](../demoscene/unlimited-bobs-vbxe.act) interleaves eight patterns
+The [demo](../demoscene/unlimited-bobs-vbxe.act) interleaves nine patterns
 made from sine waves with six that follow sampled curves. Each pattern
-gets about 23 seconds, including the closing curtain. Seven patterns play
-per loop of [Spaceship 505](../music/spaceship-505/README.md) by Zzzax.
-ANTIC shows the pattern number and ball count below the picture.
+lasts about 22 seconds, including the closing curtain. The full sequence
+spans two loops of [Spaceship 505](../music/spaceship-505/README.md) by Zzzax.
+ANTIC displays the animation number and live bob count below the picture,
+for example `Animation #01/15    Bobs: 0016`. The count tracks bobs drawn
+on one page and resets at the start of each animation.
 
 The demo widens the SR320 overlay to 336×232 on PAL and 336×216 on NTSC.
 Each frame, the blitter adds sixteen shaded 16×16 balls to one of six pages.
