@@ -1,0 +1,61 @@
+; Single 320x192 SR320 framebuffer with one byte per pixel.
+; Keep CPU code and data outside the $A000-$BFFF window. In local RAM
+; the XDL and one fill command use $00000-$00024. The twelve 8 KiB
+; bands at $04000-$1BFFF each hold sixteen complete 512-byte rows.
+MODULE ATARI.VBXE.FRAMEBUFFER
+
+USE ATARI.VBXE.SR320 AS Display
+USE ATARI.VBXE.BLITTER AS Blit
+
+PUBLIC CONST CARD WIDTH=Display.WIDTH, STRIDE=$0200
+PUBLIC CONST BYTE HEIGHT=Display.HEIGHT, BAND_ROWS=16, BAND_MASK=BAND_ROWS-1
+
+CONST CARD FRAME_BASE=$4000, COMMAND_OFFSET=$10
+VOLATILE Blit.Command fillCmd=Display.WINDOW_BASE+COMMAND_OFFSET
+
+; Blit addresses count 64 KiB banks. Calculate in 256-byte units so
+; the address still fits in a CARD when the destination crosses $10000.
+PROC FillRows(BYTE y,rows,color)
+  CARD page
+  Display.Map(0)
+  IF Blit.Fill(@fillCmd,WIDTH,rows,STRIDE,color) THEN
+    page=(FRAME_BASE RSH 8)+CARD(y)*(STRIDE RSH 8)
+    fillCmd.dst=page LSH 8
+    fillCmd.dstBank=page RSH 8
+    Blit.Start(0,COMMAND_OFFSET)
+    Blit.Wait()
+  FI
+RETURN
+
+; Clear only the visible pixels. The padding after each row is untouched.
+PUBLIC PROC Clear(BYTE color)
+  FillRows(0,HEIGHT,color)
+RETURN
+
+PUBLIC PROC FillRow(BYTE y,color)
+  IF y<HEIGHT THEN FillRows(y,1,color) FI
+RETURN
+
+; Map uses 4 KiB banks. A row pointer expires on a band change, Clear,
+; FillRow or Shutdown. Rows outside the display have no address.
+PUBLIC CARD FUNC RowAddress(BYTE y)
+  IF y>=HEIGHT THEN RETURN(0) FI
+  Display.Map((FRAME_BASE RSH 12)+((y RSH 4) LSH 1))
+RETURN(Display.WINDOW_BASE+(CARD(y&BAND_MASK) LSH 9))
+
+; Install the application's palette with SR320.SelectColor and SR320.RGB
+; before Show. The framebuffer starts cleared to palette index zero.
+PUBLIC BYTE FUNC Init()
+  IF Display.Open(0,FRAME_BASE,STRIDE)=0 THEN RETURN(0) FI
+  Clear(0)
+RETURN(1)
+
+PUBLIC PROC Show()
+  Display.Show()
+RETURN
+
+PUBLIC PROC Shutdown()
+  Display.Close()
+RETURN
+
+ENDMODULE

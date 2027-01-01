@@ -52,9 +52,28 @@ Add `--check` to compare the generated curves with the include file.
 | Module | What it owns |
 | --- | --- |
 | [`ATARI.VBXE`](../../embedded/modules/atari/vbxe.act) | Device detection, register names and access to the selected register page |
+| [`ATARI.VBXE.FRAMEBUFFER`](../../embedded/modules/atari/vbxe/framebuffer.act) | A single 320×192 indexed image, row pointers and blitter fills |
 | [`ATARI.VBXE.SR320`](../../embedded/modules/atari/vbxe/sr320.act) | A centered 320×192 overlay, palette 1, the display list and an 8 KiB CPU window |
 | [`ATARI.VBXE.BLITTER`](../../embedded/modules/atari/vbxe/blitter.act) | The hardware command layout, rectangle fills, copies, transparent overlays and list execution |
 
+For a single image, start with [Gradient](gradient.act). `FRAMEBUFFER.Init()`
+returns zero if the display cannot be opened. On success it leaves the
+overlay hidden and clears the visible pixels to index zero in one blit.
+Install your palette with `SR320.SelectColor(0)` and `SR320.RGB(red,green,blue)`,
+then call `FRAMEBUFFER.Show()`. Finish with `FRAMEBUFFER.Shutdown()`.
+
+`RowAddress(y)` maps the band containing row `y` and returns a pointer to its
+first pixel, or zero for a row outside the image. Fetch a fresh pointer after
+changing bands, calling `Clear(color)` or calling `FillRow(y,color)`. Both
+fills wait for the blitter and leave the padding after pixel 319 untouched.
+The framebuffer reserves local addresses `$00000–$00024` for the display list
+and fill command, and `$04000–$1BFFF` for pixels and padding.
+
+```sh
+actionc --runtime standalone samples/vbxe/gradient.act
+```
+
+For custom layouts or page flipping, use the lower-level modules directly.
 `SR320.Open(bank,offset,stride)` checks the core and prepares the display
 with the overlay hidden. It returns zero on failure. Keep the CPU program
 out of `$A000–$BFFF`, which becomes the window into local memory. Reserve
@@ -114,7 +133,7 @@ describes the display list in table 99 and the blitter command in table 102.
 ## Other samples
 
 - `detect.act` reports the detected register page and revision;
-- `gradient.act` validates the shared SR320 display and framebuffer;
+- `gradient.act` marks the boundaries between 16-row bands in white
 - `shared/` contains reusable VBXE framebuffer support;
 - `raytracer/spheres/` contains the original sphere kernel, probe, and renderer;
 - `raytracer/neon/` contains the neon-planet scene, palette, probe, and renderer;

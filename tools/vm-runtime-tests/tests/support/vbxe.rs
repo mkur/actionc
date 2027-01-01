@@ -1,6 +1,6 @@
 //! Focused VBXE model driven by actual VM bus events: revision reads,
-//! MEMAC A's 8KB CPU window, palette autoincrement and blitter handshaking.
-//! Pixel transfers, scanout, interrupts and other MEMAC modes are not modeled.
+//! MEMAC A's 8KB CPU window, palette autoincrement and single constant fills.
+//! Other blits model only the start/busy handshake.
 use actionc_vm::{AddressRange, BusAccess, CompilerVm, VmRunHooks};
 use std::collections::BTreeSet;
 
@@ -87,6 +87,38 @@ impl Vbxe {
         Ok(offset)
     }
 
+    fn start_blit(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+        self.flush(vm);
+        let address = usize::from(self.registers[0x10])
+            | (usize::from(self.registers[0x11]) << 8)
+            | (usize::from(self.registers[0x12]) << 16);
+        let cmd = self
+            .local
+            .get(address..address + 21)
+            .ok_or("invalid blit address")?;
+        // Only a single unscaled COPY with AND=0 and a unit destination step.
+        if cmd[20] != 0 || cmd[15] != 0 || cmd[11] != 1 || cmd[18] != 0 {
+            return Ok(());
+        }
+        let word = |i: usize| usize::from(u16::from_le_bytes([cmd[i], cmd[i + 1]]));
+        let dst = word(6) | (usize::from(cmd[8]) << 16);
+        let (stride, width, rows, color) =
+            (word(9), word(12) + 1, usize::from(cmd[14]) + 1, cmd[16]);
+        for y in 0..rows {
+            let start = dst + y * stride;
+            self.local
+                .get_mut(start..start + width)
+                .ok_or("fill outside VBXE RAM")?
+                .fill(color);
+        }
+        if let Some(start) = self.mapped {
+            vm.bus_mut()
+                .ram_mut()
+                .map(0xA000, &self.local[start..start + 0x2000])?;
+        }
+        Ok(())
+    }
+
     fn map_window(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
         let control = self.registers[0x1E];
         let bank = self.registers[0x1F];
@@ -138,6 +170,9 @@ impl VmRunHooks for Vbxe {
                 remap |= matches!(offset, 0x1E | 0x1F);
                 revisions |= matches!(offset, 0 | 1);
                 if offset == 0x13 {
+                    if event.value & 1 != 0 {
+                        self.start_blit(vm)?;
+                    }
                     // START and BUSY share an address but use different bits.
                     blitter_status = Some((event.value & 1) << 1);
                 }

@@ -801,9 +801,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/gradient.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -882,7 +881,6 @@ fn sample_catalog() -> Vec<SampleSpec> {
         dependency(
             "samples/vbxe/shared/screen.act",
             &[
-                "samples/vbxe/gradient.act",
                 "samples/graphics/mandelbrot/mbfixed-vbxe.act",
                 "samples/vbxe/raytracer/fuji/fuji_raytracer.act",
                 "samples/vbxe/raytracer/neon/neon_raytracer.act",
