@@ -13,6 +13,12 @@ const MODULE_AWARE_FIXTURES: &[&str] = &[
     "fixtures/runtime/fixed_q4_12.act",
     "fixtures/runtime/fixed_q8_8.act",
     "fixtures/runtime/fixed_q8_8_composition.act",
+    "fixtures/runtime/generics/aliases.act",
+    "fixtures/runtime/generics/callbacks.act",
+    "fixtures/runtime/generics/counters.act",
+    "fixtures/runtime/generics/explicit.act",
+    "fixtures/runtime/generics/record-concrete.act",
+    "fixtures/runtime/generics/record.act",
     "fixtures/runtime/long_integer_conversions.act",
     "fixtures/runtime/long_integer_input.act",
     "fixtures/runtime/long_integer_input_error.act",
@@ -20,6 +26,13 @@ const MODULE_AWARE_FIXTURES: &[&str] = &[
     "fixtures/runtime/long_integer_output_error.act",
     "fixtures/runtime/native_real_library.act",
     "fixtures/runtime/native_real_trig.act",
+    "fixtures/runtime/option-result/composition.act",
+    "fixtures/runtime/option-result/filter.act",
+    "fixtures/runtime/option-result/option-checks.act",
+    "fixtures/runtime/option-result/result-checks.act",
+    "fixtures/runtime/option-result/reuse.act",
+    "fixtures/runtime/option-result/steps.act",
+    "fixtures/runtime/option-result/translate.act",
     "fixtures/runtime/oscar64/mbfixed.act",
     "fixtures/runtime/real_output_error.act",
     "fixtures/runtime/resident_check_break.act",
@@ -31,6 +44,15 @@ const MODULE_AWARE_FIXTURES: &[&str] = &[
     "fixtures/runtime/signed_integer_output_error.act",
     "fixtures/runtime/tacle/adpcm_dec/adpcm_dec.act",
     "fixtures/runtime/tacle/adpcm_enc/adpcm_enc.act",
+];
+
+// These sources are also discovered outside their enclosing programs.
+// The stack and queue VM tests exercise them with the declarations in scope.
+const SOURCE_FRAGMENTS: &[(&str, &str)] = &[
+    ("fixtures/runtime/generics/exercise.act", "keys"),
+    ("fixtures/runtime/generics/fifo.act", "upper"),
+    ("fixtures/runtime/generics/ring-concrete.act", "Capacity"),
+    ("fixtures/runtime/generics/ring-generic.act", "Capacity"),
 ];
 
 fn corpus_sources(repo_root: &Path) -> Vec<String> {
@@ -81,9 +103,8 @@ fn broad_fixture_corpus_verifies_lowered_and_optimized_nir() {
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 NIR sweep output");
     let stderr = String::from_utf8(output.stderr).expect("UTF-8 NIR sweep diagnostics");
 
-    // These named-module fixtures require the module-aware public compiler,
-    // which their VM tests exercise. Keep the legacy source-only sweep's
-    // limitation explicit until the sweep itself becomes module-aware.
+    // The source-only sweep lacks module resolution and the declarations
+    // supplied by the including programs for standalone source fragments.
     assert_eq!(
         output.status.code(),
         Some(1),
@@ -97,12 +118,26 @@ fn broad_fixture_corpus_verifies_lowered_and_optimized_nir() {
 }
 
 fn check_corpus_report(stdout: &str, expected_sources: &[String]) {
-    let semantic_failures = stdout
-        .lines()
-        .filter(|line| line.starts_with("SEMFAIL"))
-        .filter_map(|line| line.split_whitespace().nth(1))
-        .collect::<Vec<_>>();
-    assert_eq!(semantic_failures, MODULE_AWARE_FIXTURES, "{stdout}");
+    let mut modules = Vec::new();
+    let mut fragments = Vec::new();
+    for line in stdout.lines().filter(|line| line.starts_with("SEMFAIL")) {
+        let path = line
+            .split_whitespace()
+            .nth(1)
+            .expect("semantic failure path");
+        if let Some(&(_, symbol)) = SOURCE_FRAGMENTS.iter().find(|&&(file, _)| file == path) {
+            assert!(
+                line.contains(&format!("undefined symbol `{symbol}`")),
+                "{line}"
+            );
+            fragments.push((path, symbol));
+        } else {
+            assert!(line.contains("named-module semantic resolution"), "{line}");
+            modules.push(path);
+        }
+    }
+    assert_eq!(modules, MODULE_AWARE_FIXTURES, "{stdout}");
+    assert_eq!(fragments, SOURCE_FRAGMENTS, "{stdout}");
 
     for unexpected in ["LOADFAIL", "LOWERFAIL", "VERIFYFAIL", "OPTFAIL"] {
         assert!(
@@ -123,10 +158,11 @@ fn check_corpus_report(stdout: &str, expected_sources: &[String]) {
     reported_sources.sort();
     assert_eq!(reported_sources, expected_sources, "NIR corpus coverage");
 
+    let expected_failures = MODULE_AWARE_FIXTURES.len() + SOURCE_FRAGMENTS.len();
     let expected_summary = format!(
         "NIR sweep summary: ok={} load_failed=0 sem_failed={} lower_failed=0 verify_failed=0 optimize_failed=0",
-        expected_sources.len() - MODULE_AWARE_FIXTURES.len(),
-        MODULE_AWARE_FIXTURES.len(),
+        expected_sources.len() - expected_failures,
+        expected_failures,
     );
     assert!(
         stdout.lines().any(|line| line == expected_summary),
