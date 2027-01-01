@@ -69,3 +69,41 @@ fn inner_byte_limit_is_recaptured_within_the_outer_loop() {
     );
     assert!(!has_guard(&p, NirCompareOp::Gt, 254));
 }
+
+#[test]
+fn positive_count_uses_the_captured_byte_and_zero_keeps_subtraction() {
+    for (check, folds) in [("n>0", true), ("n<=255", false)] {
+        let p = optimized(&format!(
+            "CARD total PROC Sum(BYTE n) BYTE i
+             IF {check} THEN FOR i=0 TO n-1 DO total==+i n=0 OD FI RETURN"
+        ));
+        let ops = || {
+            p.routines
+                .iter()
+                .flat_map(|r| &r.blocks)
+                .flat_map(|b| &b.ops)
+        };
+        assert_eq!(
+            ops().any(|op| matches!(
+                op,
+                NirOp::Compare {
+                    op: NirCompareOp::Lt,
+                    right: NirValue::Temp { .. },
+                    ..
+                }
+            )),
+            folds
+        );
+        assert_eq!(
+            ops().any(|op| matches!(
+                op,
+                NirOp::Binary {
+                    op: NirBinaryOp::Sub,
+                    ..
+                }
+            )),
+            !folds
+        );
+        assert_eq!(has_guard(&p, NirCompareOp::Gt, 254), !folds);
+    }
+}

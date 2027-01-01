@@ -50,6 +50,18 @@ fn byte_limit_storage_and_overflow_are_independent() {
     );
 }
 
+#[atari_test::case]
+fn positive_and_wrapping_byte_counts() {
+    let source = support::Source::new(include_str!(
+        "../../../fixtures/runtime/for_byte_counts.act"
+    ));
+    check_limits(
+        &source,
+        &[("last", 255), ("finalCount", 0)],
+        &[("total", 11), ("visits", 255), ("zeroVisits", 256)],
+    );
+}
+
 fn check_limits(source: &support::Source, expected: &[(&str, u8)], counts: &[(&str, u16)]) {
     for (mode, runtime) in support::lanes() {
         let case = format!("{mode:?}/{runtime:?}");
