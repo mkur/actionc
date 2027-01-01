@@ -16,7 +16,6 @@ const GOALS: [OptimizationGoal; 2] = [OptimizationGoal::Balanced, OptimizationGo
 fn build(path: &Path, goal: OptimizationGoal) -> CompiledProgram {
     let options = CompileOptions::for_mode(CompileMode::Mir6502)
         .with_runtime(Runtime::Standalone)
-        .with_module_path("../../samples/option-result")
         .with_optimization_goal(goal);
     compile_file(path, &options).unwrap_or_else(|e| panic!("{}: {e:?}", path.display()))
 }

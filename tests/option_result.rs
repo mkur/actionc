@@ -15,10 +15,7 @@ fn checked_bodies(source: &str) -> Result<usize, String> {
     let main = project.join("main.act");
     std::fs::write(&main, source).unwrap();
     let options = ModuleLoadOptions {
-        module_paths: vec![
-            "samples/option-result".into(),
-            "samples/generic-routines".into(),
-        ],
+        module_paths: vec!["samples/generic-routines".into()],
         ..Default::default()
     };
     let loaded = load_compilation(main, &options);

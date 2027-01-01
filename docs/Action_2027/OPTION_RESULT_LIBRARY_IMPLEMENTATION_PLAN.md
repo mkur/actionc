@@ -1,11 +1,16 @@
 # Implementing Option and Result for modern Action!
 
-**Proposed for standalone Atari MIR6502.** Implement the
-[library design](OPTION_RESULT_LIBRARY_DESIGN.md) in six commits. Start
-with a compiler fix that benefits any function returning a record or
-variant. Build the two modules as ordinary sample sources, measure them,
-then move those same sources into the compiler. Manual changes are out of
-scope.
+**All six slices are implemented for modern Atari MIR6502.** See the
+[library design](OPTION_RESULT_LIBRARY_DESIGN.md), [tested examples](../../samples/option-result/README.md)
+and [standalone results](OPTION_RESULT_LIBRARY_RESULTS.md). The compiler
+now bundles [OPTIONS](../../embedded/modules/options.act) and
+[RESULTS](../../embedded/modules/results.act). The sample paths in
+slices 2–5 describe the development sequence before bundling.
+
+The CIO example also exposed a counted string literal lost during
+aggregate argument preparation. A separate fix keeps the static address
+as a call argument. The [regression test](../../tools/vm-runtime-tests/tests/aggregate_calls.rs)
+checks the length, first byte and last byte at the callee.
 
 | Slice | Deliverable | Acceptance criterion |
 | --- | --- | --- |
@@ -23,10 +28,10 @@ runtime entry, implicit import or optimizer knowledge of its names.
 
 ## 1. Fix aggregate returns through CASE
 
-At `7ed3c4ab` the following program fails at both `-O2` and `-Os` with
+At `7ed3c4ab` the following program failed at both `-O2` and `-Os` with
 `nir Pick:bb2: aggregate function cannot return without a complete value`.
-Assigning a local in each arm and returning it after `ESAC` compiles at
-both goals. The reproducer needs neither generics nor callbacks.
+The direct returns below and a single return of a local after `ESAC` now
+both compile. The reproducer needs neither generics nor callbacks.
 
 ```action
 TYPE Point=[BYTE x CARD y]

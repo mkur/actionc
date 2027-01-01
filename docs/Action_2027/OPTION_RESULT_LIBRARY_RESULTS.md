@@ -119,6 +119,22 @@ driver. The size difference includes both effects.
 | -Os | Two widths | 915 | 760 | 35 | 2 | 1567 |
 | -Os | **Difference** | +231 | +210 | +10 | +1 | +63 |
 
+## Bundled modules
+
+Moving [OPTIONS](../../embedded/modules/options.act) and
+[RESULTS](../../embedded/modules/results.act) into the compiler left all
+32 rows of measurements unchanged. The four drivers also produced
+byte-identical XEX files at both goals. A copied release compiler built
+both [examples](../../samples/option-result/README.md) without a module
+path. Unused imports left the test executable byte-for-byte unchanged.
+
+The [existing lookup order](../tutorials/MODULES.md#add-shared-module-directories)
+checks embedded modules before host files. If a project already imports
+a local `OPTIONS` or `RESULTS`, give that module a qualified name such
+as `GAME.OPTIONS`, move its source to `game/options.act` and update its
+imports to `USE GAME.OPTIONS AS O`. An alias alone cannot select a host
+file with the same module name.
+
 ## Reproduce
 
 The initial run used the compiler and sample modules at `5e37ca57`

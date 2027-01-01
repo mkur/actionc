@@ -1,9 +1,11 @@
 # Option and Result for modern Action!
 
-**Proposed library for Atari MIR6502.** Use two ordinary Action! modules,
-`OPTIONS` and `RESULTS`. Each owns one public variant and six operations.
-Start with source files beside a sample in `samples/option-result/`. The
-library needs no implicit import or new runtime service.
+**Bundled with actionc for modern Atari MIR6502.** Import
+[`OPTIONS`](../../embedded/modules/options.act) or
+[`RESULTS`](../../embedded/modules/results.act) explicitly. Each owns one
+public variant and six operations. See the [examples](../../samples/option-result/README.md),
+[implementation plan](OPTION_RESULT_LIBRARY_IMPLEMENTATION_PLAN.md)
+and [standalone measurements](OPTION_RESULT_LIBRARY_RESULTS.md).
 [Generic routines](GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_DESIGN.md)
 and [typed error propagation](TYPED_ERROR_PROPAGATION_DESIGN.md) provide
 the language support.
@@ -106,6 +108,12 @@ reason explicitly before composing operations with different error types.
 `R.UnwrapOr` discards the reason. Use `CASE` instead when the caller
 needs to inspect it.
 
+With pure callbacks, mapping the identity preserves the input. Applying
+`AndThen` to `SOME(x)` or `OK(x)` gives the callback's result directly.
+Grouping three operations either way preserves the final value or the
+first failure. These rules describe values. An expression supplying a
+callback or a fallback can still have effects.
+
 ## Calls and control flow
 
 Pass a named routine by address. For `src` of type `R.Result<BYTE,BYTE>`
@@ -121,17 +129,15 @@ Evaluating an expression that supplies the callback can itself have effects.
 contains a value. Use `CASE` for a fallback that must run only on absence
 or failure. The first release has no lazy fallback or unchecked `Unwrap`.
 
-These two proposed library bodies illustrate the difference between
+These two library bodies illustrate the difference between
 recovering locally and forwarding a failure.
 
 ```action
 PUBLIC Option<U> FUNC AndThen<T,U>(Option<T> input Option<U> FUNC POINTER next(T item))
-  Option<U> output
   CASE input OF
-    WHEN Option<T>.SOME(x) THEN output=next(x)
-    WHEN Option<T>.NONE THEN output=Option<U>.NONE
+    WHEN Option<T>.SOME(x) THEN RETURN(next(x))
+    WHEN Option<T>.NONE THEN RETURN(Option<U>.NONE)
   ESAC
-RETURN(output)
 ```
 
 ```action
@@ -144,7 +150,7 @@ The `?` inside `AndThen` returns from `AndThen` alone. A caller that wants
 early return must apply its own `?`. An exact `ON E(reason)` handler takes
 precedence over forwarding. `Option` continues to use `CASE`. When a
 routine owns a resource, save the outcome, perform cleanup, then decide
-whether to propagate it. [`LoadPIC`](../../samples/graphics/koala/koala.act)
+whether to propagate it. [`FirstDigit`](../../samples/option-result/main.act)
 shows this pattern for an open CIO channel.
 
 ## Representation and interoperability
@@ -160,10 +166,10 @@ shows this pattern for an open CIO channel.
   recursion through the same specialization.
 * Type identity follows the declaration. Two aliases of `OPTIONS` share
   one type. [`STACKS.Option`](../../samples/generic-routines/stacks.act)
-  is a different type, even with identical fields. Leave the existing sample
-  intact. A library-based stack would import `OPTIONS`, return `O.Option<T>`
-  from `Pop` and use `O.Map`. An existing public API can convert explicitly
-  by matching and reconstructing the destination value.
+  is a different type, even with identical fields. The
+  [score stack](../../samples/option-result/stack.act) imports
+  `OPTIONS`, returns `O.Option<T>` from `Pop` and uses `O.Map`.
+  Existing APIs can match and reconstruct the destination value explicitly.
 * Use `OK` and `ERROR` consistently with the [generic types sample](../../samples/generic-types.act)
   and [ATARI.CIO](../../embedded/modules/atari/cio.act). Keep `CIO.Result`
   for operations with a nullary `OK` and `CIO.ReadValue<T>` for reads.
@@ -173,47 +179,15 @@ shows this pattern for an open CIO channel.
 
 ## Qualification and cost
 
-A temporary standalone prototype exercised all twelve operations at
-`-O2` and `-Os`. With a preloaded CIO reader, the VM distinguished zero,
-absence, end of file and a simulated device error with status 134.
-The proposed modules are not installed.
+The [standalone VM tests](../../tools/vm-runtime-tests/tests/option_result.rs)
+exercise all twelve operations at `-O2` and `-Os`. They check callback
+counts and fallback effects separately from the identity and grouping
+rules for pure callbacks. The CIO example distinguishes zero, absence,
+end of file and device errors. A failed read skips conversion. A successful
+open always has a matching close.
 
-One current compiler limitation affects the implementation style. With
-aggregate results, returning directly from both arms of an exhaustive
-`CASE` produced an incomplete-return NIR diagnostic in the probe. For
-`O.Map`, `O.AndThen` and `R.MapError`, assign a local in each arm and
-return it once, as shown above. Use the same form for both `UnwrapOr`
-routines. Direct arm returns passed for scalar payloads but failed for a
-record containing a byte and a word. The single return passed for both
-payloads at both optimization goals. This is a compiler issue, separate
-from the public API.
-
-For pure callbacks, check the following identities by matching the
-resulting variants and comparing their active payloads. In these checks
-`Wrap` means the corresponding `SOME` or `OK` constructor.
-
-* Mapping the identity function preserves the input.
-* `AndThen(Wrap(x),f)` gives the same answer as `f(x)`.
-* Grouping three fallible operations either way preserves the final
-  value or the first failure. Separately count effects to catch repeated
-  calls or work after a failure.
-
-Before publishing the library, compare equivalent programs built from
-the same revision, inputs and origin on standalone MIR6502. Use both
-optimization goals and identical VM entry and stop points.
-
-| Workload | Compare | Observe |
-| --- | --- | --- |
-| Optional digit, filter and score | Explicit `CASE` versus `O.Filter` and `O.Map` | Zero, absence, predicate rejection and acceptance. Count each call. |
-| Two fallible steps | Nested `CASE`, sequential `?` and `R.AndThen` | Success, first failure and second failure. Verify the exact reason and skipped effects. |
-| Error conversion | Explicit `CASE` or a local `ON` handler versus `R.MapError` | A successful value passes unchanged. The converter runs once per failure. |
-| Reuse and copies | Two callback addresses of one signature, then a different payload width | Count concrete bodies and measure code growth, intermediate copies and private storage. |
-
-Check typed scalar, record and nested variant payloads, eagerly evaluated
-defaults, invalid tags, equal-layout types from different owners and
-mismatched callbacks. Record linked XEX bytes, routine bytes, private
-storage, and cycles on each path. Inspect residual indirect calls,
-aggregate copies and tag checks in the listings. The
-[stack and queue measurements](GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_RESULTS.md)
-cover specialization costs. Callback chains need their own measurements
-before deciding whether to change inlining or callback handling.
+The [cost comparison](OPTION_RESULT_LIBRARY_RESULTS.md) measures the calls,
+intermediate values and tag checks left after optimization. For a tight
+filter-and-score loop, a single `CASE` is cheaper than `Filter` followed by
+`Map`. Sequential `?` is the smallest of the tested two-step programs.
+`MapError` matches a handwritten converter taking the same function pointer.

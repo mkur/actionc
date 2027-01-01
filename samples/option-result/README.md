@@ -1,5 +1,10 @@
 # Optional values and checked results
 
+The compiler includes [OPTIONS](../../embedded/modules/options.act) and
+[RESULTS](../../embedded/modules/results.act). Import them with
+`USE OPTIONS AS O` and `USE RESULTS AS R`. See the [operation tables](../../docs/Action_2027/OPTION_RESULT_LIBRARY_DESIGN.md#operations)
+for signatures and callback behavior.
+
 Build the examples from the repository root for standalone Atari MIR6502.
 
 ```sh

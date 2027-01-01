@@ -108,11 +108,7 @@ fn reuse(goal: OptimizationGoal) {
     ] {
         // This driver only instantiates Map. Count instances before inlining.
         let file = support::Source::new(&source);
-        let options = ModuleLoadOptions {
-            module_paths: vec!["../../samples/option-result".into()],
-            ..Default::default()
-        };
-        let loaded = load_compilation(&file.0, &options).unwrap();
+        let loaded = load_compilation(&file.0, &ModuleLoadOptions::default()).unwrap();
         let model = analyze_compilation_with_options(&loaded, SemanticOptions::modern()).unwrap();
         assert_eq!(model.generics.checked_bodies, bodies);
         run_pair(&source, goal, name, &[(7, [8, 8, 8], counts)]);
