@@ -103,6 +103,7 @@ pub(super) fn assign(
 
 pub(in crate::mir6502) struct Schedule<'a> {
     pub program: &'a mut MirProgram,
+    pub inline_observed: bool,
     #[cfg(test)]
     pub provisional: Vec<(usize, MirFrame)>,
     pub published: &'a mut crate::mir6502::selection::interface::compiled::Published,
@@ -496,14 +497,26 @@ pub(super) fn walk(
                 choose(id, direct, &mut facts, &mut planned)
             }
         };
-        if let Some((index,candidate))=choice {
-            if let Some(s)=&mut schedule {
-                s.program.routines[index].frame.clone_from(&candidate.frame);
-            }
+        let placed = choice.is_some();
+        if let Some((index, candidate)) = choice {
             proposal.get_or_insert_with(|| input.clone()).routines[index] = candidate;
         }
-        if let Some(s)=&mut schedule {
-            let index=indices.as_ref().unwrap()[&id];
+        if let Some(s) = &mut schedule {
+            let index = indices.as_ref().unwrap()[&id];
+            // A routine can decline ZP placement and still have a private
+            // unused argument. Bind the same frame for lowering and replay.
+            let omitted = if s.inline_observed {
+                0
+            } else {
+                unused::elide(input, index, || &addresses, &mut proposal)
+            };
+            if placed || omitted != 0 {
+                let expected = &proposal.as_ref().unwrap().routines[index].frame;
+                s.program.routines[index].frame.clone_from(expected);
+            }
+            if omitted != 0 {
+                trace.count("scheduled_unused_captures", omitted);
+            }
             trace.count("callee_first_bindings",1);
             let frame = &s.program.routines[index].frame;
             let installed = frame.parameter_homes.is_some() || frame.local_homes.is_some();

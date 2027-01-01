@@ -32,6 +32,7 @@ pub(super) fn lower(
     let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];
     let mut typed = program.clone();
+    let inline_observed = layout.inline_storage_observed(&pool.observations);
     let mut visit = |program: &mut MirProgram, index: usize, plan: Option<&arithmetic_homes::scheduled::Plan>| {
         let r = &mut program.routines[index];
         trace.count("callee_first_visits", 1);
@@ -59,6 +60,7 @@ pub(super) fn lower(
         trace,
         Some(ordered::Schedule {
             program,
+            inline_observed,
             #[cfg(test)]
             provisional: vec![],
             published: &mut compiled,

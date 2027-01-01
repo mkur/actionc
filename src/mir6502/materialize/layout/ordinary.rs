@@ -100,6 +100,13 @@ impl OrdinaryStorageBounds {
         self.bytes_upper_bound = self.bytes_upper_bound.saturating_add(bytes);
     }
 
+    // A numeric observer can wrap through $FFFF. Until frames are bound,
+    // any byte of the declaration budget can belong to an inline argument.
+    pub(super) fn may_overlap(&self, origin: u16, start: u16, size: u16) -> bool {
+        size != 0 && (origin.wrapping_sub(start) < size
+            || usize::from(start.wrapping_sub(origin)) < self.bytes_upper_bound)
+    }
+
     // The only declaration mutation admitted by the existing pruning guard.
     pub(super) fn remove_spills(&mut self, count: usize) {
         self.bytes_upper_bound = self.bytes_upper_bound.saturating_sub(count);

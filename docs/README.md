@@ -330,8 +330,8 @@ crowding the active reference set.
     The [release gap audit](benchmarks/6502-branch-storage/RELEASE_GAP.md)
     accounts for the remaining code and storage bytes.
   - [Lipsum capture audit](benchmarks/6502-lipsum-capture/README.md)
-    traces why standalone `-O2` still saves the string pointer after NIR
-    redirects both reads to the literal.
+    traces a redundant string pointer capture and its removal in the
+    standalone `-O2` scheduler.
   - [Helper storage implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
     covers early placement across arithmetic helpers and the facts that
     callers need for arithmetic and `SArgs`.

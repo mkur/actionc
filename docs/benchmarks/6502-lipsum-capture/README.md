@@ -1,9 +1,10 @@
-# Why Lipsum still saves the string pointer
+# Lipsum's redundant string pointer capture
 
 1 January 2027 · `36919140` · Standalone MIR6502
 
-**Keep both VM assertions.** Default `-O2` saves a pointer that the renderer
-never reads. The capture costs **10 bytes and 264 CPU cycles per screen**.
+**Keep both VM assertions.** At `36919140`, default `-O2` saved a pointer
+that the renderer never read. The [fix](#verified-fix) saves **10 bytes
+and 264 CPU cycles per screen**.
 All 7,680 framebuffer writes still have the correct addresses, values and
 order. The missing optimization belongs in MIR6502 entry generation.
 
@@ -101,20 +102,26 @@ also showed the two stores disappear while both direct reads remained.
 7,518 bytes and [suite-compat.act](../../../samples/benchmarks/suite-compat.act)
 from 5,721 to 5,711 bytes. The full runners were compiled only.
 
-## Recommended fix
+## Verified fix
 
-Reuse the existing three- and four-byte test on the scheduled path before
-building the callee's entry code. Mark each proven unused, private cell
-`ParamAbiOnly` in the selected frame. The [capture builder](../../../src/mir6502/abi/param_capture.rs)
-already preserves incoming argument offsets when it skips a cell. Keep
-caller evaluation, the full signature and the five-byte `SArgs` boundary.
-This needs no second image or whole-program trial.
+The [scheduler](../../../src/mir6502/parameter_homes/cross_call.rs) now checks
+unbound three- and four-byte direct frames after choosing live homes and
+before generating entry code. It marks unused private cells `ParamAbiOnly`.
+The [capture builder](../../../src/mir6502/abi/param_capture.rs) preserves
+later argument offsets. Caller evaluation and the five-byte `SArgs` boundary
+stay unchanged.
 
-The experiment isolates the missing decision. It bypasses the established
-[physical observation checks](../../../src/mir6502/parameter_homes/physical.rs#L247-L279).
-Use the scheduled inventory to exclude observable cells and retain storage
-when exposure is uncertain. Cover an observed parameter, an unused argument
-before a live one and the `SArgs` boundary from the
-[original acceptance criteria](../../NIR_STATIC_ADDRESS_PARAMETER_PROPAGATION_PLAN.md#slice-2--omit-the-unused-mir6502-capture-and-storage).
-Keep the default-policy VM cases and check that they still use a single
-materialization without fallback.
+The initial allocator uses the numeric ranges from the original scan.
+While inline frames can still move, a fixed declaration or explicit access
+overlapping the ordinary storage budget disables this extra removal for
+the program. An incomplete inventory also keeps the captures. The
+[integration cases](../../../tests/mir6502_parameter_homes.rs) check
+address exposure, fixed declarations, decoded reads and opaque assembly.
+The [VM cases](../../../tools/vm-runtime-tests/tests/home_admission.rs)
+check argument order, a read at `$3003` and the `SArgs` boundary.
+
+All three scheduled runs matched the established XEX byte for byte with
+one materialization and no fallback. Each renderer was 265 bytes and made
+7,680 correct writes. The fixed screen took 3,809,695 cycles. Graphics(24)
+took 3,900,604 cycles at each origin. Both complete runners reproduced the
+experimental size reductions.

@@ -184,6 +184,15 @@ impl MaterializeLayout {
         self.origin >= 0x0100
     }
 
+    // A declaration can reserve a byte even if its last access went away.
+    pub(super) fn inline_storage_observed(&self, ranges: &[(u16, u16)]) -> bool {
+        let overlaps = |start, size| self.ordinary_bounds.may_overlap(self.origin, start, size);
+        ranges.iter().any(|&(start, size)| overlaps(start, size))
+            || self.globals.iter().any(|(_, backing, _, size)| {
+                matches!(backing, MirGlobalBacking::Absolute(start) if overlaps(*start, *size))
+            })
+    }
+
     /// Exact fixed RAM backing only; ordinary/virtual placement is not evidence.
     pub(super) fn fixed_zero_page_address(&self, mem: &MirMem) -> Option<u16> {
         let address = match mem {
