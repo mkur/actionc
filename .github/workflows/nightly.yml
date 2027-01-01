@@ -77,6 +77,21 @@ jobs:
         if: matrix.all_modes == true
         run: python tools/smoke-nightly.py --bin-dir target/${{ matrix.target }}/release --target ${{ matrix.target }} --expect-channel nightly --expect-commit ${{ github.sha }} --all-modes
 
+      - name: Build standalone Atari demos
+        if: runner.os == 'Linux'
+        run: |
+          python tools/build-demos.py --check-readme
+          python tools/build-demos.py --compiler target/${{ matrix.target }}/release/actionc --commit ${{ github.sha }}
+
+      - name: Upload Atari demos
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: actionc-nightly-demos
+          path: build/demos/actionc-demos.zip
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Package nightly build
         run: python tools/package-nightly.py --target ${{ matrix.target }} --bin-dir target/${{ matrix.target }}/release --output-dir build/nightly
 
@@ -101,6 +116,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Check whether publication is needed
         id: publication
         shell: bash
@@ -122,7 +142,7 @@ jobs:
           echo "reason=$reason" >> "$GITHUB_OUTPUT"
           echo "$reason"
 
-      - name: Download matrix archives
+      - name: Download compiler and demo archives
         if: steps.publication.outputs.publish == 'true'
         uses: actions/download-artifact@v4
         with:
@@ -143,11 +163,12 @@ jobs:
         if: steps.publication.outputs.publish == 'true'
         shell: bash
         run: |
-          mapfile -t release_assets < <(find build/nightly-release -maxdepth 1 -type f -print | sort)
-          if [[ ${#release_assets[@]} -ne 6 ]]; then
-            echo "expected exactly 6 prepared release assets" >&2
-            exit 1
-          fi
+          # Publish exactly the files validated by prepare-nightly-release.py.
+          (cd build/nightly-release && sha256sum --strict --check SHA256SUMS)
+          release_assets=(build/nightly-release/SHA256SUMS)
+          while read -r _ name; do
+            release_assets+=("build/nightly-release/$name")
+          done < build/nightly-release/SHA256SUMS
 
           release_title="actionc nightly (${GITHUB_SHA:0:12})"
           if gh release view nightly >/dev/null 2>&1; then

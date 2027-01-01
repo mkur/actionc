@@ -4,7 +4,7 @@ Use **actionc** to compile Action! games, graphics demos and applications on
 Windows, macOS or Linux. Run them on a real Atari or in an emulator.
 **No Action! cartridge required.**
 
-[Download](#download) · [Your first program](#your-first-program) · [Programmer’s Manual](#programmers-manual) · [Examples](#examples) · [View on GitHub](https://github.com/mkur/actionc#readme)
+[Download](#download) · [Run a demo](#run-a-demo) · [Your first program](#your-first-program) · [Programmer’s Manual](#programmers-manual) · [Examples](#examples) · [View on GitHub](https://github.com/mkur/actionc#readme)
 
 | [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | [Mr. Robot](samples/mr-robot/README.md) | [VBXE ray tracer](samples/vbxe/README.md) |
 |:---:|:---:|:---:|
@@ -26,6 +26,26 @@ You can also [build the tools from source](docs/DEVELOPMENT.md).
 [mac-arm]: https://github.com/mkur/actionc/releases/download/nightly/actionc-nightly-aarch64-apple-darwin.tar.gz
 [mac-intel]: https://github.com/mkur/actionc/releases/download/nightly/actionc-nightly-x86_64-apple-darwin.tar.gz
 [linux]: https://github.com/mkur/actionc/releases/download/nightly/actionc-nightly-x86_64-unknown-linux-musl.tar.gz
+
+## Run a demo
+
+Download an XEX and load it on your Atari or in an emulator with BASIC
+disabled. You can try these demos without installing the compiler.
+For Spheres, [enable VBXE](samples/vbxe/README.md).
+
+<!-- demos:start -->
+
+[Download all demos (ZIP)](https://github.com/mkur/actionc/releases/download/nightly/actionc-demos.zip)
+
+| Demo source | Hardware | Download |
+|---|---|---|
+| [Kefrens Bars](samples/demoscene/kefrens.act) | Atari XL/XE | [kefrens.xex](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
+| [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Atari XL/XE | [unlimited-bobs.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs.xex) |
+| [Plasma](samples/demoscene/plasma.act) | Atari XL/XE | [plasma.xex](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
+| [Landscape](samples/graphics/landscape.act) | Atari XL/XE | [landscape.xex](https://github.com/mkur/actionc/releases/download/nightly/landscape.xex) |
+| [Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) | VBXE FX 1.2x | [spheres_raytracer.xex](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex) |
+
+<!-- demos:end -->
 
 ## Your first program
 
