@@ -1,0 +1,39 @@
+MODULE REUSE_BENCH
+USE OPTIONS AS O
+BYTE seed=$06FF
+BYTE ARRAY out=$0600
+PROC Done=$07F0()
+
+BYTE FUNC Increment(BYTE n)
+  ; count first
+RETURN(n+1)
+
+BYTE FUNC Other(BYTE n)
+  ; count second
+RETURN(n+1)
+
+CARD FUNC Wider(BYTE n)
+  ; count first
+RETURN(CARD(n)+1)
+
+PROC Main()
+  ; counters
+  LET item=O.Option<BYTE>.SOME(seed)
+  LET a=O.Map(item,@Increment)
+  LET b=O.Map(item,@Other)
+  LET c=O.Map(item,@Wider)
+  CASE a OF
+    WHEN O.Option<BYTE>.SOME(n) THEN out(0)=BYTE(n)
+    WHEN O.Option<BYTE>.NONE THEN out(0)=0
+  ESAC
+  CASE b OF
+    WHEN O.Option<BYTE>.SOME(n) THEN out(1)=BYTE(n)
+    WHEN O.Option<BYTE>.NONE THEN out(1)=0
+  ESAC
+  CASE c OF
+    WHEN O.Option<CARD>.SOME(n) THEN out(2)=BYTE(n)
+    WHEN O.Option<CARD>.NONE THEN out(2)=0
+  ESAC
+  Done()
+RETURN
+ENDMODULE

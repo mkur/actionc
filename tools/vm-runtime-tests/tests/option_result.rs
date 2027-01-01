@@ -265,3 +265,6 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
         }
     }
 }
+
+#[path = "support/option_result_cost.rs"]
+mod cost;

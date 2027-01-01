@@ -1,0 +1,38 @@
+MODULE TRANSLATE_BENCH
+USE RESULTS AS R
+BYTE seed=$06FF,success=$600
+CARD output=$601
+PROC Done=$07F0()
+
+CARD FUNC Convert(BYTE code)
+  ; count first
+RETURN(CARD(code)+256)
+
+R.Result<BYTE,CARD> FUNC Direct(R.Result<BYTE,BYTE> item)
+  CASE item OF
+    WHEN R.Result<BYTE,BYTE>.OK(n) THEN RETURN(R.Result<BYTE,CARD>.OK(n))
+    WHEN R.Result<BYTE,BYTE>.ERROR(e) THEN RETURN(R.Result<BYTE,CARD>.ERROR(Convert(e)))
+  ESAC
+
+R.Result<BYTE,CARD> FUNC Indirect(R.Result<BYTE,BYTE> item CARD FUNC POINTER apply(BYTE code))
+  CASE item OF
+    WHEN R.Result<BYTE,BYTE>.OK(n) THEN RETURN(R.Result<BYTE,CARD>.OK(n))
+    WHEN R.Result<BYTE,BYTE>.ERROR(e) THEN RETURN(R.Result<BYTE,CARD>.ERROR(apply(e)))
+  ESAC
+
+R.Result<BYTE,CARD> FUNC Wrapped(R.Result<BYTE,BYTE> item)
+RETURN(R.MapError(item,@Convert))
+
+PROC Main()
+  R.Result<BYTE,BYTE> item
+  ; counters
+  IF seed<128 THEN item=R.Result<BYTE,BYTE>.OK(seed)
+  ELSE item=R.Result<BYTE,BYTE>.ERROR(seed) FI
+  LET answer=R.MapError(item,@Convert)
+  CASE answer OF
+    WHEN R.Result<BYTE,CARD>.ERROR(e) THEN success=0 output=e
+    WHEN R.Result<BYTE,CARD>.OK(n) THEN success=1 output=n
+  ESAC
+  Done()
+RETURN
+ENDMODULE
