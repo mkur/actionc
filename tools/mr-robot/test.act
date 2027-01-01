@@ -9,6 +9,9 @@ BYTE command,previous,x,y
 PLAY.TickInput input
 
 PROC Done()
+  ; The VM and replay tools stop here after each command.
+  ; A NOP keeps the optimizer from removing this empty call.
+  [$EA]
 RETURN
 
 PROC Main()

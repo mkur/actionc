@@ -152,17 +152,9 @@ fn qualify(name: &str) {
                 for origin in [0x3000, 0x3023, 0x41C7] {
                     let mut controls = None;
                     let mut baseline_size = None;
-                    for stage in 0..=3 {
-                        let mut config = mir6502::Mir6502Config::optimized();
-                        config.enable_pointer_call_retention = stage > 0;
-                        config.enable_pointer_loop_retention = stage > 1;
-                        config.enable_pointer_promotion = stage > 2;
-                        if name == "pointer_retention.act" {
-                            // Start ScanFixed with an inline cursor so promotion has a candidate.
-                            config.enable_acyclic_call_homes = false;
-                        }
+                    let mut build = |config: &mir6502::Mir6502Config, stage: &str| {
                         let output = mir6502::generate_output_with_config_and_runtime(
-                            &nir, origin, &config, runtime,
+                            &nir, origin, config, runtime,
                         )
                         .unwrap();
                         let image = codegen::format_load_file(&output);
@@ -172,6 +164,24 @@ fn qualify(name: &str) {
                         } else {
                             lf_images.insert(key, image);
                         }
+                        output
+                    };
+                    let mut base = mir6502::Mir6502Config::optimized();
+                    if name == "pointer_retention.act" {
+                        // Start ScanFixed with an inline cursor so promotion has a candidate.
+                        base.enable_acyclic_call_homes = false;
+                    } else if runtime == Runtime::Standalone {
+                        // Only the unmodified preset selects callee-first placement.
+                        // Execute it too, then hold placement fixed for cost comparisons.
+                        exercise(&build(&base, "preset"));
+                        base.enable_address_outlining = false;
+                    }
+                    for stage in 0..=3 {
+                        let mut config = base.clone();
+                        config.enable_pointer_call_retention = stage > 0;
+                        config.enable_pointer_loop_retention = stage > 1;
+                        config.enable_pointer_promotion = stage > 2;
+                        let output = build(&config, &stage.to_string());
                         let measured = exercise(&output);
                         if stage == 3
                             && name == "pointer_retention.act"
@@ -419,12 +429,9 @@ fn direct_destination_and_guarded_label_keep_ordered_writes() {
             symbols::routine_address(&listing, "MACHINE.Label"),
             &[3, 0xfe, 0x78],
         );
-        assert_eq!(
-            traffic.1,
-            [
-                0x78fe, 0x78ff, 0x78fe, 0x7900, 0x78fe, 0x7901, 0x78fe, 0x7902, 0x78fe
-            ]
-        );
+        // Label captures text(0) once as the FOR limit. Each subsequent
+        // read fetches the next character, including the page crossing.
+        assert_eq!(traffic.1, [0x78fe, 0x78ff, 0x7900, 0x7901, 0x7902]);
         let writes: Vec<_> = vm
             .bus()
             .events()

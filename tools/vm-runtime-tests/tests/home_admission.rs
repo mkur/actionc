@@ -196,15 +196,29 @@ fn check_lipsum_text_reads(
 fn check_lipsum_at_origin(program: &actionc::nir::NirProgram, stock_display: bool, origin: u16) {
     const SCREEN: u16 = 0x6000;
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        for enable_parameter_home_selection in [false, true] {
+        let preset = Mir6502Config {
+            initial_error_handler_exits: stock_display,
+            ..Mir6502Config::optimized()
+        };
+        // Changing a pass switch opts Standalone out of callee-first placement.
+        // Hold placement fixed when checking direct text reads with parameter
+        // homes off and on. Also render the unmodified Standalone preset,
+        // whose layout can retain the parameter.
+        let comparisons = [false, true].map(|enable_parameter_home_selection| {
             let config = Mir6502Config {
                 enable_parameter_home_selection,
-                initial_error_handler_exits: stock_display,
-                ..Mir6502Config::optimized()
+                enable_address_outlining: runtime != Runtime::Standalone,
+                ..preset.clone()
             };
+            (config, true)
+        });
+        let standalone = (runtime == Runtime::Standalone).then_some((preset, false));
+        for (config, check_direct_reads) in comparisons.into_iter().chain(standalone) {
             let output = mir6502::generate_output_with_config_and_runtime(program, origin, &config, runtime)
                 .unwrap_or_else(|errors| panic!("{runtime:?} at ${origin:04X}: {errors:?}"));
-            check_lipsum_text_reads(program, &output);
+            if check_direct_reads {
+                check_lipsum_text_reads(program, &output);
+            }
             let poke = match runtime {
                 Runtime::ActionCart => 0xA777,
                 Runtime::Standalone => output

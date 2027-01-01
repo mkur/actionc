@@ -609,16 +609,11 @@ fn check_guarded_reads(compiled: &CompiledProgram, listing: &str) {
             ram.map(address + 1, &data).unwrap();
         }
         for (name, start) in [("Print", 0), ("PrintFname", 2)] {
-            let mut expected = vec![];
+            // Both routines capture s(0) once as the FOR limit, even
+            // when the first index already exceeds the string length.
+            let mut expected = vec![Event::Read(address)];
             for (i, &byte) in data.iter().enumerate().skip(start) {
-                expected.extend([
-                    Event::Read(address),
-                    Event::Read(address + 1 + i as u16),
-                    Event::Output(byte),
-                ]);
-            }
-            if len != 255 {
-                expected.push(Event::Read(address));
+                expected.extend([Event::Read(address + 1 + i as u16), Event::Output(byte)]);
             }
             trace.events.clear();
             vm = machine::call(
@@ -665,7 +660,15 @@ fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
             for (label, width) in [("param_InputLine_string", 2), ("param_InputLine_maxlen", 1), ("param_InputLine_curpos", 1)] {
                 assert_zp_home(&listing, label, width);
             }
-            assert_zp_home(&listing, "local_PopUp_d", 1);
+            // The saved menu position must survive Range. The cartridge
+            // puts d in zero page. Standalone keeps it in ordinary storage
+            // and uses zero page for ch. Check both redraws below.
+            assert_zp_home(&listing, "local_PopUp_ch", 1);
+            if runtime == Runtime::ActionCart {
+                assert_zp_home(&listing, "local_PopUp_d", 1);
+            } else {
+                assert!(listing.lines().any(|line| line == "local_PopUp_d:"));
+            }
             assert!(listing.lines().any(|line| line == "param_PopUp_c:"));
             let base = assert_zp_home(&listing, "param_Range_s", 2);
             assert_eq!(assert_zp_home(&listing, "param_Range_max", 1), base + 2);
