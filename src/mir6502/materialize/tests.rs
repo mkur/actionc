@@ -1,6 +1,8 @@
 use super::*;
 #[path = "block_local_spill_tests.rs"]
 mod block_local_spill_tests;
+#[path = "limit_register_tests.rs"]
+mod limit_register_tests;
 #[path = "word_result_proof_tests.rs"]
 mod word_result_proof_tests;
 #[path = "direct_word_result_tests.rs"]

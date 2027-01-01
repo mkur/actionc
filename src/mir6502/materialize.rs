@@ -60,6 +60,7 @@ pub(super) mod loop_motion;
 mod defs;
 mod dynamic_loops;
 mod byte_limits;
+mod limit_register;
 mod flags;
 mod home_census;
 mod indexes;
@@ -1918,6 +1919,9 @@ fn finish_core_callee_tail(
     }
     if config.enable_peepholes && config.enable_private_memory_shifts {
         memory_shifts::run_program(program, &layout, peephole_stats)?;
+    }
+    if config.enable_peepholes {
+        limit_register::select(program, &layout, peephole_stats);
     }
     let zp_before = trace.snapshot("before-zp-remapping", program);
     let zero_page_remaps = spills::lower_block_local_byte_spills_to_zero_page_traced(

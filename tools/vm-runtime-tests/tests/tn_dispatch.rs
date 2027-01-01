@@ -520,6 +520,7 @@ fn standalone_tn_toggles_tags_updates_panel_counts_and_copies_files() {
     .unwrap();
     check_placement_image(&compiled, false);
     check_instr_reads(&compiled);
+    window::check_borders(&compiled);
     menus::check_range(&compiled, load_tn);
     panels::check(&compiled, false);
     directory::check(&compiled, load_tn);
@@ -964,6 +965,7 @@ mod selection;
 #[ignore = "requires a captured standalone TN image"]
 fn standalone_selected_directory_panels_and_copy() {
     let compiled = selection::image("tn-standalone");
+    window::check_borders(&compiled);
     directory::check(&compiled, load_tn);
     panels::check(&compiled, false);
     copy::check(&compiled, false);

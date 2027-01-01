@@ -1,8 +1,57 @@
-//! Observation only. Infer Y on the reachable edges of a closed instruction
-//! fragment. Run an unchanged object twice, skipping proven loads in the VM.
+//! Check the screen writes of TN Window. The separate Y experiment below
+//! replays a historical image twice, skipping proven loads in the VM.
 use super::{Direct, load_tn, machine, routine_address, selection};
 use actionc_vm::{BusAccess, CompilerVm, VmRunHooks};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The top, sides and bottom use successive captured limits. Their loop
+/// bodies advance an indirect screen pointer and must keep the bound intact.
+pub(super) fn check_borders(compiled: &actionc::compiler::CompiledProgram) {
+    let listing = compiled.source_listing();
+    let init = routine_address(&listing, "Init");
+    let window = routine_address(&listing, "Window");
+    for (dx, dy) in [(1, 1), (2, 2), (12, 6), (37, 4)] {
+        let mut vm = load_tn(compiled);
+        let base = 0x8000u16;
+        vm.bus_mut()
+            .ram_mut()
+            .map(0x58, &base.to_le_bytes())
+            .unwrap();
+        vm = machine::call(vm, &mut Direct, init, &[]);
+        vm.bus_mut().add_watch_range(actionc_vm::AddressRange {
+            start: base,
+            end: base + 959,
+        });
+        vm = machine::call(vm, &mut Direct, window, &[2, 3, dx, dy]);
+        let writes = vm
+            .bus()
+            .events()
+            .iter()
+            .filter(|e| e.access == BusAccess::Write && (base..base + 960).contains(&e.address))
+            .map(|e| (e.address, e.value))
+            .collect::<Vec<_>>();
+
+        let (w, h) = (u16::from(dx), u16::from(dy));
+        let top = base + 3 * 40 + 2;
+        let bottom = top + h * 40;
+        let mut expected = Vec::new();
+        // Clear the rectangle, then draw the frame in Atari screen codes.
+        for y in 0..=h {
+            expected.extend((0..=w).rev().map(|x| (top + y * 40 + x, 0)));
+        }
+        expected.push((top, 81));
+        expected.extend((1..w).map(|x| (top + x, 82)));
+        expected.push((top + w, 69));
+        for y in 1..h {
+            let left = top + y * 40;
+            expected.extend([(left, 124), (left + w, 124)]);
+        }
+        expected.push((bottom, 90));
+        expected.extend((1..w).map(|x| (bottom + x, 82)));
+        expected.push((bottom + w, 67));
+        assert_eq!(writes, expected, "Window dx={dx} dy={dy}");
+    }
+}
 
 fn candidates(code: &[u8]) -> BTreeMap<usize, bool> {
     let mut incoming = BTreeMap::<usize, Option<u8>>::new();
