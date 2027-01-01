@@ -1,16 +1,17 @@
 # Compile-time generators implementation plan
 
-**Status — slices 0–7 implemented.** The modern profile supports generated
-initializers and read-only arrays across targets. Initialized `AT` placement
+**Status — slices 0–7 implemented, slices 8–12 planned.** The modern
+profile supports generated initializers and read-only arrays across
+targets. Initialized `AT` placement
 uses Atari XEX records. The [Mode D demo](../../samples/demoscene/kefrens.act)
 loads a 294-byte display list and two 256-byte sine tables directly.
 See the [measurements](../KEFRENS_MODE_D.md#timing-and-checks) and
 [placement tests](../../tests/placed_arrays.rs).
 
-The [design note](COMPILE_TIME_GENERATORS_DESIGN.md)
-defines the language and the two examples. This plan separates generator
-evaluation, read-only storage and Atari placement so each can be tested
-on its own. Each slice should leave existing programs working.
+The [design note](COMPILE_TIME_GENERATORS_DESIGN.md) defines the language
+and the two examples. The next step is [inferred array lengths](COMPILE_TIME_GENERATORS_DESIGN.md#inferred-array-lengths).
+Start with [ordinary literal lists](#8-infer-the-count-of-ordinary-literal-lists).
+Slices 0–7 describe the original explicit-bound implementation.
 
 ## Delivery order
 
@@ -24,9 +25,14 @@ on its own. Each slice should leave existing programs working.
 | 5. Atari load segments | 0 | The writer and artifact tools handle disjoint images with relocations. |
 | 6. Initialized placement | 4, 5 | Literal arrays support `AT`. Combine with 2 for the placed display list. |
 | 7. Kefrens Mode D | 2, 3, 4, 6 | Remove the two startup builders in separate changes and qualify the demo. |
+| 8. Ordinary literal lists | 7 | `ELEMENTS` and `SIZEOF` fold without changing the array's storage or rebinding rules. |
+| 9. Generated and read-only lists | 8 | Expand once and give an unplaced array the same layout as one with the exact written count. |
+| 10. Initialized placement | 9 | An inferred `AT` array owns a checked range including its last byte. |
+| 11. Queries across declarations | 8–10 | Resolve dependent counts once and diagnose cycles while allowing self-addresses. |
+| 12. Kefrens and the manual | 11 | Drop the redundant counts and preserve the standalone XEX. |
 
-Compatibility mode and existing identifier uses are preserved. Modern
-mode enables all four features without an additional CLI switch.
+Keep compatibility mode and existing identifier uses unchanged. Use the
+modern profile without adding a CLI switch. Commit each slice separately.
 
 ## 0. Establish the comparisons
 
@@ -238,7 +244,151 @@ repeat/fetch limits. Measure XEX size and cycle maxima after each change.
 Check PAL and NTSC before publishing visual or timing claims in
 `docs/KEFRENS_MODE_D.md`.
 
-## Validation and release
+## 8. Infer the count of ordinary literal lists
+
+**First case.** For `CARD ARRAY goals=[250 600 900]`, check that
+`ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6. Compare the
+compiled program with one that uses the constants 3 and 6 and keeps
+the same declaration.
+
+- In [semantic analysis](../../src/semantic.rs), share the decision
+  between `validate_predeclared_var` and ordinary declaration analysis.
+  Select modern one-dimensional scalar arrays with a bracketed list
+  and no written bound. Start with ordinary writable lists. Leave
+  parameters, address views, strings, records, multidimensional arrays
+  and declarations without a list on their existing paths. A written
+  bound that fails to resolve must still produce an error.
+- Record the validated initial element count by `SymbolId`. Give
+  `layout_elements` and `layout_size_of` one lookup that also handles
+  declared bounds. Use the target element width and checked arithmetic.
+  Keep the original backing count after reassignment. Never use that
+  count as proof of the capacity of a rebound pointer.
+- Keep this count separate from the bound used by
+  [array write checks](../../src/semantic/array_places.rs) and
+  [descriptor layout](../../src/nir/lowerer.rs). Simply inserting it
+  into `array_lengths` would forbid rebinding short byte arrays and
+  could add a two-byte size word. Preserve the existing SemIR storage
+  form and use the validated list for the backing image.
+
+**Exit check.** Rebind `BYTE ARRAY colors=[2 4 6]` to another buffer.
+Verify that indexing uses the new base and both queries still give 3.
+Cover local and global arrays, the 256/257-byte boundary, word descriptors
+and [native automatic backing](../../tests/native_execution_gaps.rs).
+Keep zero fill for `BYTE ARRAY padded(4)=[1 2]` and the existing errors
+for queries on an uninitialized pointer cell.
+
+## 9. Infer generated and read-only lengths in one expansion
+
+1. In [the generator evaluator](../../src/semantic/ir/generators.rs),
+   separate the optional exact count from the maximum output capacity.
+   Infer only when the source omits the bound. Diagnose an invalid
+   explicit bound. Retain the module, rank, element type and profile
+   checks. Keep initialized `AT` declarations explicit until slice 10.
+2. Send literals, constants, selectors and yields through `Output::append`.
+   Check capacity before each append using the element width and the
+   65,535-byte image limit. Share the existing 1,000,000-unit work budget
+   across the list. A call may yield nothing. Reject an empty final
+   expansion. With a written count, keep the first excess item and the
+   closing bracket as the diagnostic sites for long and short lists.
+3. Validate the completed list before publishing the count and expansion
+   together. In [SemIR](../../src/semantic/ir.rs), use the existing typed
+   count expression for the inferred bound. Generated and `CONST` arrays
+   follow the storage rules for an explicit bound of that value.
+   Reuse the checked elements in both lowering paths. No counting pass,
+   runtime counter or new NIR operation is needed.
+
+**Exit check.** Replace the omitted-bound rejection cases in
+[generator tests](../../tests/compile_time_generators.rs) and
+[placement tests](../../tests/placed_arrays.rs) with positive cases for
+`a=[Pair(3)]` and `CONST BYTE ARRAY a=[1]`. Compare explicit and inferred
+mixed lists with repeated calls, a zero-yield call and self-selectors.
+Check 65,535 bytes and 32,767 words, then one extra element of each type.
+Keep the smaller target limits, failed expansions and work exhaustion
+covered independently. Compare lowered and optimized NIR with the
+explicit form, including symbolic offsets and descriptor sizes.
+
+## 10. Validate placed images after the count is known
+
+- Accept `CONST BYTE ARRAY displayList AT LIST_BASE=[...]` and the
+  mutable form. Confirm that the parser preserves the absent bound and
+  the placement expression. Keep `=address` as a view.
+- In `validate_initializer_elements`, resolve the constant base and
+  check the full byte range after expansion. Use a wide exclusive end
+  and allow exactly 65,536. Retain the XEX restriction on a record
+  starting at `$FFFF`. Publish ownership only for a valid image.
+- Pass the same fixed address, length, backing and relocation facts
+  through SemIR and NIR as for the explicitly sized form. Keep the
+  existing verifier, linker retention and final collision checks.
+
+**Exit check.** Place two bytes at `$FFFE`, then reject a third byte.
+Cover a word crossing the top of memory, adjacent and overlapping
+owners, a legal aliasing view and a conflict with the program or loader.
+Compare fixed load records, maps and listings at two program origins.
+Keep the existing diagnostic on targets without initialized placement.
+
+## 11. Resolve dependent queries without repeating expansion
+
+Named modules currently resolve constants and record layouts before
+binding generator bodies and checking array initializers. A module
+constant such as `CONST N=ELEMENTS(goals)` can therefore request the
+count before the ordinary variable pass reaches `goals`.
+
+- Reuse [declaration dependency resolution](../../src/semantic/declarations.rs)
+  for a requested array extent. Resolve only the required declarations
+  and generator bodies, respecting scope, import visibility and existing
+  forward-reference rules. Reuse completed or failed results when normal
+  declaration traversal reaches the same symbol.
+- Allow `<displayList` and `>displayList` to refer to the backing identity
+  during expansion. Each contributes one byte. A query that needs a
+  count already being computed is a cycle. Report the dependency chain
+  once and discard incomplete results.
+
+**Exit check.** Exercise a later constant, a second array bound and a
+generator argument using a completed inferred count. Cover single-source
+files, named modules, qualified imports and shadowed names. Check direct
+and indirect cycles, including `a=[Fill(ELEMENTS(a))]`. Use a focused
+evaluator counter in the test to confirm repeated queries and lowering
+do not rerun an invocation.
+
+## 12. Simplify Kefrens and publish the syntax
+
+- Build [Kefrens](../../samples/demoscene/kefrens.act) with explicit
+  bounds as the control. Remove `LIST_SIZE`, `PAGE_SIZE` and the three
+  matching bounds. Keep `DATA_BASE`, the offsets, raster and generators
+  unchanged. Compare standalone MIR6502 `-O2` XEX bytes using the same
+  compiler and options. The recorded reference is 1,492 bytes.
+- At `$5000`, require 294 display-list bytes, selectors at offsets 292
+  and 293, and 256-byte tables at `$5500` and `$5700`. At `$6000`, check
+  row address `$6400`, jump target `$6000` and tables at `$6500` and
+  `$6700`. Retain the independent pixel and timing checks.
+- Update [chapter 9](../../manual/chapters/09-arrays.md#generating-a-table),
+  including the `goals` example and the limits paragraph. Show when
+  writing `(256)` is useful to catch a changed sine period. Update the
+  design status and [semantic invariants](../SEMANTIC_INVARIANTS.md#compile-time-generators)
+  as the corresponding behavior lands.
+
+## Validation for slices 8–12
+
+Use focused cases per slice. For local Atari coverage, use the
+[standalone runner](../../tools/test-standalone.py) for registered cases.
+Keep the full runtime matrix in CI. The complete standalone suite remains
+request-only.
+
+| Slice | Focused coverage |
+| --- | --- |
+| 8 | `layout_query_composition`, `native_execution_gaps`, VM `array_rebinding` |
+| 9 | Generator evaluator unit cases, `compile_time_generators` in the compiler and affected Atari, 65816 and 68k VM crates |
+| 10 | `placed_arrays`, `mads_machine_data`, Atari VM `compile_time_generators` |
+| 11 | Named declaration dependency cases, `layout_query_composition`, imported generator cases |
+| 12 | `sample_build_matrix`, Atari VM `kefrens`, affected manual listings |
+
+For changes to shared compiler contracts, include the repository checks
+listed below. Keep the existing explicit fixtures as controls. Explain
+any necessary snapshot change and update the [NIR contract](../NIR_TARGET_SHAPE.md#static-data)
+if a boundary changes. Check LF and CRLF through any changed host-text
+extraction or source instrumentation. Compare binary images exactly.
+
+## Original validation and release for slices 0–7
 
 Run affected tests per slice. The first command covers existing regressions.
 The remaining commands cover generator semantics, emitted data and VM execution.
@@ -281,6 +431,6 @@ cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test kef
 ```
 
 Publish the supported syntax, evaluation limit, diagnostics and target
-matrix in the manual once verified. Keep [future consumers](COMPILE_TIME_GENERATORS_DESIGN.md#future-consumers),
-inferred sizes, symbolic generator arguments, general compile-time functions
-and ROM placement outside this implementation.
+matrix in the manual once verified. [Future consumers](COMPILE_TIME_GENERATORS_DESIGN.md#future-consumers),
+symbolic generator arguments, general compile-time functions and ROM
+placement remain outside this plan.

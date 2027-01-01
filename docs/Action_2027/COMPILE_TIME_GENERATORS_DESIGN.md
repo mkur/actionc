@@ -9,8 +9,8 @@ use ordinary writable storage. [Kefrens Mode D](../../samples/demoscene/kefrens.
 combines `CONST` arrays and `AT` placement in an Atari XEX.
 
 The [implementation plan](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md)
-covers the explicit-bound implementation. [Inferred array lengths](#inferred-array-lengths)
-are a proposed extension for modern Action!.
+covers the explicit-bound implementation. [Slices 8–12](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md#8-infer-the-count-of-ordinary-literal-lists)
+cover the proposed [inferred array lengths](#inferred-array-lengths) for modern Action!.
 
 The first applications are ANTIC display lists and sine tables. A display
 list mixes repeated instructions with a reference to its own address. A
