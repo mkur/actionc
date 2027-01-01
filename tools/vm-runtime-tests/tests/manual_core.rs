@@ -210,6 +210,24 @@ fn check_file(root: &Path, file: &Path, modes: &[CompileMode]) {
 }
 
 #[test]
+fn traditional_load_address_keeps_the_entry_and_data_after_the_launcher() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    check_program(
+        &root,
+        "Chapter 12 SET origin",
+        "SET $E=$4000\nSET $491=$4000\nCARD score=[950]\n\
+         PROC Main()\n  PrintCE(score)\nRETURN\n",
+        "",
+        "950\n",
+        &[
+            CompileMode::Compatibility,
+            CompileMode::Optimized,
+            CompileMode::Mir6502,
+        ],
+    );
+}
+
+#[test]
 fn modern_listings_print_the_documented_results() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manual = root.join("manual");

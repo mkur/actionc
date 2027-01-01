@@ -658,6 +658,33 @@ fn wait_for_key_calls_the_original_entry_at_the_reserved_origin() {
 }
 
 #[test]
+fn classic_split_set_origin_reserves_the_launcher_across_a_page_boundary() {
+    let temp = TestDir::new();
+    let source = write_source(
+        &temp,
+        "split.act",
+        "SET $E=$E6\nSET $F=0\nBYTE scratch\n\
+         SET $E=$FA\nSET $F=$40\nSET $491=$FA\nSET $492=$40\n\
+         CARD score=[950]\nPROC Main()\n  scratch=3\n  PrintCE(score)\nRETURN\n",
+    );
+    for mode in [CompileMode::Compatibility, CompileMode::Optimized] {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let options = CompileOptions::for_mode(mode)
+                .with_runtime(runtime)
+                .with_wait_for_key(true);
+            let waiting = compile_file(&source, &options).unwrap();
+            assert_eq!(waiting.origin(), 0x40FA);
+            assert_eq!(waiting.run_address(), 0x40FA);
+            // The launcher crosses into page $41, followed by score and then Main.
+            let bytes = waiting.object_bytes();
+            assert_eq!(&bytes[6 + 17..6 + 19], &950u16.to_le_bytes());
+            assert_eq!(&bytes[7..9], &0x410Du16.to_le_bytes());
+            assert!(waiting.source_listing().contains("global_scratch = $00E6"));
+        }
+    }
+}
+
+#[test]
 fn origin_precedence_is_consistent_in_all_modes() {
     let temp = TestDir::new();
     let source = write_source(
