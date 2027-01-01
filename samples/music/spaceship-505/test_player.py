@@ -46,7 +46,7 @@ def check(ntsc, demo=None):
         vbxe=first==0x2000
         assert marker==0xffff
         if vbxe:
-            assert first<=last<0x9000
+            assert first<=last<0x9c00  # ANTIC display list
             # Only the revision and idle status are needed to reach SETVBV.
             # Pixel transfers and scanout are outside this player test.
             mem[0xd640:0xd642]=[0x10,0x26]

@@ -10,21 +10,23 @@ enabled, BASIC off and a second POKEY at `$D210`. Without VBXE, the demo
 displays a message and waits for a key. The [standard edition](../../unlimited-bobs.xex)
 runs without the expansion.
 
-![Four VBXE captures showing a broad ribbon, a fiery orbit, swept wings and a tilted vortex](../../docs/images/unlimited-bobs-vbxe.png)
+![Four of the fourteen numbered patterns in Unlimited Bobs for VBXE](../../docs/images/unlimited-bobs-vbxe.png)
 
-The [demo](../demoscene/unlimited-bobs-vbxe.act) builds sixteen tinted
-versions of one 16×16 ball. Each frame, the CPU changes eight source and
-destination addresses. The blitter overlays all eight balls on a hidden
-page, skipping transparent pixels so the old trails remain visible. At
-vertical blank the demo switches the display to that page. ANTIC draws
-the counter beneath it.
+The [demo](../demoscene/unlimited-bobs-vbxe.act) interleaves eight patterns
+made from sine waves with six that follow sampled curves. Each pattern
+gets about 23 seconds, including the closing curtain. Seven patterns play
+per loop of [Spaceship 505](../music/spaceship-505/README.md) by Zzzax.
+ANTIC shows the pattern number and ball count below the picture.
 
-Two fill commands close a curtain from the top and bottom, clearing all
-three pages as they go. Each scene takes 1,020 music ticks including the
-curtain. The four scenes play twice per loop of
-[Spaceship 505](../music/spaceship-505/README.md) by Zzzax.
+The demo widens the SR320 overlay to 336×232 on PAL and 336×216 on NTSC.
+Each frame, the blitter adds sixteen shaded 16×16 balls to one of six pages.
+Transparent pixels leave earlier trails visible. The vertical blank handler
+shows the completed page before playing the next music tick. Two fill
+commands draw the curtain from both edges, clearing each page for reuse.
 
-Build from the repository root with a compiler that includes the new modules.
+Build from the repository root. The [path tables](../demoscene/unlimited-bobs-vbxe-tracks.inc)
+are included. To change the sampled curves, edit the
+[generator](../demoscene/make_bobs_tracks.py) and run it before compiling.
 
 ```sh
 cargo run --release --bin actionc -- --runtime standalone -o unlimited-bobs-vbxe.xex samples/demoscene/unlimited-bobs-vbxe.act
