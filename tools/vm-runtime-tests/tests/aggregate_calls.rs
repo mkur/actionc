@@ -161,3 +161,27 @@ RETURN
     expected[0] = 12;
     support::check(source, &expected);
 }
+
+#[atari_test::case]
+fn aggregate_return_captures_counted_string_literal() {
+    let source = r#"
+TYPE Prefix=[BYTE length,first,last]
+BYTE ARRAY output=$0600
+Prefix FUNC Inspect(STRING path)
+  Prefix part
+  part.length=path(0)
+  part.first=path(1)
+  part.last=path(path(0))
+RETURN(part)
+PROC Main()
+  LET result=Inspect("D:DIGIT.TXT")
+  output(0)=result.length
+  output(1)=result.first
+  output(2)=result.last
+  DO OD
+RETURN
+"#;
+    let mut expected = vec![0xCC; 0x500];
+    expected[..3].copy_from_slice(&[11, b'D', b'T']);
+    support::check(source, &expected);
+}

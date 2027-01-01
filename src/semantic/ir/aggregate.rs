@@ -1050,6 +1050,10 @@ impl IrBuilder<'_> {
                 let capture = self.capture_aggregate_value(scope, &expected, arg);
                 call.preparation.extend(capture.preparation);
                 call.args.push(Self::value_expr(&capture.place));
+            } else if matches!(arg.kind, ExprKind::String(_)) {
+                // A counted literal supplies a static address. It has no read
+                // or call to sequence and needs no scalar preparation home.
+                call.args.push(self.lower_value_for_expected_type(scope, &expected, arg));
             } else {
                 let capture = self.private_value_place(scope, expected.clone(), arg.span);
                 self.aggregate_locals.last_mut().unwrap().purpose = SemDeclarationPurpose::ArgumentCapture;

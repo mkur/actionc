@@ -182,6 +182,10 @@ lifetimes and variant validation. A `SemCall` carries ordered preparation and an
 optional aggregate result place. Classic projects preparation as a compiler-only
 `Prepared` expression, executed at the original expression evaluation point.
 It is not source syntax and must remain visible to call/effect/helper visitors.
+An Action! string literal supplies a static address directly, including
+in calls that prepare other arguments. Evaluating that address has no
+effects. Reading a string pointer from mutable storage still requires
+the ordinary ordered capture.
 
 Logical NIR represents whole-object arguments and returns as `NirValue::Aggregate`
 with a typed place. `NirOp::Call.aggregate_result` names a complete caller-owned

@@ -110,3 +110,31 @@ fn aggregate_direct_semantics_reject_nominal_mismatch_omitted_arguments_and_fore
         );
     }
 }
+
+#[test]
+fn literal_string_address_survives_ordered_argument_preparation() {
+    let source = r#"
+        TYPE Pair=[BYTE a,b]
+        STRING name="AB"
+        Pair FUNC First(STRING left,right)
+          Pair p
+          p.a=left(1) p.b=right(1)
+        RETURN(p)
+        PROC Main() LET v=First("XY",name) RETURN
+    "#;
+    let raw = lower(source);
+    verify_program(&raw).unwrap();
+    let main = raw.routines.last().unwrap();
+    assert!(main.blocks.iter().flat_map(|b| &b.ops).any(|op| matches!(
+        op, NirOp::Call { args,aggregate_result:Some(_),.. }
+        if matches!(args.as_slice(), [NirValue::StaticAddr{..},NirValue::Temp{..}])
+    )));
+    assert_eq!(
+        main.locals
+            .iter()
+            .filter(|v| v.purpose == NirLocalPurpose::ArgumentCapture)
+            .count(),
+        1
+    );
+    verify_program(&optimize_program(&raw).unwrap()).unwrap();
+}
