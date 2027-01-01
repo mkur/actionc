@@ -57,6 +57,35 @@ fn option_values_callbacks_and_eager_defaults() {
 }
 
 #[atari_test::case]
+fn shared_map_preserves_each_callback_and_its_effects() {
+    let source = support::Source::new(
+        "MODULE SHARED
+        USE OPTIONS AS O
+        BYTE x=$600,y=$601,z=$602,left=$603,right=$604,seed=$6FF
+        PROC Done=$7F0()
+        BYTE FUNC Plus(BYTE n)
+          left==+1
+        RETURN(n+1)
+        BYTE FUNC Twice(BYTE n)
+          right==+1
+        RETURN(n+n)
+        PROC Main()
+          left=0 right=0
+          LET item=O.Option<BYTE>.SOME(seed)
+          x=O.UnwrapOr(O.Map(item,@Plus),0)
+          y=O.UnwrapOr(O.Map(item,@Twice),0)
+          z=O.UnwrapOr(O.Map(item,@Plus),0)
+          Done()
+        RETURN
+        ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 7, 5).0, [8, 14, 8, 2, 1], "{goal:?}");
+    }
+}
+
+#[atari_test::case]
 fn invalid_option_faults_before_calling_map() {
     check_invalid_tag(
         "MODULE INVALID
