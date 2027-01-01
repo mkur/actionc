@@ -2,6 +2,12 @@
 
 **Programmer’s Manual for Atari 8-bit computers · Preview edition**
 
+[Read the PDF](actionc-manual.pdf) for a printable book with bookmarks and
+a clickable contents page. For a searchable offline copy, save the
+[HTML edition](actionc-manual.html) and open it in a browser. On GitHub,
+use **Download raw file** to save the HTML. It includes the illustrations
+and fonts.
+
 Start with [the greeting on the cover](guide.md), then
 [read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard). Use
 `actionc --wait-for-key` with the default MIR6502 mode and standalone runtime.
@@ -52,10 +58,12 @@ font installation or separate typesetting installation.
 | `python manual/build.py all` | Validate and write both files |
 | `python -B -m unittest discover -s manual` | Test links, fonts, embedded assets, line endings and the Chapter 6 arithmetic |
 
-Open the single HTML file directly in a browser. Use Find to search the
-entire book, including the code. The A4 PDF has bookmarks and a clickable
-contents list. The [manual workflow](../.github/workflows/manual.yml) builds
-both files as a downloadable preview artifact on changes to the manual.
+The [manual workflow](../.github/workflows/manual.yml) builds both files
+for review when the manual changes. To refresh the copies in the repository,
+commit the source changes first so the book links to the correct revision.
+Run `python manual/build.py all`, review the results, then copy
+`actionc-manual.pdf` and `actionc-manual.html` from `build/manual/` into
+`manual/` and commit both together.
 
 ## Design and type
 

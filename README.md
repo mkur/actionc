@@ -114,16 +114,17 @@ with Action!.
 
 ## Programmer’s Manual
 
-<a href="manual/guide.md"><img align="right" width="116" src="docs/images/manual-cover.png" alt="Modern Action! — Programmer’s Manual"></a>
+<a href="manual/actionc-manual.pdf"><img align="right" width="116" src="docs/images/manual-cover.png" alt="Modern Action! — Programmer’s Manual (PDF)"></a>
+
+**[Read the PDF](manual/actionc-manual.pdf)** · [Offline HTML](manual/actionc-manual.html)
+
+Both editions are in the `manual/` folder. On GitHub, choose
+**Download raw file** on the HTML page, then open the saved file in a browser.
 
 Start with [the first program](manual/guide.md) in **Modern Action!**.
 [Part II](manual/contents.md#part-ii-the-core-language) covers the core language.
 [Part III](manual/advanced.md) covers advanced types, generic routines,
 error handling and modules.
-
-For the **HTML and PDF** preview, open the latest successful [manual build](https://github.com/mkur/actionc/actions/workflows/manual.yml)
-and download the `actionc-manual` artifact. You can also
-[build both editions locally](manual/README.md#build-the-preview).
 
 [Command reference](USAGE.md) · [Tutorials and documentation](docs/README.md)
 
