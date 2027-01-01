@@ -1,6 +1,6 @@
 # Compile-time generators for Action!
 
-**Implemented in the modern profile with explicit bounds.** A typed `GENERATOR` produces a sequence.
+**Implemented in the modern profile.** A typed `GENERATOR` produces a sequence.
 Each `YIELD` contributes one value. The first consumer is a bracketed array
 initializer, which runs the generator during compilation. The
 [writable display list](../../fixtures/runtime/compile_time_generators.act)
@@ -9,8 +9,7 @@ use ordinary writable storage. [Kefrens Mode D](../../samples/demoscene/kefrens.
 combines `CONST` arrays and `AT` placement in an Atari XEX.
 
 The [implementation plan](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md)
-covers the explicit-bound implementation. [Slices 8–12](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md#8-infer-the-count-of-ordinary-literal-lists)
-cover the proposed [inferred array lengths](#inferred-array-lengths) for modern Action!.
+covers the evaluator, storage and [inferred array lengths](#inferred-array-lengths).
 
 The first applications are ANTIC display lists and sine tables. A display
 list mixes repeated instructions with a reference to its own address. A
@@ -20,7 +19,7 @@ cheap to use at run time as handwritten data.
 | Question | Language feature | Independent choice |
 | --- | --- | --- |
 | How are the elements produced? | `GENERATOR` and `YIELD` | Mix generated values and ordinary initializer items. |
-| How many elements are there? | Optional bound (proposed) | Infer the count from the expanded list or specify it explicitly. |
+| How many elements are there? | Optional bound | Infer the count from the expanded list or specify it explicitly. |
 | May the program change them? | `CONST` on an array | Omit it for a writable table. |
 | Where do the elements live? | `AT` on initialized storage | Omit it to let the normal layout choose. |
 
@@ -40,8 +39,7 @@ USE ATARI.ANTIC
 
 CONST CARD DATA_BASE=$5000
 CONST CARD LIST_BASE=DATA_BASE, LINE_BASE=DATA_BASE+$0400
-CONST BYTE BLANKS=3, ROWS=96
-CONST CARD LIST_SIZE=BLANKS+3*ROWS+3
+CONST BYTE ROWS=96
 
 BYTE GENERATOR RepeatedRows(BYTE count, CARD screen)
   BYTE i
@@ -52,7 +50,7 @@ BYTE GENERATOR RepeatedRows(BYTE count, CARD screen)
   OD
 RETURN
 
-CONST BYTE ARRAY displayList(LIST_SIZE) AT LIST_BASE=[
+CONST BYTE ARRAY displayList AT LIST_BASE=[
   ANTIC.BLANK_8 ANTIC.BLANK_8 ANTIC.BLANK_8
   RepeatedRows(ROWS,LINE_BASE)
   ANTIC.JVB <displayList >displayList
@@ -117,8 +115,8 @@ Each call starts with fresh locals.
 Kefrens places both tables at page-aligned offsets from `DATA_BASE`.
 
 ```action
-CONST BYTE ARRAY fast(256) AT DATA_BASE+$0500=[SineWave(13,22)]
-CONST BYTE ARRAY slow(256) AT DATA_BASE+$0700=[SineWave(3,46)]
+CONST BYTE ARRAY fast AT DATA_BASE+$0500=[SineWave(13,22)]
+CONST BYTE ARRAY slow AT DATA_BASE+$0700=[SineWave(3,46)]
 ```
 
 ### Integer trigonometry
@@ -200,10 +198,8 @@ plus row on every iteration exceeded that budget in a separate trial.
 
 ## Language contract
 
-Modern Action! currently requires an explicit bound for a generated
-initializer, a `CONST` array or an initialized `AT` array. These forms
-apply to one-dimensional arrays at module scope. The grammar below
-includes the proposed optional bound.
+Generated initializers, `CONST` arrays and initialized `AT` arrays apply
+to one-dimensional arrays at module scope. A bound is optional.
 
 ```text
 generator       := scalar GENERATOR name "(" parameters? ")" body RETURN
@@ -232,22 +228,9 @@ scalar          := BYTE | CHAR | CARD | INT
 
 ### Inferred array lengths
 
-**Proposed.** Omit the bound when the initializer defines the length.
-In Kefrens, this removes `LIST_SIZE` and `PAGE_SIZE` from the declarations.
-
-```action
-CONST BYTE ARRAY displayList AT LIST_BASE=[
-  ANTIC.BLANK_8 ANTIC.BLANK_8 ANTIC.BLANK_8
-  RepeatedRows(ROWS,LINE_BASE)
-  ANTIC.JVB <displayList >displayList
-]
-CONST BYTE ARRAY fast AT DATA_BASE+$0500=[SineWave(13,22)]
-CONST BYTE ARRAY slow AT DATA_BASE+$0700=[SineWave(3,46)]
-```
-
 Count **elements after expansion**. Each literal, constant, address
 selector or executed `YIELD` contributes one element. A call may yield
-none. The list above has three blanks, 288 row bytes and three jump
+none. The Kefrens display list has three blanks, 288 row bytes and three jump
 bytes. Both `ELEMENTS(displayList)` and `SIZEOF(displayList)` give 294.
 Each sine table has 256 elements. Writing `fast(256)` remains useful
 when the algorithm requires a full period. A change to an even stride
@@ -258,9 +241,9 @@ would then produce a compile-time error for a short table.
 | Generated list, `CONST` array or initialized `AT` array | Infer the final count. | Require an exact match. Report the first excess element or a short result at the closing bracket. |
 | Ordinary writable scalar array with a literal list | Infer the count from the list. | Keep existing initialization rules, including zero fill for a short list. |
 
-For example, `CARD ARRAY goals=[250 600 900]` already allocates three
-words. Today the [bound is unspecified](../../manual/chapters/09-arrays.md#declaring-a-buffer).
-Under this proposal `ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
+The [manual’s example](../../manual/chapters/09-arrays.md#declaring-a-buffer)
+`CARD ARRAY goals=[250 600 900]` allocates three words.
+`ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
 Both queries fold at compile time. They describe the original backing
 even if a writable array is later rebound. They give no guarantee about
 the capacity of the new destination.
@@ -384,9 +367,10 @@ and cannot start a record. A record starting earlier can end at `$FFFF`.
    distinguish placement, mutability and extent. Bind an array's identity
    before resolving references to its own backing.
 2. **Semantic analysis and SemIR.** The evaluator uses typed operations
-   with locals keyed by symbol identity. Under the proposal, record the
-   validated count with the expansion by destination symbol. Use that
-   count for layout queries, SemIR and the backing extent. In particular,
+   with locals keyed by symbol identity. Named modules resolve dependencies
+   on array lengths, constants and generator bodies on demand. Record the
+   validated count with the expansion by destination symbol. Reuse it for
+   layout queries, SemIR and the backing extent. For ordinary literal lists,
    preserve [existing rebinding rules](../SEMANTIC_INVARIANTS.md#array-semantics)
    and [descriptor layout](../NIR_TARGET_SHAPE.md#static-data) for previously
    unsized initialized arrays. Knowing their count must never add a

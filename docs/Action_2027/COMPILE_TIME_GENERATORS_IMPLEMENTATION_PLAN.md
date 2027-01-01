@@ -1,6 +1,6 @@
 # Compile-time generators implementation plan
 
-**Status — slices 0–7 implemented, slices 8–12 planned.** The modern
+**Status — slices 0–12 implemented.** The modern
 profile supports generated initializers and read-only arrays across
 targets. Initialized `AT` placement
 uses Atari XEX records. The [Mode D demo](../../samples/demoscene/kefrens.act)
@@ -9,9 +9,9 @@ See the [measurements](../KEFRENS_MODE_D.md#timing-and-checks) and
 [placement tests](../../tests/placed_arrays.rs).
 
 The [design note](COMPILE_TIME_GENERATORS_DESIGN.md) defines the language
-and the two examples. The next step is [inferred array lengths](COMPILE_TIME_GENERATORS_DESIGN.md#inferred-array-lengths).
-Start with [ordinary literal lists](#8-infer-the-count-of-ordinary-literal-lists).
-Slices 0–7 describe the original explicit-bound implementation.
+and the two examples. Slices 0–7 describe the original explicit-bound
+implementation. [Slices 8–12](#8-infer-the-count-of-ordinary-literal-lists)
+add [inferred array lengths](COMPILE_TIME_GENERATORS_DESIGN.md#inferred-array-lengths).
 
 ## Delivery order
 
@@ -328,10 +328,9 @@ Keep the existing diagnostic on targets without initialized placement.
 
 ## 11. Resolve dependent queries without repeating expansion
 
-Named modules currently resolve constants and record layouts before
-binding generator bodies and checking array initializers. A module
-constant such as `CONST N=ELEMENTS(goals)` can therefore request the
-count before the ordinary variable pass reaches `goals`.
+Named modules resolve constants and record layouts before the ordinary
+variable pass. A module constant such as `CONST N=ELEMENTS(goals)` can
+therefore request the count before that pass reaches `goals`.
 
 - Reuse [declaration dependency resolution](../../src/semantic/declarations.rs)
   for a requested array extent. Resolve only the required declarations
@@ -368,6 +367,13 @@ do not rerun an invocation.
   as the corresponding behavior lands.
 
 ## Validation for slices 8–12
+
+The standalone MIR6502 `-O2` builds of Kefrens with explicit and inferred
+bounds produced identical 1,492-byte XEX files. At both data bases the
+display list occupied 294 bytes and each sine table occupied 256 bytes.
+Changing `DATA_BASE` to `$6000` changed all 96 row addresses to `$6400`
+and the final jump to `$6000`. These comparisons cover the load images.
+Runtime and timing checks remain pending for these slices.
 
 Use focused cases per slice. For local Atari coverage, use the
 [standalone runner](../../tools/test-standalone.py) for registered cases.

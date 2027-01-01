@@ -32,8 +32,9 @@ blank instructions and the final jump `41 00 50`. Its two address selectors
 refer to the first element at `$5000`. All 294 bytes fit in one ANTIC
 1 KiB block. The list ends at `$5125`.
 
-`SineWave` produces one period each at `$5500` and `$5700`. The XEX loader
-installs all three arrays. There is no startup loop to build or copy them.
+`SineWave` produces one 256-byte period at each of `$5500` and `$5700`.
+The compiler [counts the elements](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md#inferred-array-lengths)
+in all three initializers. The XEX loader installs the arrays directly.
 `PrepareFrame` advances two byte indices from `fastPhase` and `frame`,
 wrapping as they pass 255. The phase advances per frame are 59 and 1.
 

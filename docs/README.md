@@ -473,7 +473,7 @@ crowding the active reference set.
 
 - [Compile-time generators](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md) -
   `GENERATOR` and `YIELD` for display lists and integer sine tables,
-  `CONST` arrays and initialized Atari XEX placement with `AT`.
+  inferred array lengths, `CONST` arrays and Atari XEX placement with `AT`.
   - [Implementation plan](Action_2027/COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md) -
     compiler changes, validation and the Kefrens Mode D migration.
 - [Signed Q8.8 fixed point](FIXED_POINT_Q8_8.md) - embedded library using INT

@@ -269,14 +269,25 @@ BYTE GENERATOR SineWave(BYTE stride,radius)
   OD
 RETURN
 
-CONST BYTE ARRAY height(32)=[SineWave(8,4)]
+CONST BYTE ARRAY height=[SineWave(8,4)]
 ```
 
 One turn has 256 phases. Starting at zero and adding eight visits
 32 phases before the byte wraps to zero. Each `YIELD` supplies the
-next height. At phase 64, `SIN256(64,4)` gives 4. Adding the radius
+next height. The compiler counts them, so `ELEMENTS(height)` gives 32.
+At phase 64, `SIN256(64,4)` gives 4. Adding the radius
 gives 8, the height in column 8. The Atari loads the finished table.
 It never runs the loop that calculated it.
+
+Write the count when your code needs a particular number of entries.
+For example, a byte index can reach every entry in this table.
+
+```text
+CONST BYTE ARRAY wave(256)=[SineWave(3,46)]
+```
+
+Changing the stride from 3 to 4 would produce only 64 entries.
+The `(256)` makes the compiler catch that mistake.
 
 `SIN256` and `COS256` take a byte phase and amplitude and return a
 signed `INT` rounded to the nearest integer, with ties away from zero.
@@ -296,7 +307,7 @@ Here are two alternative declarations for the same address.
 
 ```text
 BYTE ARRAY heights(32)=$5500
-CONST BYTE ARRAY heights(32) AT $5500=[SineWave(8,4)]
+CONST BYTE ARRAY heights AT $5500=[SineWave(8,4)]
 ```
 
 The first declaration gives a name to bytes already in memory.
@@ -306,13 +317,13 @@ uses two such tables and a generated display list. Its final three
 bytes are `ANTIC.JVB <displayList >displayList`. The last two bytes
 point back to the first instruction.
 
-**Limits.** Use modern Action! and declare a one-dimensional array
-at module scope. Give its count explicitly. The generator and array
-must agree on `BYTE`, `CHAR`, `CARD` or `INT`. You can mix calls,
-literals and address selectors. A generated list, a `CONST` array
-or an initialized `AT` array must supply exactly the declared count
-and occupy 1 to 65,535 bytes. The compiler reports short or long
-lists and stops an initializer after 1,000,000 evaluation steps.
+**Limits.** Declare generated tables, `CONST` arrays and initialized
+`AT` arrays at module scope with one dimension. Use `BYTE`, `CHAR`,
+`CARD` or `INT` and match the generator’s result type to the array.
+The compiler counts literals, address selectors and every value yielded.
+If you write a bound, the final count must match it exactly.
+The complete list must occupy 1 to 65,535 bytes. The compiler stops
+an initializer after 1,000,000 evaluation steps.
 Use constant arguments, scalar locals, arithmetic, tests and loops.
 Runtime calls and reads from changing memory are errors.
 
@@ -327,7 +338,7 @@ tell which memory your own hardware or machine routines use.
 | Declaration | What it provides |
 | --- | --- |
 | `BYTE ARRAY slots(16)` | Space for sixteen bytes, numbered 0 through 15. |
-| `CARD ARRAY goals=[250 600 900]` | Three initial words. The declaration leaves the bound unspecified. |
+| `CARD ARRAY goals=[250 600 900]` | Three words. The compiler counts the values in the list. |
 | `BYTE ARRAY view` | A cell to hold a base address. Supply one before indexing. |
 | `BYTE ARRAY page(256)=$6000` | A view of existing memory starting at `$6000`. |
 
@@ -337,14 +348,19 @@ but `slots` has a fixed address. To make an independent copy,
 use a second buffer and a loop or `SYS.MoveBlock`. For a string,
 use `SYS.SCopy`.
 
-`goals(2)` gives 900. To query the count or size, declare a bound.
+`goals(2)` gives 900. Each `CARD` takes two bytes, so
+`ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
+These numbers describe the original list even if you redirect
+`goals` later. Keep track of the new buffer’s capacity yourself.
+The declaration of `view` gives the compiler no count for either query.
+
+An ordinary writable array can reserve more room than its list fills.
 
 ```text
-CARD ARRAY goals(3)=[250 600 900]
+BYTE ARRAY scores(4)=[5 7]
 ```
 
-Now `ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
-Without the `(3)` the compiler rejects both queries.
+Here `ELEMENTS(scores)` gives 4. The last two bytes start at zero.
 
 ## Syntax and rules
 
@@ -352,7 +368,7 @@ Without the `(3)` the compiler rejects both queries.
 | --- | --- |
 | [`BYTE ARRAY hits(4)=[3 5 2 7]`](#indexing-and-measuring) | Declare four bytes. The first subscript is 0 and the last is 3. |
 | `hits(i)=n` | Replace one element. All other elements keep their values. |
-| `ELEMENTS(hits)` | Count elements in an array with a known bound. |
+| `ELEMENTS(hits)` | Count elements using the written bound or the length of the initial list. |
 | `SIZEOF(hits)` | Count bytes. A `CARD` element uses two. |
 | `BYTE ARRAY values CARD count` | Pass the array and its element count as separate arguments. The routine can change the caller’s elements. |
 | [`CHAR ARRAY initials(4)`](#strings-carry-their-length) | Reserve one byte for the length and three for letters. |
