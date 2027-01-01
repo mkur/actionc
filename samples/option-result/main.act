@@ -1,0 +1,24 @@
+MODULE DIGITS
+USE OPTIONS AS O
+USE SYS
+
+O.Option<BYTE> FUNC Digit(BYTE ch)
+  IF ch<'0 OR ch>'9 THEN RETURN(O.Option<BYTE>.NONE) FI
+RETURN(O.Option<BYTE>.SOME(ch-'0))
+
+CARD FUNC Score(BYTE digit)
+RETURN(CARD(digit)*100)
+
+PROC Show(O.Option<BYTE> digit)
+  CASE O.Map(digit,@Score) OF
+    WHEN O.Option<CARD>.SOME(n) THEN SYS.PrintCE(n)
+    WHEN O.Option<CARD>.NONE THEN SYS.PrintE("No digit")
+  ESAC
+RETURN
+
+PROC Main()
+  Show(Digit('0))
+  Show(Digit('A))
+  Show(Digit('7))
+RETURN
+ENDMODULE

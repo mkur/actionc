@@ -1,0 +1,42 @@
+; Optional values. SOME(0) is present. Construct NONE explicitly.
+MODULE OPTIONS
+
+PUBLIC TYPE Option<T>=VARIANT [NONE SOME [T value]]
+
+PUBLIC Option<U> FUNC Map<T,U>(Option<T> input U FUNC POINTER apply(T item))
+  CASE input OF
+    WHEN Option<T>.SOME(x) THEN RETURN(Option<U>.SOME(apply(x)))
+    WHEN Option<T>.NONE THEN RETURN(Option<U>.NONE)
+  ESAC
+
+PUBLIC Option<U> FUNC AndThen<T,U>(Option<T> input Option<U> FUNC POINTER next(T item))
+  CASE input OF
+    WHEN Option<T>.SOME(x) THEN RETURN(next(x))
+    WHEN Option<T>.NONE THEN RETURN(Option<U>.NONE)
+  ESAC
+
+PUBLIC Option<T> FUNC Filter<T>(Option<T> input BYTE FUNC POINTER keep(T item))
+  CASE input OF
+    WHEN Option<T>.SOME(x) THEN
+      IF keep(x) THEN RETURN(input) FI
+      RETURN(Option<T>.NONE)
+    WHEN Option<T>.NONE THEN RETURN(input)
+  ESAC
+
+; The caller evaluates fallback even when input is present.
+PUBLIC T FUNC UnwrapOr<T>(Option<T> input T fallback)
+  CASE input OF
+    WHEN Option<T>.SOME(x) THEN RETURN(x)
+    WHEN Option<T>.NONE THEN RETURN(fallback)
+  ESAC
+
+PUBLIC BYTE FUNC IsSome<T>(Option<T> input)
+  CASE input OF
+    WHEN Option<T>.SOME(_) THEN RETURN(1)
+    WHEN Option<T>.NONE THEN RETURN(0)
+  ESAC
+
+PUBLIC BYTE FUNC IsNone<T>(Option<T> input)
+RETURN(IsSome(input)=0)
+
+ENDMODULE
