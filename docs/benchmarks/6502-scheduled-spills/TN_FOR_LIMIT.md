@@ -85,6 +85,8 @@ giving a net cost of 876. Repeating at `$2C04` removed this penalty.
 
 ## Recommended fix
 
+See the [implementation plan](../../MIR6502_BLOCK_LOCAL_SPILL_RESERVATION_IMPLEMENTATION_PLAN.md).
+
 Separate the number of live spill cells from the number of bytes needed
 for block-local zero-page scratch. Keep the saved limit in the frame.
 Reserve scratch for spills that can still use it and keep existing scratch,
