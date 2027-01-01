@@ -20,12 +20,13 @@ def expected_writes(raw, tick):
     return result
 
 
-def compile_host(directory, source, mode):
+def compile_host(directory, source, mode, module_path=None):
     path = directory / "host.act"
     path.write_text(source, encoding="ascii")
     compiler = os.environ.get("ACTIONC", ROOT / "target/release/actionc")
     subprocess.run([compiler, "--mode", mode, "--runtime", "standalone",
-                    "--module-path", directory, "-o", path.with_suffix(".xex"), path],
+                    "--module-path", module_path or directory,
+                    "-o", path.with_suffix(".xex"), path],
                    check=True)
     return path.with_suffix(".xex").read_bytes()
 

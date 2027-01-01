@@ -1,7 +1,8 @@
 # Stereo POKEY stream implementation plan
 
-Proposed 2027-01-01. Implement in small commits, one per slice. Qualify on
-Atari 6502 with the standalone runtime.
+Implemented 2027-01-01. Qualified on Atari 6502 with the standalone runtime.
+See the [stream format](../tools/pokey-stream/README.md) and
+[qualification results](#qualification-results).
 
 ## Goal
 
@@ -13,8 +14,8 @@ Changing songs must leave the player source and the VBI unchanged.
 | Owner | Public interface | Responsibility |
 | --- | --- | --- |
 | [`ATARI.POKEY`](../embedded/modules/atari/pokey.act) | `BYTE FUNC DetectStereo()` | Probe the standard second POKEY at `$D210` on explicit request. |
-| `ATARI.POKEY.STREAM` | `Init(BYTE POINTER stream)`, `Tick()`, `Stop()` | Decode one packed stereo stream, handle PAL/NTSC timing and write both chips. |
-| `MUSIC.SPACESHIP505` | `DATA Stream`, `CONST CARD LOOP_TICKS` | Supply relocatable tables and the duration in 50 Hz ticks. |
+| [`ATARI.POKEY.STREAM`](../embedded/modules/atari/pokey/stream.act) | `Init(BYTE POINTER stream)`, `Tick()`, `Stop()` | Decode one packed stereo stream, handle PAL/NTSC timing and write both chips. |
+| [`MUSIC.SPACESHIP505`](../samples/music/spaceship505.act) | `DATA Stream`, `CONST CARD LOOP_TICKS` | Supply relocatable tables and the duration in 50 Hz ticks. |
 | [VBXE Bobs](../samples/demoscene/unlimited-bobs-vbxe.act) | Owns the immediate VBI | Detect hardware, flip pages, call the player and chain to the OS. |
 
 The demo imports `ATARI.POKEY`, `ATARI.POKEY.STREAM AS Player` and
@@ -22,8 +23,7 @@ The demo imports `ATARI.POKEY`, `ATARI.POKEY.STREAM AS Player` and
 once. On success it calls `Player.Init(@Tune.Stream)` before installing the
 VBI. The handler issues `jsr Player.Tick` after the page flip on every
 vertical blank, including repeated pictures. On mono or inconclusive
-hardware, keep the animation and OS chain running silently. This is a
-proposed demo policy. A mono mix is outside the first implementation.
+hardware the animation runs silently and the VBI still chains to the OS.
 
 ## Packed stream contract
 
@@ -168,5 +168,53 @@ Investigate any increase, especially worst-case position transitions.
 Check the nightly manifest and README link table. Exercise LF and CRLF
 through any text-sensitive fixture checks and compare binary assets exactly.
 
-No compiler, IR, cartridge, audio conversion or general music framework
-changes are planned.
+## Qualification results
+
+The [register checks](../samples/music/spaceship-505/test_player.py) matched
+16,320 music ticks per television standard in the direct host and Bobs
+builds, including wraparound. All 3,264 skipped NTSC frames per run had
+no audio writes. Stack depth and zero-page contents were preserved. The
+silent VBI wrote the page address and reached `SYSVBV`. Atari800 7.3.2
+returned 0 with `-nostereo` and 1 with `-stereo` in the startup probe.
+
+The [synthetic host](../tools/pokey-stream/test_playback.py) switched
+between one- and two-position streams, stopped and restarted playback at
+`$2200` and `$51EC`. Overwriting the descriptor after initialization had
+no effect on playback. Both listings show a direct VBI call to `Tick`.
+
+### Space in the VBXE Bobs executable
+
+| Standalone build | XEX bytes | Last load address before RUNAD | Player code | Player storage |
+| --- | ---: | --- | ---: | ---: |
+| MIR6502 `-O2` | 29,442 | `$92F5` | 655 | 7 |
+| Optimized | 29,628 | `$93AF` | 648 | 5 |
+
+Both images start at `$2000`. The ANTIC list starts at `$9C00`. Player
+code includes `Init`, `Tick` and `Stop`. Storage includes private globals,
+the parameter and any compiler temporaries. The stereo probe takes another
+42 bytes including its result slot. The 7,488-byte payload gains a 53-byte
+descriptor. Compared with the imported demo, the MIR6502 XEX grew by
+269 bytes and the optimized XEX by 258 bytes.
+
+### CPU cycles per active tick
+
+Each cell gives minimum / mean / maximum py65 cycles. Direct calls include
+JSR and RTS. VBI measurements start at handler entry and end on arrival at
+`SYSVBV`. They include the page flip and stereo check. They exclude DMA,
+OS time and NTSC frames skipped by the rate divider.
+
+| Measurement | PAL | NTSC |
+| --- | ---: | ---: |
+| Original fixed OBX | 149 / 172.17 / 567 | 163 / 186.17 / 581 |
+| Direct MIR6502 | 141 / 164.23 / 565 | 156 / 179.23 / 580 |
+| Direct optimized | 141 / 164.96 / 571 | 156 / 179.96 / 586 |
+| Imported Bobs VBI, MIR6502 | 172 / 195.59 / 598 | 186 / 209.59 / 612 |
+| Bobs VBI, MIR6502 | 170 / 193.86 / 597 | 185 / 208.86 / 612 |
+| Bobs VBI, optimized | 170 / 193.85 / 598 | 185 / 208.85 / 613 |
+
+Eleven ticks out of twelve fall through to the register stores. The
+twelfth takes an extra jump after refreshing the sequence addresses.
+The longest calls also refresh all pattern addresses. The two direct
+PAL builds spend 552 cycles on that path before page crossings. Tracing
+the peak at tick 7,776 showed 13 additional cycles in MIR6502 and 19 in
+optimized. Table placement accounts for the higher optimized peak.

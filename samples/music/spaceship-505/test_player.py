@@ -1,12 +1,13 @@
-"""Check the legacy OBX and the VBXE Bobs VBI against the stereo stream."""
+"""Check the legacy OBX, library player and VBXE Bobs VBI against the stereo stream."""
+import argparse
 from pathlib import Path
 import statistics
 import struct
-import sys
+from tempfile import TemporaryDirectory
 import zlib
 
 from player import BASE, HERE, export, word
-from atari import Atari, INIT_WRITES, expected_writes
+from atari import Atari, INIT_WRITES, compile_host, expected_writes
 
 RAW = zlib.decompress((HERE / "stereo.z").read_bytes())
 TICKS = len(RAW) // 11
@@ -50,6 +51,29 @@ def check_obx(segment, ntsc):
     check_ticks("stereo.obx", mem, 0x600, 0x603)
 
 
+def check_module(mode):
+    source = """MODULE PROFILE
+USE ATARI.POKEY.STREAM AS Player
+USE MUSIC.SPACESHIP505 AS Tune
+VOLATILE CARD entry=$0601
+PROC Ready=$0700()
+PROC Main()
+  entry=@Player.Tick
+  Player.Init(@Tune.Stream)
+  Ready()
+RETURN
+ENDMODULE
+"""
+    with TemporaryDirectory() as work:
+        image = compile_host(Path(work), source, mode, HERE.parents[1])
+    for ntsc in (False, True):
+        mem = Atari(ntsc=ntsc)
+        mem.run(mem.load(image), 0x700, 5000)
+        assert mem.trace == INIT_WRITES
+        mem[0x600] = 0x20  # JSR to the exported entry, including RTS in timings
+        check_ticks(mode, mem, 0x600, 0x603)
+
+
 def check_demo(path, ntsc, stereo):
     mem = Atari(stereo=stereo, ntsc=ntsc)
     image = path.read_bytes()
@@ -73,9 +97,16 @@ def check_demo(path, ntsc, stereo):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--module", action="store_true", help="compile and time both standalone modes")
+    parser.add_argument("demos", nargs="*", type=Path)
+    args = parser.parse_args()
     obx = export(RAW, check=True)
+    if args.module:
+        for mode in ("mir6502", "optimized"):
+            check_module(mode)
     for standard in (False, True):
         check_obx(obx, standard)
-        for arg in sys.argv[1:]:
+        for demo in args.demos:
             for audio in (False, True):
-                check_demo(Path(arg), standard, audio)
+                check_demo(demo, standard, audio)

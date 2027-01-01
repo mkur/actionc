@@ -73,22 +73,23 @@ effects must coordinate register writes with the player.
 
 [stereo.z](stereo.z) contains the zlib-compressed reference stream.
 Each tick has three bytes per chip for AUDF1, AUDF2 and AUDC2, followed
-by five shared bytes for AUDCTL, AUDF3, AUDC3, AUDF4 and AUDC4. The [packer](../../../tools/pokey-stream/pack.py)
+by five shared bytes for AUDCTL, AUDF3, AUDC3, AUDF4 and AUDC4.
+The [packer](../../../tools/pokey-stream/pack.py)
 groups them into 12-tick sequences and eight-step patterns. The original
 OBX exporter and the Action! module share the same packed tables.
 
 From this directory, run `python3 player.py` to rebuild both outputs.
 Use `--check` to verify the checked-in files without changing them.
 With py65 installed, check register writes over two PAL and NTSC loops.
-Supply a standalone Bobs executable to exercise its startup probe,
-silent mono path and stereo VBI as well.
+`--module` uses `target/release/actionc` or the compiler named by `ACTIONC`
+to time the library directly in both standalone modes. Supply a Bobs
+executable to exercise its startup probe, silent mono path and stereo VBI.
 
 ```sh
 python3 player.py --check
-python3 test_player.py ../../../build/demos/unlimited-bobs-vbxe.xex
+python3 test_player.py --module ../../../build/demos/unlimited-bobs-vbxe.xex
 ```
 
-Measured PAL playback of the fixed-address OBX takes 149 to 567 CPU cycles per call, averaging
-172.17 cycles including JSR and RTS. This excludes the OS interrupt
-handler and DMA. The SAP and standalone XEX are separate playback
-exports.
+The [playback measurements](../../../docs/ATARI_POKEY_STREAM_IMPLEMENTATION_PLAN.md#qualification-results)
+cover the original OBX, library and demo VBI. The SAP and standalone
+XEX are separate playback exports.

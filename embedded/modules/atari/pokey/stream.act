@@ -37,7 +37,61 @@ ntsc:
 play:
     ldy phase:#0
     beq sequence
-    jmp output
+
+; Eleven ticks out of twelve fall straight through to output. Write the
+; shared values first, then each chip's independent registers.
+output:
+    lda reg6:$FFFF,y
+    sta POKEY.AUDCTL
+    sta rightAUDCTL
+    lda reg7:$FFFF,y
+    sta POKEY.AUDF3
+    sta rightAUDF3
+    lda reg8:$FFFF,y
+    sta POKEY.AUDC3
+    sta rightAUDC3
+    lda reg9:$FFFF,y
+    sta POKEY.AUDF4
+    sta rightAUDF4
+    lda reg10:$FFFF,y
+    sta POKEY.AUDC4
+    sta rightAUDC4
+    lda reg0:$FFFF,y
+    sta POKEY.AUDF1
+    lda reg1:$FFFF,y
+    sta POKEY.AUDF2
+    lda reg2:$FFFF,y
+    sta POKEY.AUDC2
+    lda reg3:$FFFF,y
+    sta rightAUDF1
+    lda reg4:$FFFF,y
+    sta rightAUDF2
+    lda reg5:$FFFF,y
+    sta rightAUDC2
+
+    iny
+    cpy #12
+    beq nextStep
+    sty phase
+    rts
+nextStep:
+    ldy #0
+    sty phase
+    inc step
+    lda step
+    cmp #8
+    beq nextPosition
+    rts
+nextPosition:
+    sty step
+    inc pos
+    lda pos
+    cmp length:#0
+    bne done
+    sty pos
+done:
+    rts
+
 sequence:
     ldx step:#0
     beq position
@@ -154,60 +208,7 @@ lookup:
     lda dict10Hi:$FFFF,y
     sta reg10+1
     ldy #0
-
-; Every music tick, write the shared values first and then each chip's
-; independent registers. Channel 1 has no separate volume in this format.
-output:
-    lda reg6:$FFFF,y
-    sta POKEY.AUDCTL
-    sta rightAUDCTL
-    lda reg7:$FFFF,y
-    sta POKEY.AUDF3
-    sta rightAUDF3
-    lda reg8:$FFFF,y
-    sta POKEY.AUDC3
-    sta rightAUDC3
-    lda reg9:$FFFF,y
-    sta POKEY.AUDF4
-    sta rightAUDF4
-    lda reg10:$FFFF,y
-    sta POKEY.AUDC4
-    sta rightAUDC4
-    lda reg0:$FFFF,y
-    sta POKEY.AUDF1
-    lda reg1:$FFFF,y
-    sta POKEY.AUDF2
-    lda reg2:$FFFF,y
-    sta POKEY.AUDC2
-    lda reg3:$FFFF,y
-    sta rightAUDF1
-    lda reg4:$FFFF,y
-    sta rightAUDF2
-    lda reg5:$FFFF,y
-    sta rightAUDC2
-
-    iny
-    cpy #12
-    beq nextStep
-    sty phase
-    rts
-nextStep:
-    ldy #0
-    sty phase
-    inc step
-    lda step
-    cmp #8
-    beq nextPosition
-    rts
-nextPosition:
-    sty step
-    inc pos
-    lda pos
-    cmp length:#0
-    bne done
-    sty pos
-done:
-    rts
+    jmp output
 
 ; Setup runs synchronously inside Init so all operand labels are local to
 ; this block. Only setup reads the descriptor. Tick never follows a pointer.
