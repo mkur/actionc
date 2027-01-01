@@ -121,6 +121,56 @@ fn high_still_in_x(
     false
 }
 
+/// A leaf may keep the high byte supplied in X throughout an indexed
+/// scan. Require an entry capture and check every path, including the
+/// backedge. A different name can still write the physical high byte.
+fn invariant_high_in_x(r: &MirRoutine, high: &MirMem, map: &MirPhysicalMemory) -> bool {
+    let Some(address) = map.address(r.id, high) else {
+        return false;
+    };
+    let capture = |op: &MirOp| {
+        matches!(
+            op,
+            MirOp::Store {
+                dst: MirAddr::Direct(mem),
+                src: MirValue::Def(MirDef::Reg(MirReg::X)),
+                width: MirWidth::Byte,
+            } if mem == high
+        )
+    };
+    r.blocks[0].ops.iter().any(capture)
+        && r.blocks.iter().flat_map(|b| &b.ops).all(|op| match op {
+            MirOp::Store {
+                dst: MirAddr::Direct(mem),
+                src: MirValue::Def(MirDef::Reg(_)),
+                width: MirWidth::Byte,
+            }
+            | MirOp::UpdateMem {
+                mem,
+                width: MirWidth::Byte,
+                ..
+            } => capture(op) || map.address(r.id, mem).is_some_and(|a| a != address),
+            MirOp::Load {
+                dst: MirDef::Reg(_),
+                ..
+            }
+            | MirOp::LoadImm {
+                dst: MirDef::Reg(_),
+                ..
+            }
+            | MirOp::LoadIndirect {
+                dst: MirDef::Reg(_),
+                ..
+            }
+            | MirOp::Compare {
+                dst: MirCondDest::Flags,
+                ..
+            } => !crate::mir6502::analysis::effects::classify_op(op)
+                .may_clobber_reg_compat(MirReg::X),
+            _ => false,
+        })
+}
+
 fn resident_setup(
     r: &MirRoutine,
     map: &MirPhysicalMemory,
@@ -137,7 +187,7 @@ fn resident_setup(
         };
         return Some((owned_pair(r, map, &low, &high)?, 4));
     }
-    // Here the immediate load replaces A and N/Z. X is unchanged.
+    // Both supported reads replace A and N/Z. X is unchanged.
     let [
         MirOp::Load {
             dst: MirDef::Reg(MirReg::A),
@@ -154,18 +204,41 @@ fn resident_setup(
             src: MirValue::Def(MirDef::Reg(MirReg::X)),
             width: MirWidth::Byte,
         },
-        MirOp::LoadIndirect {
-            consumer: DEFAULT_POINTER_PAIR,
-            dst: MirDef::Reg(MirReg::A),
-            offset: 0,
-        },
+        next,
     ] = setup
     else {
         return None;
     };
     let high = offset_mem(low, 1);
     let home = owned_pair(r, map, low, &high)?;
-    high_still_in_x(&b.ops[..at], &high, r.id, map).then_some((home, 3))
+    let valid = match next {
+        MirOp::LoadIndirect {
+            consumer: DEFAULT_POINTER_PAIR,
+            dst: MirDef::Reg(MirReg::A),
+            offset: 0,
+        } => high_still_in_x(&b.ops[..at], &high, r.id, map),
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::Direct(index),
+            width: MirWidth::Byte,
+        } if independent(index, r.id, map)
+            && b.id != r.blocks[0].id
+            && matches!(
+                b.ops.get(at + 4),
+                Some(MirOp::Load {
+                    dst: MirDef::Reg(MirReg::A),
+                    src: MirAddr::FixedIndirectIndexedY {
+                        zp: MirFixedZpSlot(POINTER_SCRATCH_LO)
+                    },
+                    width: MirWidth::Byte,
+                })
+            ) =>
+        {
+            invariant_high_in_x(r, &high, map)
+        }
+        _ => false,
+    };
+    valid.then_some((home, 3))
 }
 
 pub(super) fn owned_pair(

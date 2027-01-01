@@ -638,3 +638,97 @@ fn captured_high_byte_supplies_only_a_proven_single_read() {
         assert_eq!(scoped(&bad, &map), bad);
     }
 }
+
+#[test]
+fn indexed_scan_requires_x_and_the_physical_high_byte_on_every_backedge() {
+    let (mut p, map) = sample();
+    let r = &mut p.routines[0];
+    let MirStorageBase::Param(id) = r.frame.params[0].base else {
+        unreachable!()
+    };
+    let stx = |mem| MirOp::Store {
+        dst: MirAddr::Direct(mem),
+        src: MirValue::Def(MirDef::Reg(MirReg::X)),
+        width: MirWidth::Byte,
+    };
+    let low = MirMem::Param { id, offset: 0 };
+    let high = MirMem::Param { id, offset: 1 };
+    let mut body = r.blocks[0].clone();
+    let mut exit = body.clone();
+    body.id = MirBlockId(30);
+    exit.id = MirBlockId(31);
+    exit.ops.clear();
+    r.blocks[0].ops = vec![store(low.clone()), stx(high.clone())];
+    r.blocks[0].terminator = MirTerminator::Jump(MirEdge::plain(body.id));
+    let indexed = |zp| MirOp::Load {
+        src: MirAddr::FixedIndirectIndexedY {
+            zp: MirFixedZpSlot(zp),
+        },
+        dst: MirDef::Reg(MirReg::A),
+        width: MirWidth::Byte,
+    };
+    body.ops = vec![
+        load(low),
+        store(fixed(0xac)),
+        stx(fixed(0xad)),
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::Direct(fixed(0xe0)),
+            width: MirWidth::Byte,
+        },
+        indexed(0xac),
+        compare(MirValue::ConstU8(0)),
+    ];
+    body.terminator = MirTerminator::Branch {
+        cond: MirCond::FusedCompare {
+            producer: MirOpRef {
+                block: body.id,
+                op_index: 5,
+            },
+            flag_test: MirFlagTest::ZClear,
+        },
+        then_edge: MirEdge::plain(body.id),
+        else_edge: MirEdge::plain(exit.id),
+    };
+    r.blocks.extend([body, exit]);
+    let selected = scoped(&p, &map);
+    let b = &selected.routines[0].blocks[1];
+    let original = &p.routines[0].blocks[1].ops;
+    assert_eq!(
+        b.ops,
+        [original[3].clone(), indexed(0xa0), original[5].clone()]
+    );
+    assert!(matches!(
+        b.terminator,
+        MirTerminator::Branch {
+            cond: MirCond::FusedCompare {
+                producer: MirOpRef { op_index: 2, .. },
+                ..
+            },
+            ..
+        }
+    ));
+    for changed in [
+        immediate(MirReg::X, 2),
+        store(high),
+        store(MirMem::Absolute(0xa1)),
+        indexed_store(0xb0),
+        load(fixed(0xad)),
+        MirOp::Barrier {
+            effects: MirEffects::default(),
+        },
+    ] {
+        let mut bad = p.clone();
+        let body = &mut bad.routines[0].blocks[1];
+        body.ops.insert(5, changed);
+        let MirTerminator::Branch {
+            cond: MirCond::FusedCompare { producer, .. },
+            ..
+        } = &mut body.terminator
+        else {
+            unreachable!()
+        };
+        producer.op_index += 1;
+        assert_eq!(scoped(&bad, &map), bad);
+    }
+}
