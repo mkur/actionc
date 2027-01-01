@@ -24,6 +24,33 @@ fn for_limits_are_captured_once_per_entry() {
         ("up", 3),
         ("down", 3),
     ];
+    check_limits(&source, expected, &[]);
+}
+
+#[atari_test::case]
+fn byte_limit_storage_and_overflow_are_independent() {
+    let source = support::Source::new(include_str!(
+        "../../../fixtures/runtime/for_byte_limits.act"
+    ));
+    check_limits(
+        &source,
+        &[
+            ("lastBounded", 255),
+            ("lastFull", 255),
+            ("lastChanged", 4),
+            ("lastObserved", 255),
+            ("saved", 0),
+        ],
+        &[
+            ("bounded", 255),
+            ("full", 256),
+            ("changed", 4),
+            ("observed", 256),
+        ],
+    );
+}
+
+fn check_limits(source: &support::Source, expected: &[(&str, u8)], counts: &[(&str, u16)]) {
     for (mode, runtime) in support::lanes() {
         let case = format!("{mode:?}/{runtime:?}");
         let output = compile_file(
@@ -62,6 +89,10 @@ fn for_limits_are_captured_once_per_entry() {
             .filter(|e| e.access == actionc_vm::BusAccess::Read)
             .count();
         assert_eq!(reads, 1, "{case} volatile limit reads");
+        for &(name, value) in counts {
+            let address = symbols::global_address(&listing, name);
+            assert_eq!(run.memory().read_word(address), value, "{case} {name}");
+        }
         for &(name, value) in expected {
             let address = symbols::global_address(&listing, name);
             assert_eq!(run.memory().read(address), value, "{case} {name}");

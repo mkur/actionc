@@ -1,0 +1,51 @@
+; Exercise independent choices for overflow and limit storage.
+VOLATILE BYTE input,port
+CARD bounded,full,changed,observed
+BYTE lastBounded,lastFull,lastChanged,lastObserved,saved
+
+PROC BoundedLoop(BYTE n)
+  BYTE i
+  IF n<255 THEN
+    FOR i=0 TO n DO bounded==+1 OD
+    lastBounded=i
+  FI
+RETURN
+
+PROC FullLoop(BYTE n)
+  BYTE i
+  FOR i=0 TO n DO full==+1 OD
+  lastFull=i
+RETURN
+
+PROC ChangedLoop(BYTE n)
+  BYTE i
+  IF n<255 THEN
+    FOR i=0 TO n DO
+      changed==+1
+      n=0
+    OD
+    lastChanged=i
+    saved=n
+  FI
+RETURN
+
+PROC ObservedLoop()
+  BYTE i
+  FOR i=0 TO port DO
+    observed==+1
+    port=0
+  OD
+  lastObserved=i
+RETURN
+
+PROC Main()
+  bounded=0 full=0 changed=0 observed=0
+  input=254
+  BoundedLoop(input)
+  input=255
+  FullLoop(input)
+  input=3
+  ChangedLoop(input)
+  port=255
+  ObservedLoop()
+RETURN
