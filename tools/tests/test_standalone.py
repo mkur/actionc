@@ -36,9 +36,9 @@ class StandaloneRunnerTests(unittest.TestCase):
     @patch("subprocess.run")
     def test_focused_request_is_limited_to_one_target(self, run):
         run.return_value = subprocess.CompletedProcess([], 0)
-        self.assertEqual(main(["--vm", "--test", "kefrens", "--case", "mode_e", "--list"]), 0)
+        self.assertEqual(main(["--vm", "--test", "kefrens", "--case", "generated_mode_d", "--list"]), 0)
         run.assert_called_once()
         self.assertEqual(run.call_args.kwargs["cwd"], VM)
         self.assertEqual(run.call_args.args[0][-5:], [
-            "--test", "kefrens", "--", "standalone_suite_mode_e", "--list",
+            "--test", "kefrens", "--", "standalone_suite_generated_mode_d", "--list",
         ])

@@ -81,32 +81,10 @@ cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \
 atari800 -xl -nobasic -run kefrens.xex
 ```
 
-[Mirrored Kefrens bars](demoscene/kefrens-bars.act) draws a ribbon that folds up
-from the bottom of the screen and opens out again. The bright ridges,
-pinstripes and moving reflection take inspiration from the Amstrad CPC
-intro [Wunderbar by Arkos and Benediction](https://demozoo.org/productions/170884/).
-
-Action! combines two travelling waves and cycles the colors of a GTIA
-mode 10 stroke. The inline 6502 loop paints eight pixels every two
-scanlines. ANTIC reads one 40-byte row while the CPU updates the other.
-Each stroke leaves earlier strokes visible on either side. To draw the
-reflection, the loop restores the four bytes each stroke covered, working
-backwards from the fold.
-
-Use MIR6502 for the scanline timing. The default origin leaves room for
-the display list, both rows, wave tables and saved bytes at `$5000–$5AFF`.
-The wave pointers use `$E0–$E3`. Press any key to restore the previous display.
-
-```sh
-cargo run --release --bin actionc -- --mode mir6502 --runtime standalone \
-  -o kefrens-bars.xex samples/demoscene/kefrens-bars.act
-atari800 -xl -nobasic -run kefrens-bars.xex
-```
-
 The [VM test](../tools/vm-runtime-tests/tests/kefrens.rs) checks the display
 list, palette and all 192 scanlines against a reference image for each of
-256 frames. It also checks the setup and WSYNC cycle budgets and display
-restoration on cartridge and standalone.
+256 frames. It checks the setup and `WSYNC` cycle budgets and verifies
+that the next cycle starts even with a key pending.
 
 `real-basics.act` is the complete introductory program from the
 [native REAL tutorial](../docs/tutorials/REAL.md).

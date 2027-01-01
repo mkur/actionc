@@ -215,7 +215,7 @@ hardware use. No startup fill or duplicate backing is permitted.
 
 The baseline is `feature/kefrens-bars` at `95d277a6`, including the
 [indexed byte operations](../MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
-from `0869c066`. Keep the mirrored GTIA demo and its tests intact.
+from `0869c066`.
 
 1. **Display list only.** Replace the view and `BuildList` in
    `samples/demoscene/kefrens.act` with the placed read-only list.

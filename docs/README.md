@@ -258,7 +258,7 @@ crowding the active reference set.
   - direct array operands and two data indices
     in X and Y, with timing measurements for
     [ANTIC mode D](KEFRENS_MODE_D.md#timing-and-checks) and
-    [mode E](../experiments/kefrens-mode-e/README.md#can-the-compiler-reach-60-cycles).
+    [mode E](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md#what-the-measurements-establish).
   - [Implementation plan and measured results](MIR6502_STATIC_BYTE_ARRAY_UPDATES_IMPLEMENTATION_PLAN.md)
 - [MIR6502 loop layout with the entry test preserved](MIR6502_LOOP_LAYOUT_DESIGN.md)
   - move the jump to loop entry and check branch costs at the linked

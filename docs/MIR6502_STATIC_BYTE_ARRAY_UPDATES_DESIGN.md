@@ -7,14 +7,13 @@ MIR6502 can copy between two static arrays with one index in Y. Four
 aligned copies with a shared zero-page index take 39 cycles including
 the first load of Y. Different source and destination indices use X
 and Y. The compiler can also keep two derived indices in registers
-while a counted loop keeps its counter in memory. The [mode E experiment](../experiments/kefrens-mode-e/README.md)
-uses all three selections. The [earlier proposal](MIR6502_INDEXED_REGISTER_RETENTION_DESIGN.md#keep-one-counter-and-one-derived-index)
+while a counted loop keeps its counter in memory. The mode E experiment
+at `429b89b6` used all three selections. The [earlier proposal](MIR6502_INDEXED_REGISTER_RETENTION_DESIGN.md#keep-one-counter-and-one-derived-index)
 covers a counter and a single derived index.
 
 ## What survives lowering
 
-The [pure Action! loop](../experiments/kefrens-mode-e/README.md#pure-action-timing-comparison)
-contains three useful cases.
+The mode E loop illustrates three useful cases.
 
 | Operation | Selection once X holds `x` and Y holds `y` |
 | --- | --- |
@@ -129,11 +128,10 @@ still loads it. If either proof fails, earlier local improvements remain.
 
 ## What the measurements establish
 
-The [trial results](../experiments/kefrens-mode-e/README.md#can-the-compiler-reach-60-cycles)
-measure maximum CPU cycles between consecutive waits at the default
-origin. The generated Action! loop reaches **60 / 57** with both
-masks, two explicit data writes and a final zero. The control with all
-zero writes takes **62 / 59**.
+The mode E trials measured maximum CPU cycles between consecutive waits
+at the default origin. The generated Action! loop reached **60 / 57**
+with both masks, two explicit data writes and a final zero. The control
+with all zero writes took **62 / 59**.
 
 The original compiler baseline was **186 / 163** for paint and copy.
 Editing only the indexed copies and redundant loads gives **146 / 74**.
@@ -180,10 +178,8 @@ lookups, takes at most 40 cycles.
    Keep the comparison and call barrier rejection tests.
 4. Report linked size and cycles for each independent change under the
    [optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#common-optimizations).
-   Qualify the mode E demo separately on cartridge and standalone at `-O2`
-   and `-O3`. Require all 192 visible lines over 256 frames, the exact
-   source wait values, display restoration, no interval above 60 cycles
-   and matching PAL and NTSC output before retiring the assembly.
+   The [original mode E qualification](MIR6502_STATIC_BYTE_ARRAY_UPDATES_IMPLEMENTATION_PLAN.md#qualify-the-mode-e-demo-separately)
+   records the acceptance criteria for that experiment.
 5. Check the [mode D raster](../samples/demoscene/kefrens.act)
    against its separate budgets for repeat and fetch. Require all four
    writes during the repeat and none during the fetch.

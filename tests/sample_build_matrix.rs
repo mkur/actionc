@@ -413,18 +413,6 @@ fn sample_catalog() -> Vec<SampleSpec> {
             ],
         ),
         SampleSpec {
-            path: "samples/demoscene/kefrens-bars.act",
-            role: SampleRole::Executable {
-                builds: vec![
-                    experimental(ActionCart).avoiding(0x5000, 0x5AFF),
-                    experimental(Standalone).avoiding(0x5000, 0x5AFF),
-                ],
-                mir6502_only_reason: Some(
-                    "The inline raster loop and frame setup are timed for MIR6502 on PAL and NTSC.",
-                ),
-            },
-        },
-        SampleSpec {
             path: "samples/demoscene/kefrens.act",
             role: SampleRole::Executable {
                 builds: vec![

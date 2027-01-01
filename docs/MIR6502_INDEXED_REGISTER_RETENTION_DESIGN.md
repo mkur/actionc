@@ -8,9 +8,8 @@ effect fit the 60-cycle budget in pure Action! even before these changes.
 
 The [mirrored routine](#action-raster-routine) saves and restores pixels.
 The original Action! trial peaked at **163 cycles**. The hand-written
-sequence reached 59. The [mirrored demo](../samples/demoscene/kefrens-bars.act)
-still uses inline assembly. Its timing requirements remain in the demo
-tests.
+sequence reached 59. Commit `429b89b6` preserves the mirrored GTIA 10
+demo and its VM test for reproducing these measurements.
 
 The [static byte array design](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
 extends this approach to masked updates where two derived indices occupy
@@ -201,9 +200,7 @@ additional source annotations or new NIR operation.
 
 Cross-register loads are implemented. The memory-bound comparison
 remains a proposal for a separate loop shape. The [mode D loop](../samples/demoscene/kefrens.act)
-compares its row counter with the immediate bound 96. The
-[mode E experiment](../experiments/kefrens-mode-e/README.md) also uses
-an immediate comparison.
+compares its row counter with the immediate bound 96.
 
 | Operation | Selection and proof |
 | --- | --- |
@@ -297,16 +294,14 @@ that improves both size and cycles across goals. The demo checks each
 interval independently. A smaller total cannot justify a missed
 scanline in that test.
 
-**Gate for retiring the mirrored assembly.** At the default origin,
-compile the following source
-with MIR6502 for cartridge and standalone at `-O2` and `-O3`. Use the
-[Kefrens VM test](../tools/vm-runtime-tests/tests/kefrens.rs) to verify
+**Reproducing the mirrored comparison.** Use the sample and VM test
+from `429b89b6`. At the default origin, compile the following source
+with MIR6502 for cartridge and standalone at `-O2` and `-O3`. Verify
 all 192 scanlines and the palette on every frame of the 256-frame
 cycle. Check setup, both waits at the fold, display restoration and
 the 60-cycle maximum. Compare the linked XEX in PAL and NTSC emulation
 with the reference image sequence to catch dropped frames and tearing.
-Keep `-Os` in the correctness and size comparisons. Retire the inline
-loop only after the timed builds pass.
+Keep `-Os` in the correctness and size comparisons.
 
 ## Action! raster routine
 

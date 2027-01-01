@@ -12,7 +12,7 @@ tests. Use `--case` for a test name prefix and `--list` to preview a selection.
 
 ```sh
 python3 tools/test-standalone.py --test mir6502_branching_tail_calls
-python3 tools/test-standalone.py --vm --test kefrens --case mode_e
+python3 tools/test-standalone.py --vm --test kefrens --case generated_mode_d
 python3 tools/test-standalone.py --lib --list
 ```
 
