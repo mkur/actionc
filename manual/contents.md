@@ -77,22 +77,24 @@ Now the Atari says `Hello, name!` no matter what you type.
 # Part II. The core language
 
 Use these chapters to look up a rule or follow the examples in order.
-Each numbered listing is a complete program. In Chapter 4 the greeting
-gets a module name and `PrintE` becomes `SYS.PrintE`. Keep the module
-header when you type a listing.
+Each numbered listing is a complete program. Keep the module header
+when you type it. Each chapter ends with a **Syntax and rules**
+table for quick reference.
 
 ## Program text and data
 
 [**4. Modules and program structure**](chapters/04-structure.md)\
 [Import the system library](chapters/04-structure.md#calling-the-system-library)
 and find the entry procedure. Read names, punctuation and
-  [character codes](chapters/04-structure.md#numbers-characters-and-strings).
+[character codes](chapters/04-structure.md#numbers-characters-and-strings).
 
 [**5. Variables, constants and scope**](chapters/05-variables.md)\
-Compare `CONST`, `LET` and variables. [Read the two bytes of a word](chapters/05-variables.md#two-names-for-the-same-memory).
+Compare `CONST`, `LET` and variables. [Preview a hit](chapters/05-variables.md#which-name-is-visible)
+and [read the two bytes of a word](chapters/05-variables.md#two-names-for-the-same-memory).
 
 [**6. Expressions and operators**](chapters/06-expressions.md)\
-Look up precedence, conversions, masks and shifts. [Guard a division](chapters/06-expressions.md#testing-two-conditions).
+Look up precedence and conversions. [Guard a division](chapters/06-expressions.md#testing-two-conditions)
+and [test two buttons](chapters/06-expressions.md#testing-two-bits).
 
 ## Decisions and routines
 

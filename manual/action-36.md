@@ -53,7 +53,7 @@ remainder is −1. This rule also applies in compatibility mode.
 The same page confines comparisons to conditions. In modern Action!
 you can keep a comparison result in a byte. `LET won=score>=1000`
 remembers 0 or 1. If the score changes, test it again to get a new
-answer. [Chapter 6](chapters/06-expressions.md#tests-and-bit-masks)
+answer. [Chapter 6](chapters/06-expressions.md#testing-two-conditions)
 also explains when `AND` and `OR` can skip the second test.
 
 ### Loop limits

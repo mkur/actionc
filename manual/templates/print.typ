@@ -85,8 +85,12 @@ $endif$
 // Keep each worked example or lookup table with its explanation in print.
 #let new-page = (
   <04-structure-declaring-constants-and-variables>, <04-structure-names-and-punctuation>,
+  <04-structure-numbers-characters-and-strings>,
+  <05-variables-which-name-is-visible>, <05-variables-choosing-storage>,
   <05-variables-integer-types>,
-  <06-expressions-choosing-the-arithmetic-width>, <06-expressions-converting-a-value>,
+  <06-expressions-choosing-the-arithmetic-width>, <06-expressions-division-and-remainder>,
+  <06-expressions-testing-two-conditions>, <06-expressions-testing-two-bits>,
+  <06-expressions-how-action-chooses-an-integer-type>,
   <07-control-if-as-a-statement-or-a-value>, <07-control-selecting-with-case>,
   <07-control-guarding-a-case-arm>, <07-control-counting-with-for>,
   <07-control-testing-before-or-after-a-pass>, <07-control-asking-until-the-answer-is-valid>,
@@ -119,8 +123,6 @@ $endif$
   <19-modules-when-two-modules-use-the-same-name>, <19-modules-finding-a-module-on-disk>,
   <19-modules-following-an-import>, <20-interfaces-once-per-session-or-once-per-game>,
   <20-interfaces-reading-a-library-interface>, <20-interfaces-one-call-two-runtimes>,
-  <04-structure-numbers-characters-and-strings>, <05-variables-choosing-storage>,
-  <06-expressions-testing-two-conditions>,
   <27-machine-code-how-arguments-reach-the-6502>,
   <27-machine-code-calling-a-routine-at-a-fixed-address>, <27-machine-code-addresses-in-data>,
   <action-36-differences-that-can-change-an-answer>,
