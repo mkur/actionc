@@ -739,6 +739,11 @@ struct Analyzer {
     // Omitted bounds on ordinary lists retain their unsized descriptor and
     // rebindable base. Only layout queries refer to the initial element count.
     literal_array_counts: HashMap<SymbolId, u32>,
+    // Single-source declarations are evaluated in place, outside the
+    // named-module dependency resolver.
+    inferring_array: Option<SymbolId>,
+    #[cfg(test)]
+    generator_invocations: usize,
     array_shapes: HashMap<SymbolId, ArrayShape>,
     fields: Vec<SemanticField>,
     field_lookup: HashMap<String, HashMap<String, FieldId>>,
@@ -834,6 +839,9 @@ impl Analyzer {
             array_symbols: HashSet::new(),
             array_lengths: HashMap::new(),
             literal_array_counts: HashMap::new(),
+            inferring_array: None,
+            #[cfg(test)]
+            generator_invocations: 0,
             array_shapes: HashMap::new(),
             fields: Vec::new(),
             field_lookup: HashMap::new(),
@@ -1508,13 +1516,6 @@ impl Analyzer {
             }
         }
         self.resolve_named_layout_declarations(scope, program);
-        // Named modules expose all their generator identities before arrays
-        // are checked. Imported bodies are ready in dependency order.
-        for item in program.modules.iter().flat_map(|m| &m.items) {
-            if let Item::Generator(generator) = item {
-                self.bind_generator(scope, generator);
-            }
-        }
         for region in &program.modules {
             for item in &region.items {
                 if let Item::Declaration(Decl::Var(declaration)) = item {
@@ -1522,6 +1523,8 @@ impl Analyzer {
                 }
             }
         }
+        // Keep completed and failed extents through ordinary variable validation.
+        self.named_layout_declarations = declarations::NamedLayoutDeclarations::default();
         for region in &program.modules {
             for item in &region.items {
                 if let Item::Routine(routine) = item {
@@ -3251,10 +3254,25 @@ impl Analyzer {
         })
     }
 
-    fn array_query_count(&self, symbol: SymbolId) -> Option<u32> {
+    fn array_query_count(&mut self, symbol: SymbolId, span: Span, missing: &str) -> Option<u32> {
+        if self.inferring_array == Some(symbol) {
+            let name = &self.symbols.symbols[symbol.0].name;
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                format!("cyclic array length dependency: {name} -> {name}"),
+            ));
+            return None;
+        }
+        if self.resolve_inferred_array(symbol, span) == Some(false) {
+            return None;
+        }
         self.array_lengths.get(&symbol)
             .or_else(|| self.literal_array_counts.get(&symbol))
             .copied()
+            .or_else(|| {
+                self.diagnostics.push(Diagnostic::new(span, missing));
+                None
+            })
     }
 
     fn layout_size_of(&mut self, scope: ScopeId, operand: &Expr) -> Option<u64> {
@@ -3272,13 +3290,11 @@ impl Analyzer {
                 if let subject::SemPlaceKind::Symbol(symbol) = place.kind
                     && self.array_symbols.contains(&symbol)
                 {
-                    let Some(length) = self.array_query_count(symbol) else {
-                        self.diagnostics.push(Diagnostic::new(
-                            operand.span,
-                            "SIZEOF requires a statically sized array object",
-                        ));
-                        return None;
-                    };
+                    let length = self.array_query_count(
+                        symbol,
+                        operand.span,
+                        "SIZEOF requires a statically sized array object",
+                    )?;
                     let width = self.complete_layout_width(&place.ty, operand.span)?;
                     return Some(u64::from(length) * u64::from(width));
                 }
@@ -3324,15 +3340,12 @@ impl Analyzer {
             ));
             return None;
         }
-        self.array_query_count(symbol)
-            .map(u64::from)
-            .or_else(|| {
-                self.diagnostics.push(Diagnostic::new(
-                    operand.span,
-                    "ELEMENTS cannot determine the count of an unsized or pointer-backed array",
-                ));
-                None
-            })
+        self.array_query_count(
+            symbol,
+            operand.span,
+            "ELEMENTS cannot determine the count of an unsized or pointer-backed array",
+        )
+        .map(u64::from)
     }
 
     fn layout_align_of(&mut self, scope: ScopeId, operand: &Expr) -> Option<u64> {
@@ -4684,6 +4697,9 @@ impl Analyzer {
                     declaration.qualifiers.is_volatile || inherits_volatile;
                 self.record_fixed_array_backing_address(scope, symbol_id, declaration, entry);
                 self.record_declared_array_length(scope, symbol_id, declaration, entry);
+                if self.resolve_inferred_array(symbol_id, entry.span).is_some() {
+                    continue;
+                }
             }
             self.validate_initializer_elements(scope, declaration, entry, ty.clone());
         }
@@ -5145,7 +5161,14 @@ impl Analyzer {
                 }
                 self.record_declared_array_length(scope, symbol_id, decl, entry);
             }
+            let previous = self.inferring_array;
+            if self.options.compile_time_generators && decl.storage == VarStorage::Array
+                && entry.has_unbounded_list()
+            {
+                self.inferring_array = self.symbols.lookup_exact(scope, &entry.name);
+            }
             self.validate_initializer_elements(scope, decl, entry, resolved_ty.clone());
+            self.inferring_array = previous;
         }
     }
 
@@ -5448,6 +5471,11 @@ impl Analyzer {
                             else {
                                 continue;
                             };
+                            if self.symbols.symbols[symbol_id.0].class == SymbolClass::Const
+                                && !self.ensure_named_constant(symbol_id, element.span)
+                            {
+                                return;
+                            }
                             let symbol = &self.symbols.symbols[symbol_id.0];
                             if symbol.class != SymbolClass::Const {
                                 self.diagnostics.push(Diagnostic::new(
@@ -5612,7 +5640,7 @@ impl Analyzer {
                     });
                 } else if self.options.compile_time_generators
                     && decl.storage == VarStorage::Array
-                    && entry.size.is_none() && entry.dimensions.is_empty()
+                    && entry.has_unbounded_list()
                     && element_type.as_scalar().is_some()
                     && let Some(id) = self.symbols.lookup_exact(scope, &entry.name)
                     && self.symbols.symbols[id.0].class == SymbolClass::Array
@@ -7593,6 +7621,56 @@ mod tests {
         let private = sources("MODULE APP\nUSE LIB.TABLES\nBYTE ARRAY values(1)=[Tables.Hidden() 1]\nENDMODULE\n");
         let errors = analyze_compilation_with_options(&private, SemanticOptions::modern()).unwrap_err();
         assert!(errors.iter().any(|e| e.message.contains("private")), "{errors:?}");
+    }
+
+    #[test]
+    fn named_inferred_lengths_share_one_expansion_across_queries_and_imports() {
+        let compilation = load_named_sources(&[
+            (
+                "project/lib/tables.act",
+                "MODULE LIB.TABLES
+                 PUBLIC CARD ARRAY goals=[250 600 900]
+                 PUBLIC BYTE GENERATOR Item(BYTE x) YIELD(x) RETURN
+                 ENDMODULE",
+            ),
+            (
+                "project/main.act",
+                "MODULE APP
+                 USE LIB.TABLES
+                 CONST BYTE ARRAY marks=[Later(ELEMENTS(Tables.goals)) <marks >marks]
+                 CONST Count=ELEMENTS(marks), Extent=SIZEOF(marks), GoalBytes=SIZEOF(Tables.goals)
+                 BYTE ARRAY slots(Count), copy=[Tables.Item(ELEMENTS(marks))]
+                 BYTE GENERATOR Later(BYTE n)
+                   BYTE i
+                   FOR i=1 TO n DO YIELD(i) OD
+                 RETURN
+                 PROC Main()
+                   BYTE ARRAY marks=[7 8]
+                   slots(0)=BYTE(ELEMENTS(marks))+copy(0)
+                 RETURN
+                 ENDMODULE",
+            ),
+        ]);
+        let mut analyzer = Analyzer::with_options(SemanticOptions::modern());
+        analyzer.seed_builtins();
+        analyzer.analyze_named_compilation(&compilation);
+        assert!(analyzer.diagnostics.is_empty(), "{:?}", analyzer.diagnostics);
+        assert_eq!(analyzer.generator_invocations, 2, "one per call site");
+        let model = analyzer.finish().unwrap();
+        let scope = named_module(&model, "APP").scope;
+        let symbol = |name| model.symbols.lookup_exact(scope, name).unwrap();
+        for (name, value) in [("Count", 5), ("Extent", 5), ("GoalBytes", 6)] {
+            assert_eq!(model.constants[&symbol(name)].bits, value, "{name}");
+        }
+        assert_eq!(model.array_lengths[&symbol("slots")], 5);
+        assert_eq!(model.array_lengths[&symbol("copy")], 1);
+        assert!(model.intrinsic_values.iter().any(|(site, value)| {
+            site.scope != scope && value.bits == 2
+        }), "the local marks array shadows the module array");
+        let semir = ir::lower_compilation(&compilation, &model);
+        let nir = crate::nir::lower_program(&semir);
+        crate::nir::verify_program(&nir).unwrap();
+        assert_eq!(nir.routines.len(), 1);
     }
 
     #[test]

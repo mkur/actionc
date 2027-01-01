@@ -406,6 +406,25 @@ fn rejected(source: &str, expected: &str) {
 }
 
 #[atari_test::case]
+fn inferred_counts_feed_later_generator_arguments() {
+    let program = lower(
+        "BYTE GENERATOR Fill(BYTE n) YIELD(n) RETURN
+         CARD ARRAY goals=[250 600 900]
+         CONST Count=ELEMENTS(goals)
+         BYTE ARRAY a=[Fill(Count) Fill(SIZEOF(goals))], b=[Fill(ELEMENTS(a))]
+         PROC Main() RETURN",
+        TargetId::Atari6502,
+    );
+    assert_eq!(image(&program, "a").0.bytes, [3, 6]);
+    assert_eq!(image(&program, "b").0.bytes, [2]);
+    rejected(
+        "BYTE GENERATOR Fill(BYTE n) YIELD(n) RETURN
+         BYTE ARRAY a=[Fill(ELEMENTS(a))]",
+        "cyclic array length dependency: a -> a",
+    );
+}
+
+#[atari_test::case]
 fn static_errors_and_illegal_effects() {
     let pair = "BYTE GENERATOR Pair(BYTE x) YIELD(x) YIELD(x+1) RETURN";
     for (tail, error) in [

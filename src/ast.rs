@@ -283,6 +283,17 @@ pub struct DeclEntry {
     pub span: Span,
 }
 
+impl DeclEntry {
+    pub(crate) fn has_unbounded_list(&self) -> bool {
+        self.size.is_none()
+            && self.dimensions.is_empty()
+            && matches!(
+                self.initializer.as_ref().map(|expr| &expr.kind),
+                Some(ExprKind::InitializerList(_))
+            )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeDecl {
     pub visibility: Visibility,

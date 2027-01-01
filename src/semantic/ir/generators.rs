@@ -206,7 +206,9 @@ impl Analyzer {
             }
             _ => false,
         };
-        if !valid || scalar(&expr.ty).is_none() {
+        // Layout queries fold to target-sized integers. Permit these in
+        // arithmetic and arguments without widening the generator slot types.
+        if !valid || (scalar(&expr.ty).is_none() && expr.ty.as_scalar() != Some(ScalarType::Size)) {
             return Err(Diagnostic::new(
                 expr.span,
                 if scope.is_some() {
@@ -423,6 +425,11 @@ impl Analyzer {
                 continue;
             };
             let generator = self.resolve_qualified_symbol(scope, target, element.span)?;
+            if self.symbols.symbols[generator.0].class == SymbolClass::Generator
+                && !self.resolve_named_layout_declaration(generator, element.span)
+            {
+                return None;
+            }
             let Some(body) = self.generators.get(&generator) else {
                 self.diagnostics.push(Diagnostic::new(
                     element.span,
@@ -451,6 +458,9 @@ impl Analyzer {
             let mut arguments = vec![];
             for arg in args {
                 let value = self.lower_generator_expr(scope, arg);
+                if value.ty.is_error() {
+                    return None;
+                }
                 if let Err(error) = self.check_generator_value(None, &value) {
                     self.diagnostics.push(error);
                     return None;
@@ -458,6 +468,10 @@ impl Analyzer {
                 arguments.push(value);
             }
             let body = &self.generators[&generator];
+            #[cfg(test)]
+            {
+                self.generator_invocations += 1;
+            }
             if let Err(error) = output.invoke(body, &arguments) {
                 self.diagnostics.push(error);
                 self.diagnostics.push(Diagnostic::new(

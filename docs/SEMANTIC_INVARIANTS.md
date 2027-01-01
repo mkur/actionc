@@ -518,6 +518,13 @@ address references along with yields. The destination must occupy
 results on failure. The checked expansion and its count are keyed by the
 destination symbol. Inferred bounds use the same storage and rebinding
 rules as explicit bounds of the same value.
+
+Named modules resolve a requested array length with its constant and
+generator dependencies. Cache success or failure through variable checking.
+Repeated queries and lowering reuse the same result. A selector such as
+`<displayList` requires only the storage identity. A query that needs the
+length currently being computed is a cycle and reports the dependency chain.
+
 SemIR computes relocation offsets from that expansion and preserves the
 ordinary array's writability and backing identity. Generators have no
 runtime entry, frame, instructions or storage in NIR. See the
