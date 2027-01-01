@@ -207,6 +207,22 @@ Physical NIR is verified again. Signature IDs retain logical nominal identity;
 they are not recomputed from the erased physical pointer signature. MIR consumes
 only this verified physical view, with no SemIR lookup or source reconstruction.
 
+### Internal signatures for known callbacks
+
+Before aggregate ABI expansion, linked modern MIR6502 compilation may remove a
+resolved callback parameter from a routine whose entries are all known direct
+calls. Every caller must supply a complete argument list with the same typed
+routine address at that position. The parameter must have no remaining storage
+references after callback resolution and capture cleanup. Exposed entries,
+variadic routines, foreign bodies and partial calls keep their interfaces.
+
+NIR gives the shortened signature a fresh `TargetInternal` identity and updates
+the declaration and every incoming call together. The original signature may
+still describe other routines. Surviving parameters keep their storage IDs and
+relative order. Removing a routine address operand leaves the instructions
+that evaluate surrounding arguments in place. The verifier checks the rewritten
+calls before ABI expansion. MIR still chooses all physical argument locations.
+
 ### Bounded aggregate storage proofs
 
 `analyze_aggregate_regions` verifies its input and borrows an immutable program.

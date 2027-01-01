@@ -4,6 +4,8 @@ use super::analysis::{cfg::NirCfg, use_def::NirUseDef};
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod arguments;
+
 /// Called once on verified, linked NIR. Discover all replacements before
 /// editing any edge so one resolution cannot justify another.
 pub(crate) fn resolve(
@@ -130,6 +132,7 @@ pub(crate) fn resolve(
                     ri,
                     bi,
                     oi,
+                    param,
                     NirCallee::User {
                         id: f.id,
                         name: f.name.clone(),
@@ -141,28 +144,30 @@ pub(crate) fn resolve(
     if edits.is_empty() {
         return Ok(());
     }
-    let receivers: BTreeSet<_> = edits
-        .iter()
-        .map(|(ri, ..)| program.routines[*ri].id)
-        .collect();
+    let mut receivers = BTreeMap::<RoutineId, BTreeSet<ParamId>>::new();
     let Some(storage) = storage else {
         unreachable!()
     };
-    for (ri, bi, oi, direct) in edits {
+    for (ri, bi, oi, param, direct) in edits {
+        receivers
+            .entry(program.routines[ri].id)
+            .or_default()
+            .insert(param);
         let NirOp::Call { callee, .. } = &mut program.routines[ri].blocks[bi].ops[oi] else {
             unreachable!()
         };
         *callee = direct;
     }
     for (r, facts) in program.routines.iter_mut().zip(&storage.routines) {
-        if receivers.contains(&r.id) || r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
-            matches!(op, NirOp::Call { callee: NirCallee::User { id, .. }, .. } if receivers.contains(id))
+        if receivers.contains_key(&r.id) || r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+            matches!(op, NirOp::Call { callee: NirCallee::User { id, .. }, .. } if receivers.contains_key(id))
         }) {
             cleanup(r, facts);
         }
     }
+    arguments::eliminate(program, &receivers);
     if program.routines.iter().any(|r| {
-        receivers.contains(&r.id)
+        receivers.contains_key(&r.id)
             && matches!(
                 r.signature.result.as_ref().map(|t| &t.kind),
                 Some(NirTypeKind::Record { .. })

@@ -37,6 +37,13 @@ fn run_pair(source: &str, goal: OptimizationGoal, label: &str, paths: &[PathChec
     report(&timed, goal, label, &cycles);
 }
 
+pub(super) fn uses_sargs(program: &CompiledProgram) -> bool {
+    program
+        .source_listing()
+        .lines()
+        .any(|line| line.starts_with("; Runtime binding: SArgs ->"))
+}
+
 fn report(program: &CompiledProgram, goal: OptimizationGoal, label: &str, cycles: &[u64]) {
     let mut code = 0;
     let mut private = 0;
@@ -75,6 +82,9 @@ fn report(program: &CompiledProgram, goal: OptimizationGoal, label: &str, cycles
         _ => 0,
     };
     assert_eq!(jumps, expected, "{label} {goal:?}");
+    // These fixtures only exceed four ABI bytes when a dynamic callback
+    // remains alongside the aggregate result and input pointers.
+    assert_eq!(uses_sargs(program), expected == 1, "{label} {goal:?}");
     eprintln!(
         "{goal:?} {label}: xex={} code={code} private={private} indirect={jumps} cycles={cycles:?}",
         program.object_bytes().len()

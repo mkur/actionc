@@ -86,6 +86,36 @@ fn shared_map_preserves_each_callback_and_its_effects() {
 }
 
 #[atari_test::case]
+fn removing_a_middle_callback_keeps_argument_order_and_word_value() {
+    let source = support::Source::new(
+        "MODULE PACKED
+        CARD answer=$600
+        BYTE sequence=$602
+        PROC Done=$7F0()
+        BYTE FUNC Mark(BYTE n)
+          sequence==*10
+          sequence==+n
+        RETURN(n)
+        BYTE FUNC AddOne(BYTE n)
+          Mark(4)
+        RETURN(n+1)
+        CARD FUNC Apply(BYTE first BYTE FUNC POINTER cb(BYTE n) CARD last)
+        RETURN(CARD(cb(first))+last)
+        PROC Main()
+          sequence=0
+          answer=Apply(Mark(2),@AddOne,CARD(Mark(3))+$100)
+          Done()
+        RETURN
+        ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 0, 3).0, [6, 1, 234], "{goal:?}");
+        assert!(!cost::uses_sargs(&program), "{goal:?}");
+    }
+}
+
+#[atari_test::case]
 fn invalid_option_faults_before_calling_map() {
     check_invalid_tag(
         "MODULE INVALID
