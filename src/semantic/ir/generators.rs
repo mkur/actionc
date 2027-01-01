@@ -360,7 +360,6 @@ impl Analyzer {
     ) -> Option<(SymbolId, Vec<InitializerElement>)> {
         let id = self.symbols.lookup_exact(scope, &entry.name)?;
         let ty = self.symbols.symbols[id.0].ty.as_ref().and_then(scalar);
-        let count = self.array_lengths.get(&id).copied();
         if !self.options.compile_time_generators {
             self.diagnostics.push(Diagnostic::new(
                 span,
@@ -368,28 +367,45 @@ impl Analyzer {
             ));
             return None;
         }
-        let (Some(ty), Some(count)) = (ty, count) else {
-            self.diagnostics.push(Diagnostic::new(span, "array initializer requires an explicit constant array size and a BYTE, CHAR, CARD or INT element type"));
+        let Some(ty) = ty else {
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                "array initializer requires a BYTE, CHAR, CARD or INT element type",
+            ));
             return None;
         };
         if !matches!(
             self.symbols.scopes[scope.0].kind,
             ScopeKind::Module(_) | ScopeKind::Global
         ) || decl.storage != VarStorage::Array
-            || entry.size.is_none()
             || !entry.dimensions.is_empty()
         {
             self.diagnostics.push(Diagnostic::new(
                 span,
-                "array initializer requires an explicitly sized, one-dimensional module ARRAY",
+                "array initializer requires a one-dimensional module ARRAY",
             ));
             return None;
         }
-        if count == 0
-            || count
-                .checked_mul(u32::from(ty.width_bytes()))
-                .is_none_or(|n| n > u32::from(u16::MAX))
-        {
+        let declared = if let Some(size) = &entry.size {
+            let Some(&count) = self.array_lengths.get(&id) else {
+                self.diagnostics.push(Diagnostic::new(
+                    size.span,
+                    "array initializer requires a constant array size",
+                ));
+                return None;
+            };
+            Some(count as usize)
+        } else if entry.placement.is_some() {
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                "initialized AT array requires an explicit constant array size",
+            ));
+            return None;
+        } else {
+            None
+        };
+        let capacity = usize::from(u16::MAX / ty.width_bytes());
+        if declared.is_some_and(|count| count == 0 || count > capacity) {
             self.diagnostics.push(Diagnostic::new(
                 span,
                 "initialized array extent must be between 1 and 65535 bytes",
@@ -398,7 +414,8 @@ impl Analyzer {
         }
         let mut output = Output {
             name: &entry.name,
-            count: count as usize,
+            declared,
+            capacity,
             elements: Vec::new(),
             remaining: WORK_LIMIT,
             layout: TargetLayout::for_target(self.options.target),
@@ -460,15 +477,25 @@ impl Analyzer {
                 return None;
             }
         }
-        if output.elements.len() != output.count {
+        let end = Span::new(span.end.saturating_sub(1), span.end);
+        if let Some(count) = declared
+            && output.elements.len() != count
+        {
             self.diagnostics.push(Diagnostic::new(
-                Span::new(span.end.saturating_sub(1), span.end),
+                end,
                 format!(
                     "initializer for `{}` produced {} elements, expected {}",
                     entry.name,
                     output.elements.len(),
                     count
                 ),
+            ));
+            return None;
+        }
+        if output.elements.is_empty() {
+            self.diagnostics.push(Diagnostic::new(
+                end,
+                format!("initializer for `{}` produced no elements", entry.name),
             ));
             return None;
         }
@@ -479,7 +506,8 @@ impl Analyzer {
 /// One budget and one destination for the whole list, including empty calls.
 struct Output<'a> {
     name: &'a str,
-    count: usize,
+    declared: Option<usize>,
+    capacity: usize,
     elements: Vec<InitializerElement>,
     remaining: u32,
     layout: TargetLayout,
@@ -487,14 +515,26 @@ struct Output<'a> {
 
 impl Output<'_> {
     fn append(&mut self, element: InitializerElement) -> Result<(), Diagnostic> {
-        if self.elements.len() >= self.count {
+        if let Some(count) = self.declared
+            && self.elements.len() >= count
+        {
             return Err(Diagnostic::new(
                 element.span,
                 format!(
                     "initializer would write {}[{}] beyond the declared {} elements",
                     self.name,
                     self.elements.len(),
-                    self.count
+                    count
+                ),
+            ));
+        }
+        if self.elements.len() >= self.capacity {
+            return Err(Diagnostic::new(
+                element.span,
+                format!(
+                    "initializer for `{}` exceeds 65535 bytes at element {}",
+                    self.name,
+                    self.elements.len()
                 ),
             ));
         }
@@ -728,7 +768,8 @@ mod tests {
         for units in [7, 8] {
             let mut output = Output {
                 name: "test",
-                count: 1,
+                declared: None,
+                capacity: 1,
                 remaining: units,
                 elements: vec![],
                 layout: TargetLayout::default(),

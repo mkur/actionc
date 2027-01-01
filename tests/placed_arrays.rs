@@ -216,6 +216,7 @@ fn placement_is_contextual_and_requires_exact_static_images() {
     for valid in [
         "BYTE at PROC Main() BYTE ARRAY a(2) at=1 RETURN",
         "PROC At() RETURN PROC Main() BYTE ARRAY a(2) At() RETURN",
+        "CONST BYTE ARRAY a=[1] PROC Main() RETURN",
         "CONST CARD b=$4000 BYTE ARRAY a(2) AT (b+$1000)=[1 2] PROC Main() RETURN",
     ] {
         analyze(valid, TargetId::Atari6502).unwrap();
@@ -223,7 +224,6 @@ fn placement_is_contextual_and_requires_exact_static_images() {
     for decl in [
         "CONST BYTE ARRAY a(2)=[1]",
         "CONST CARD ARRAY a(2)=[1 2 3]",
-        "CONST BYTE ARRAY a=[1]",
         "CONST BYTE ARRAY a(2)=$6000",
         "BYTE ARRAY a(2) AT $5000",
         "BYTE ARRAY a(2) AT $5000=[1]",

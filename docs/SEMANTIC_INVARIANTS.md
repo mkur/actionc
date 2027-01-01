@@ -490,7 +490,7 @@ from the arithmetic kernel's bounded returning-path scratch.
 ## Compile-time generators
 
 The modern profile permits a typed `GENERATOR` invocation as a bracketed
-initializer item in an explicitly sized, one-dimensional module array.
+initializer item in a one-dimensional module array.
 The declared result must match the element type exactly. The supported
 types are `BYTE`, `CHAR`, `CARD` and `INT`. The usual routine visibility
 rules apply, including qualified public names in named modules.
@@ -511,10 +511,13 @@ operation. Outside generators, semantic analysis must fold the call to
 a constant or diagnose it. SemIR receives only the resulting value.
 User declarations take precedence over either intrinsic.
 
-Generated lists must exactly fill the declared element count, including
-ordinary literals and address references. The destination must occupy
+Generated lists and `CONST` arrays infer a missing bound from the completed
+list. A written bound requires an exact match. Count ordinary literals and
+address references along with yields. The destination must occupy
 1–65,535 bytes. Individual calls can yield zero elements. Discard partial
-results on failure. The checked expansion is keyed by the destination symbol.
+results on failure. The checked expansion and its count are keyed by the
+destination symbol. Inferred bounds use the same storage and rebinding
+rules as explicit bounds of the same value.
 SemIR computes relocation offsets from that expansion and preserves the
 ordinary array's writability and backing identity. Generators have no
 runtime entry, frame, instructions or storage in NIR. See the

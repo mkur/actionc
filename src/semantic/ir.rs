@@ -2978,6 +2978,8 @@ impl<'a> IrBuilder<'a> {
                 let storage = if is_array_storage {
                     let length = if let Some(shape) = self.model.array_shapes.get(&symbol.id) {
                         Some(Self::array_count_expr(shape.length().unwrap(), entry.span))
+                    } else if entry.size.is_none() && self.model.expanded_initializers.contains_key(&symbol.id) {
+                        Some(Self::array_count_expr(self.model.array_lengths[&symbol.id], entry.span))
                     } else {
                         entry.size.as_ref().map(|size| self.lower_expr(scope, size))
                     };

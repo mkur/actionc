@@ -83,7 +83,7 @@ pub struct SemanticModel {
     pub routine_scopes: Vec<RoutineScope>,
     pub lexical_blocks: Vec<SemanticLexicalBlock>,
     pub array_symbols: HashSet<SymbolId>,
-    /// Declared element counts for statically sized arrays. Unsized array
+    /// Resolved element counts for statically sized arrays. Unsized array
     /// parameters and pointer-backed arrays deliberately have no entry.
     pub array_lengths: HashMap<SymbolId, u32>,
     pub array_shapes: HashMap<SymbolId, ArrayShape>,
@@ -5591,7 +5591,14 @@ impl Analyzer {
                         }
                     }
                 }
+                if self.diagnostics.len() != errors_before {
+                    return;
+                }
                 if let Some((symbol, values)) = expansion {
+                    if entry.size.is_none() {
+                        // Expansion checked the byte limit before each append.
+                        self.array_lengths.insert(symbol, values.len() as u32);
+                    }
                     self.expanded_initializers.insert(symbol, Expr {
                         kind: ExprKind::InitializerList(values),
                         span: initializer.span,
@@ -5601,7 +5608,6 @@ impl Analyzer {
                     && decl.storage == VarStorage::Array
                     && entry.size.is_none() && entry.dimensions.is_empty()
                     && element_type.as_scalar().is_some()
-                    && self.diagnostics.len() == errors_before
                     && let Some(id) = self.symbols.lookup_exact(scope, &entry.name)
                     && self.symbols.symbols[id.0].class == SymbolClass::Array
                 {

@@ -147,6 +147,61 @@ fn pair_matches_handwritten_data() {
 }
 
 #[atari_test::case]
+fn omitted_bounds_use_the_expanded_count_including_self_addresses() {
+    let explicit = "BYTE GENERATOR Pair(BYTE n) YIELD(n) YIELD(n+1) RETURN
+        BYTE GENERATOR Skip() RETURN
+        BYTE ARRAY table(7)=[1 Pair(10) Skip() Pair(20) <table >table]
+        CONST CARD ARRAY words(2)=[250 600]
+        BYTE index=$600, result=$601
+        PROC Main()
+          result=table(index)+BYTE(words(index))+BYTE(ELEMENTS(table)+SIZEOF(words))
+        RETURN";
+    // Keep spans equal so the symbolic relocation fragments compare directly.
+    let inferred = explicit.replace("(7)=", "   =").replace("(2)=", "   =");
+    let a = lower(explicit, TargetId::Atari6502);
+    let b = lower(&inferred, TargetId::Atari6502);
+    for (a, b) in [
+        (
+            nir::optimize_program(&a).unwrap(),
+            nir::optimize_program(&b).unwrap(),
+        ),
+        (a, b),
+    ] {
+        for name in ["table", "words"] {
+            let x = a.globals.iter().find(|g| g.name == name).unwrap();
+            let y = b.globals.iter().find(|g| g.name == name).unwrap();
+            assert_eq!(x.array, y.array);
+            assert_eq!(x.storage_size, y.storage_size);
+            assert_eq!(x.init, y.init);
+        }
+    }
+    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::Standalone);
+        assert_eq!(compile(&inferred, &options), compile(explicit, &options));
+    }
+}
+
+#[atari_test::case]
+fn inferred_images_stop_at_the_last_whole_element() {
+    for (ty, count) in [("BYTE", 65535), ("CARD", 32767)] {
+        let source = |extra| {
+            format!(
+                "{ty} GENERATOR Fill() CARD i FOR i=1 TO {count} DO YIELD(1) OD RETURN
+             {ty} ARRAY values=[Fill() {extra}] PROC Main() RETURN"
+            )
+        };
+        let ast = actionc::parser::parse(&actionc::lexer::tokenize(&source("")).unwrap()).unwrap();
+        let model = semantic::analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
+        let id = model
+            .symbols
+            .lookup(model.symbols.global_scope(), "values")
+            .unwrap();
+        assert_eq!(model.array_lengths[&id], count);
+        rejected(&source("1"), "exceeds 65535 bytes");
+    }
+}
+
+#[atari_test::case]
 fn named_mode_d_fixture_preserves_both_self_relocations() {
     use actionc::includes::{ModuleLoadOptions, load_compilation};
     use nir::{NirDataAddressEncoding, NirDataAddressTarget, NirStorageId};
@@ -303,9 +358,9 @@ fn native_integer_storage_and_byte_order() {
         let p=lower("INT GENERATOR Signed(INT n) YIELD(n) YIELD(n/3) RETURN
             CARD GENERATOR WordValue(CARD n) YIELD(n) RETURN
             CHAR GENERATOR Letters(CHAR ch) YIELD(ch) RETURN
-            INT ARRAY signedValues(2)=[Signed(-7)]
-            CARD ARRAY words(2)=[WordValue($1234) $ABCD]
-            CHAR ARRAY chars(1)=[Letters(65)]
+            INT ARRAY signedValues=[Signed(-7)]
+            CARD ARRAY words=[WordValue($1234) $ABCD]
+            CHAR ARRAY chars=[Letters(65)]
             BYTE index, result PROC Main() result=chars(index) words(index)=signedValues(index) RETURN",target);
         let big = target == TargetId::Motorola68000;
         let endian = if big { Endian::Big } else { Endian::Little };
@@ -364,7 +419,11 @@ fn static_errors_and_illegal_effects() {
             "module ARRAY",
         ),
         ("BYTE ARRAY a(1,2)=[Pair(3)]", "one-dimensional"),
-        ("BYTE ARRAY a=[Pair(3)]", "explicit constant"),
+        ("BYTE n BYTE ARRAY a(n)=[Pair(3)]", "constant array size"),
+        (
+            "BYTE GENERATOR Skip() RETURN BYTE ARRAY a=[Skip()]",
+            "produced no elements",
+        ),
         ("CARD ARRAY a(2)=[Pair(3)]", "must match"),
         ("BYTE x BYTE ARRAY a(2)=[Pair(x)]", "compile-time"),
         ("BYTE ARRAY a(2)=Pair(3)", "bracketed"),
@@ -416,7 +475,7 @@ fn static_errors_and_illegal_effects() {
         "division by zero",
     );
     rejected(
-        "BYTE GENERATOR F() DO OD RETURN BYTE ARRAY a(1)=[F()]",
+        "BYTE GENERATOR F() DO OD RETURN BYTE ARRAY a=[F()]",
         "work limit",
     );
 }

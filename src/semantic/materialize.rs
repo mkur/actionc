@@ -139,6 +139,17 @@ impl Materializer<'_> {
             if let Some(id) = self.model.symbols.lookup_exact(scope, &entry.name)
                 && let Some(expanded) = self.model.expanded_initializers.get(&id)
             {
+                if entry.size.is_none() {
+                    let number = ConstValue {
+                        ty: ScalarType::Size,
+                        bits: u64::from(self.model.array_lengths[&id]),
+                    }.number_literal();
+                    entry.size = Some(Expr {
+                        text: number.text.clone(),
+                        kind: ExprKind::Number(number),
+                        span: entry.span,
+                    });
+                }
                 entry.initializer = Some(expanded.clone());
             }
             if let Some(initializer) = &mut entry.initializer {
