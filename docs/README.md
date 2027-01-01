@@ -551,6 +551,7 @@ crowding the active reference set.
 - [Option and Result library design](Action_2027/OPTION_RESULT_LIBRARY_DESIGN.md)
   - Proposed source modules for optional values and typed failures, with
     callback contracts, a CIO example and standalone cost comparisons to run.
+  - [Implementation plan](Action_2027/OPTION_RESULT_LIBRARY_IMPLEMENTATION_PLAN.md)
 - [Untagged unions](Action_2027/UNIONS_IMPLEMENTATION_PLAN.md) - accepted plan for
   overlapping typed storage views; public support remains gated during delivery.
 - [resident_library.md](resident_library.md) - resident library notes.
