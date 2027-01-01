@@ -104,9 +104,21 @@ ENDMODULE
 ```
 
 The call stays the same. The address changes. Both functions take one
-byte and return one byte. A procedure pointer instead selects a routine
-called as a statement. Use an explicit routine address with `@` in
-modern source.
+byte and return one byte.
+
+### Calling a procedure
+
+For a procedure, declare `PROC POINTER draw(BYTE x)`.
+If `Mark` takes one byte, `draw=@Mark` selects it. Call `draw(7)`
+as a statement. A procedure supplies no result to print.
+
+If the procedure is optional, initialize the pointer to `NULL` and
+test it before calling it. With `IF draw#NULL THEN draw(7) FI`,
+the call runs only when `draw` holds a nonzero address.
+
+For a procedure with no parameters, declare `PROC POINTER tick()`.
+After `tick=@Count`, call it with `tick()`. Keep the parentheses
+even when the argument list is empty.
 
 ## Working with known addresses
 
