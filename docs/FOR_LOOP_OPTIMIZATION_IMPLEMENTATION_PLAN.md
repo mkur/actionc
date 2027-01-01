@@ -1,8 +1,14 @@
 # Smaller FOR loops with single evaluation
 
-1 January 2027 · Proposed · Baseline `0e0e0b7b` · Standalone MIR6502 `-O2`
+1 January 2027 · Implemented for unsigned bytes · Baseline `0e0e0b7b` · Standalone MIR6502 `-O2`
+· [Qualification results](benchmarks/6502-scheduled-spills/FOR_OPTIMIZATION.md)
 · [TN size audit](benchmarks/6502-scheduled-spills/TN_FOR_GROWTH.md)
 · [TN placement audit](benchmarks/6502-scheduled-spills/TN_FOR_LIMIT.md)
+
+Separate commits cover guard removal, stable scalar storage and positive
+counts. The long-integer sample saved nine bytes. TN stayed at
+9,334 bytes. The field and fixed-address extensions remain deferred
+because the existing facts cannot prove those reads safe to repeat.
 
 Keep the Action! source and the [FOR contract](SEMANTIC_INVARIANTS.md#control-flow-scope)
 unchanged. Answer two independent questions for each loop.
