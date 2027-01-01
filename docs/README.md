@@ -131,6 +131,9 @@ crowding the active reference set.
 - [65816 CPU test drive](../tools/vm65816-runtime-tests/README.md)
   - pinned jgenesis core, executable CPU qualification and confirmed NMI/reset
     limitations of that earlier CPU experiment.
+- [MIR68K_GAP_AUDIT.md](MIR68K_GAP_AUDIT.md)
+  - initial MIR6502 and MIR68K comparison, including the ten-sample baseline,
+    P0 and P1 priorities, runtime gaps and code size measurements.
 - [MIR68K_EXECUTION_CONTRACT.md](MIR68K_EXECUTION_CONTRACT.md)
   - stable storage and control-flow facts, native ABI metadata, and verifier guarantees.
 - [MIR68K_AMIGA_EXECUTABLE_IMPLEMENTATION_PLAN.md](MIR68K_AMIGA_EXECUTABLE_IMPLEMENTATION_PLAN.md)
