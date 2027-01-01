@@ -388,6 +388,29 @@ fn embedded_atari_registers_compile_with_exact_volatile_accesses_in_all_modes() 
 }
 
 #[test]
+fn embedded_pokey_stereo_probe_is_opt_in() {
+    let temp = TestDir::new();
+    for (name, value, writes) in [("mono", "0", 0), ("probe", "POKEY.DetectStereo()", 2)] {
+        let source = temp.source(
+            &format!("{name}.act"),
+            &format!(
+                "MODULE SOUND USE ATARI.POKEY VOLATILE BYTE result=$0600 \
+                 PROC Main() result={value} RETURN ENDMODULE"
+            ),
+        );
+        for mode in [CompileMode::Mir6502, CompileMode::Optimized] {
+            let options = CompileOptions::for_mode(mode).with_runtime(Runtime::Standalone);
+            let compiled = compile_file(&source, &options).unwrap();
+            assert_eq!(
+                count_instruction(compiled.object_bytes(), &[0x8D, 0x1F, 0xD2]),
+                writes,
+                "{name} {mode:?} writes to second SKCTL"
+            );
+        }
+    }
+}
+
+#[test]
 fn native_real_square_root_compiles_with_both_backends() {
     let temp = TestDir::new();
     let source = temp.source(

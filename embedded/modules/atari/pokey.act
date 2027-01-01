@@ -66,4 +66,38 @@ PUBLIC CONST BYTE AUDC_VOLUME_MASK=$0F,
                   KBCODE_MASK=$3F,
                   POT_MAX=$E4
 
+VOLATILE BYTE secondSkctl=$D21F
+
+; Call at startup with the primary POKEY running, before using timers,
+; serial I/O or sound. On a stock machine $D21F mirrors SKCTL. Reset briefly
+; stops the clocks, keyboard scan and serial hardware. SKCTL is write-only,
+; so the probe leaves normal OS settings in place.
+;
+; With standard stereo wiring only the second chip resets. Sample the first
+; chip because some emulators implement only writes to the second one.
+PUBLIC BYTE FUNC DetectStereo()
+  BYTE stereo
+  ASM
+    lda #0
+    sta secondSkctl
+    ldx #4             ; allow at least 18 POKEY clocks for reset
+settle:
+    dex
+    bne settle
+    ldy #0
+    lda RANDOM
+    ldx #7
+sample:
+    cmp RANDOM
+    beq same
+    ldy #1             ; constant input (normally $FF on mono) returns 0
+same:
+    dex
+    bne sample
+    lda #SKCTL_NORMAL
+    sta secondSkctl
+    sty stereo
+  ENDASM
+RETURN(stereo)
+
 ENDMODULE
