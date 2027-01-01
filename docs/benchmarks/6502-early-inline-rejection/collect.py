@@ -45,11 +45,31 @@ def callbacks():
     yield "reuse", wide
 
 
-def inputs(holdout):
+def probes():
+    # Vary only the leaf, keeping the caller and the two layout alternatives.
+    drivers = dict(callbacks())
+    for driver, original in [("filter", "n<10"), ("one", "n+1")]:
+        for label, expr in [
+            ("identity", "n"), ("decrement", "n-1"), ("double", "n+n"),
+            ("mask", "n AND 15"), ("xor", "n XOR 3"), ("add-zero", "n+0"),
+            ("equal", "n=7"), ("below-one", "n<1"), ("nonzero", "n#0"),
+            ("either", "n=3 OR n=9"), ("both", "n=9 AND n<10"),
+            ("sign", "n<128"), ("positive", "n>=1"), ("max", "n<255"),
+            ("above-one", "n>1"), ("zero", "n=0"),
+        ]:
+            text = drivers[driver]
+            assert f"RETURN({original})" in text
+            yield f"{driver}-{label}", text.replace(f"RETURN({original})", f"RETURN({expr})", 1)
+
+
+def inputs(suite):
     sources = WORK / "sources"
     sources.mkdir(exist_ok=True, parents=True)
     small = BENCH / "6502-inlining-cost"
-    if holdout:
+    if suite == "probes":
+        apps = set()
+        cases = [(name, text, "0x3000") for name, text in probes()]
+    elif suite == "holdout":
         apps = {"kalscope-standalone", "bench-standalone"}
         cases = [(f"hold-{r['func']}-{r['caller']}", r["source"], r["origin"])
                  for r in read(small / "holdout.csv") if r["runtime"] == "standalone"]
@@ -117,7 +137,7 @@ def groups(folder, name, manifest):
                               results="/".join((s["result"] or "-") + ("+" if s["additional"] else "")
                                                for s in sites),
                               last=any(s["last"] for s in sites),
-                              planned=v["form"], predicted=v["growth"])
+                              planned=v["form"], predicted=v["growth"], candidate=v["size_candidate"])
             elif kind == "inline-growth-estimate":
                 active["linked"] = v["estimated_growth_bytes"]
             elif kind == "inline-expansion":
@@ -135,7 +155,7 @@ def groups(folder, name, manifest):
                            callee=v["callee"], requested=v["requested"], sites=None, inputs=None,
                            args=None, results=None, last=None, planned=None, form=None, omitted=None,
                            predicted=None, linked=None, bytes=None, extent=None, timing=None,
-                           outcome=v["outcome"], cores=0)
+                           outcome=v["outcome"], cores=0, candidate=False)
                 if active is not None:
                     assert (row["caller"], row["callee"]) == (active["caller"], active["callee"])
                     row.update(active)
@@ -146,6 +166,7 @@ def groups(folder, name, manifest):
     assert cores == work["materializations"], (name, cores, work["materializations"])
     assert sum(r["cores"] for r in rows) == work.get("inline_candidate_materializations", 0)
     assert sum(bool(r["form"]) for r in rows) == work.get("inline_trials", 0)
+    assert sum(r["candidate"] for r in rows) == work.get("inline_size_predictions", 0)
     return rows, end
 
 
@@ -178,11 +199,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bins", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--suite", choices=["audit", "probes", "holdout"], default="audit")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     images, groups_ = [], []
-    for name, flags in inputs(args.holdout):
+    for name, flags in inputs(args.suite):
         print(name, flush=True)
         try:
             stats, rows = measure(args.bins, name, flags)

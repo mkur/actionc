@@ -760,11 +760,24 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         if let Some(plan) = &mut plan {
             observation::prove(&current, caller_id, &census, origin, plan, trace);
         }
+        let caller = &current.routines[caller_index];
+        let size_candidate = OPTIMIZE_TRIALS && !requested && count == 1
+            && runtime == Runtime::Standalone && config.optimization_goal == OptimizationGoal::Size
+            && trace.policy == crate::mir6502::selection::planning::Policy::Established
+            && baseline_image.is_some() && estimate::size_candidate(caller, leaf, plan.as_ref());
+        if size_candidate {
+            trace.count("inline_size_predictions", 1);
+        }
+        let prediction = if size_candidate || trace.enabled() {
+            estimate::estimate(caller, leaf, count, plan.as_ref())
+        } else {
+            None
+        };
         trace.event("inline-planning-estimate", || {
-            let prediction = estimate::estimate(&current.routines[caller_index], leaf, count, plan.as_ref());
             serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0,
                 "sites": count,
+                "size_candidate": size_candidate,
                 "form": plan.as_ref().map_or("value", |p| if p.tree.is_some() {"boolean"} else {"constant"}),
                 "arguments": estimate::trace_sites(&current.routines[caller_index], callee_id),
                 "growth": prediction.map(|p| p.growth),

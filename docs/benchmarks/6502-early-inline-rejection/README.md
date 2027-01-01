@@ -49,3 +49,42 @@ The layout, attempt ordinal and group ordinal identify each decision.
 Empty costs were unavailable. The extent column is the signed change
 in exclusive occupied end. The image table reports the final absolute
 end. The last column of each group counts core runs within that trial.
+
+## Candidate selection
+
+The `candidate` column records eligibility for the new prediction.
+The compiler still ran every reference trial. All decisions, binaries,
+diagnostics and occupied ends matched the first audit at `35dd4f3a`.
+The [additional inputs](probes.csv) vary 16 callback expressions in
+each of the filter and repeated-map drivers. Each gets two layouts.
+Run the collector with `--suite probes` to reproduce them. Run
+`compare.py DIRECTORY` on either set to evaluate the following rules.
+
+| Rule | Reference runs skipped | Wins lost | Additional runs skipped | Wins lost |
+| --- | ---: | ---: | ---: | ---: |
+| All positive automatic predictions | 34 | 3 | 56 | 4 |
+| Captured local, value form | 3 | 0 | 36 | 2 |
+| Captured local, Boolean form with all writes | 4 | 0 | 20 | 2 |
+| Selected shapes, growth at least 3 | 5 | 0 | 12 | 0 |
+| Selected shapes, growth at least 2 | 7 | 0 | 20 | 0 |
+
+**Use the last rule.** Limit it to one automatic call passing a byte
+loaded from a local into A and captured in another local. Require a
+bound byte result, no linked estimate and a single operation between
+the leaf's input load and result store. Keep the trial if the proposed
+branch expansion falls back to a different form.
+
+* For arithmetic, require a local store of the result. A caller testing
+  `n AND 15` or `n XOR 3` directly saved eight cycles at equal size.
+* For comparisons, require a nonzero immediate and a caller comparison
+  of the result. Direct Boolean expansion must retain every result write.
+  Both `n=0` and `n#0` saved a byte and 18 cycles in one layout despite
+  predictions of three bytes of growth.
+
+This rule is a heuristic. The evidence covers the measured inputs.
+The seven additional estimates on the original 51 builds cost too little
+to resolve in ten alternating CLI pairs with selection unchanged. Median
+paired differences for filter, repeated map and pointer filter were 1.10,
+0.60 and 0.32 ms in favor of the instrumented build. All three ranges
+included zero. The [timing driver](measure.py) uses untraced release
+binaries, two warm-ups and ten measured pairs.

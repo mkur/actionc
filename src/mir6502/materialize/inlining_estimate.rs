@@ -10,7 +10,7 @@ pub(super) struct Estimate {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ByteInput {
+enum ByteInput {
     CapturedLocal,
     Local,
     Global,
@@ -20,7 +20,7 @@ pub(super) enum ByteInput {
 }
 
 /// Classify the actual input at this use, before expanding the call.
-pub(super) fn byte_input(before: &[MirOp], args: &[MirCallArg]) -> ByteInput {
+fn byte_input(before: &[MirOp], args: &[MirCallArg]) -> ByteInput {
     let [
         MirCallArg {
             value,
@@ -68,6 +68,83 @@ pub(super) fn byte_input(before: &[MirOp], args: &[MirCallArg]) -> ByteInput {
         } if id == temp => ByteInput::Constant,
         _ => ByteInput::Computed,
     }
+}
+
+/// Single-site groups only. A captured input and a published result leave
+/// little call overhead to recover. A zero test can reuse the load's flags,
+/// and bypassing an output write can make even a growing estimate win.
+pub(super) fn size_candidate(
+    caller: &MirRoutine,
+    leaf: &LeafRoutine,
+    plan: Option<&direct::Plan<'_>>,
+) -> bool {
+    let [body] = leaf.routine.blocks.as_slice() else {
+        return false;
+    };
+    let [MirOp::Load { .. }, operation, MirOp::Store { .. }] = body.ops.as_slice() else {
+        return false;
+    };
+    if let Some(plan) = plan
+        && (plan.tree.is_none() || plan.sites.values().flat_map(|s| &s.exits).any(|e| e.omit()))
+    {
+        return false;
+    }
+    for block in &caller.blocks {
+        for (i, op) in block.ops.iter().enumerate() {
+            let MirOp::Call {
+                target: MirCallTarget::Routine(id),
+                args,
+                result:
+                    Some(MirCallResult {
+                        dst: MirDef::VTemp(result),
+                        width: MirWidth::Byte,
+                        ..
+                    }),
+                additional_results,
+                ..
+            } = op
+            else {
+                continue;
+            };
+            if *id != leaf.routine.id {
+                continue;
+            }
+            if !additional_results.is_empty()
+                || byte_input(&block.ops[..i], args) != ByteInput::CapturedLocal
+            {
+                return false;
+            }
+            // A caller testing an arithmetic result can fold the test into
+            // the operation. Only price arithmetic whose value is stored.
+            return match (operation, block.ops.get(i + 1)) {
+                (
+                    MirOp::Binary {
+                        width: MirWidth::Byte,
+                        ..
+                    },
+                    Some(MirOp::Store {
+                        dst: MirAddr::Direct(MirMem::Local { .. }),
+                        src: MirValue::Def(MirDef::VTemp(src)),
+                        width: MirWidth::Byte,
+                    }),
+                ) => src == result && plan.is_none(),
+                (
+                    MirOp::Compare {
+                        right: MirValue::ConstU8(n),
+                        width: MirWidth::Byte,
+                        ..
+                    },
+                    Some(MirOp::Compare {
+                        left: MirValue::Def(MirDef::VTemp(src)),
+                        width: MirWidth::Byte,
+                        ..
+                    }),
+                ) => *n != 0 && src == result,
+                _ => false,
+            };
+        }
+    }
+    false
 }
 
 pub(super) fn trace_sites(caller: &MirRoutine, callee: RoutineId) -> Vec<serde_json::Value> {
