@@ -9,6 +9,94 @@ pub(super) struct Estimate {
     pub cycles: u32,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ByteInput {
+    CapturedLocal,
+    Local,
+    Global,
+    Constant,
+    Computed,
+    Other,
+}
+
+/// Classify the actual input at this use, before expanding the call.
+pub(super) fn byte_input(before: &[MirOp], args: &[MirCallArg]) -> ByteInput {
+    let [
+        MirCallArg {
+            value,
+            width: MirWidth::Byte,
+            home: MirArgHome::Reg(MirReg::A),
+        },
+    ] = args
+    else {
+        return ByteInput::Other;
+    };
+    let MirValue::Def(MirDef::VTemp(temp)) = value else {
+        return if matches!(value, MirValue::ConstU8(_)) {
+            ByteInput::Constant
+        } else {
+            ByteInput::Other
+        };
+    };
+    let (producer, captured) = match before {
+        [
+            ..,
+            op,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Local { .. }),
+                src,
+                width: MirWidth::Byte,
+            },
+        ] if src == value => (op, true),
+        [.., op] => (op, false),
+        [] => return ByteInput::Other,
+    };
+    match producer {
+        MirOp::Load {
+            dst: MirDef::VTemp(id),
+            src: MirAddr::Direct(mem),
+            width: MirWidth::Byte,
+        } if id == temp => match mem {
+            MirMem::Local { .. } if captured => ByteInput::CapturedLocal,
+            MirMem::Local { .. } => ByteInput::Local,
+            MirMem::Global { .. } => ByteInput::Global,
+            _ => ByteInput::Other,
+        },
+        MirOp::LoadImm {
+            dst: MirDef::VTemp(id),
+            ..
+        } if id == temp => ByteInput::Constant,
+        _ => ByteInput::Computed,
+    }
+}
+
+pub(super) fn trace_sites(caller: &MirRoutine, callee: RoutineId) -> Vec<serde_json::Value> {
+    let mut sites = Vec::new();
+    for block in &caller.blocks {
+        for (i, op) in block.ops.iter().enumerate() {
+            if let MirOp::Call {
+                target: MirCallTarget::Routine(id),
+                args,
+                result,
+                additional_results,
+                ..
+            } = op
+                && *id == callee
+            {
+                sites.push(serde_json::json!({
+                    "block": block.id.0, "op": i,
+                    "input": format!("{:?}", byte_input(&block.ops[..i], args)),
+                    "widths": args.iter().map(|a| format!("{:?}", a.width)).collect::<Vec<_>>(),
+                    "result": result.as_ref().map(|r| format!("{:?}", r.width)),
+                    "additional": additional_results.len(),
+                    "last": i + 1 == block.ops.len()
+                }));
+            }
+        }
+    }
+    sites
+}
+
 pub(super) fn estimate(
     caller: &MirRoutine,
     leaf: &LeafRoutine,

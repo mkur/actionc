@@ -114,13 +114,13 @@ fn report_decision(
     bytes: Option<usize>,
     cycles: Option<u32>,
 ) {
-    stats.trace.event("inline-selection", || serde_json::json!({
-        "caller": caller.0, "callee": callee.0, "outcome": outcome,
-        "growth_bytes": bytes, "estimated_cycles_saved": cycles
-    }));
     let source = program.routines.iter().find(|r| r.id == callee).unwrap();
     let requested = source.inline.requested();
     let caller = program.routines.iter().find(|r| r.id == caller).unwrap();
+    stats.trace.event("inline-selection", || serde_json::json!({
+        "caller": caller.id.0, "callee": callee.0, "outcome": outcome,
+        "requested": requested, "growth_bytes": bytes, "estimated_cycles_saved": cycles
+    }));
     for block in &caller.blocks {
         for (index, op) in block.ops.iter().enumerate() {
             if !matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. } if *id == callee)
@@ -764,6 +764,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             let prediction = estimate::estimate(&current.routines[caller_index], leaf, count, plan.as_ref());
             serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0,
+                "sites": count,
+                "form": plan.as_ref().map_or("value", |p| if p.tree.is_some() {"boolean"} else {"constant"}),
+                "arguments": estimate::trace_sites(&current.routines[caller_index], callee_id),
                 "growth": prediction.map(|p| p.growth),
                 "reserve": prediction.map(|p| p.reserve),
                 "cycles": prediction.map(|p| p.cycles)
