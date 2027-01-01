@@ -332,6 +332,9 @@ crowding the active reference set.
   - [Lipsum capture audit](benchmarks/6502-lipsum-capture/README.md)
     traces a redundant string pointer capture and its removal in the
     standalone `-O2` scheduler.
+  - [TN loop limit and zero-page placement audit](benchmarks/6502-scheduled-spills/TN_FOR_LIMIT.md)
+    traces the lost byte for `PopUp.d` and measures the effect of restoring
+    it on menu handling and directory display.
   - [Helper storage implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
     covers early placement across arithmetic helpers and the facts that
     callers need for arithmetic and `SArgs`.
