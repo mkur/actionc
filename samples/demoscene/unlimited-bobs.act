@@ -3,10 +3,9 @@
 ; Inspired by Top #3/WFMH and Megademo/Dragons
 ; Music: Spaceship 505 by Zzzax (Sebastiaan Lentfert), stereo POKEY.
 ;
-; Four parameterized paths run in sequence: a broad woven orbit, asymmetric
-; braid, four-petal clover, and two-harmonic orb.  Before each path starts, the
-; demo selects a new random hue and clears the same three persistent bitmaps.
-; A fade to black hides that clearing, then the next path fades into view.
+; The bobs trace a broad ribbon, stacked coils, a twelve-petal rosette,
+; and a tilted spiral.  Between paths the demo fades to black, clears all
+; three bitmaps, and picks a random hue for the next figure.
 ;
 ; BOBS_PER_FRAME shaded software sprites are added to one bitmap per frame.
 ; The three bitmaps are displayed in rotation, so every bitmap contains one
@@ -71,10 +70,10 @@ CONST BYTE SCREEN_BYTES=40,
            ANIMATION_SECONDS=20,
            FADE_SECONDS=1,
            EFFECT_COUNT=4,
-           EFFECT_WOVEN_ORBIT=0,
-           EFFECT_ASYMMETRIC_BRAID=1,
-           EFFECT_FOUR_PETAL=2,
-           EFFECT_TWO_HARMONIC_ORB=3,
+           EFFECT_RIBBON=0,
+           EFFECT_COILS=1,
+           EFFECT_ROSETTE=2,
+           EFFECT_TILTED_SPIRAL=3,
            BITS_PER_BYTE=8,
            PIXEL_BITS=2,
            PIXELS_PER_BYTE=1 LSH PIXEL_BITS,
@@ -232,11 +231,11 @@ BYTE ARRAY sineY(256)=[
 ; The harmonic multipliers determine the shape of a trajectory.  SelectEffect
 ; turns them into bob steps once per animation.  The frame steps move or rotate
 ; that trajectory over time.  Values are unsigned bytes but can express
-; backward motion through wraparound: for example, $FE is -2 and $FD is -3.
+; backward motion through wraparound.  The rosette uses $FE for -2.
 ;
 ; BASE_LANE_STEP derives the common spacing from BOBS_PER_FRAME.  With eight
 ; bobs it is $20: 32 is exactly 256/8 and spreads the lanes around one complete
-; sine-table cycle.  Multiplying it by the record's 1, 2, or -3 harmonic keeps
+; sine-table cycle.  Multiplying it by each harmonic in the record keeps
 ; every effect synchronized when the bob count changes.
 ;
 ; One packed record describes all twelve parameters for an effect.  Keeping
@@ -249,14 +248,16 @@ TYPE EffectParams=[
        frameStepXA,frameStepXB,frameStepYA,frameStepYB]
 
 EffectParams ARRAY effectTable(EFFECT_COUNT)=[
-  ; Broad woven orbit: independent equal-step phases weave the wide loop.
-  $30 $B2 $F2 $69  $01 $01 $01 $01  $01 $02 $02 $01
-  ; Asymmetric braid: a precessing 1:2 pinwheel.
-  $00 $00 $40 $C0  $01 $02 $01 $02  $01 $03 $01 $03
-  ; Four-petal: a slowly rotating counter-directional 1:-3 clover.
-  $00 $00 $40 $40  $01 $FD $01 $FD  $01 $FE $01 $FE
-  ; Two-harmonic orb: a co-rotating 1:2 woven shell.
-  $00 $00 $40 $40  $01 $02 $01 $02  $01 $03 $01 $03]
+  ; Broad ribbon.  YA runs twice as fast as X to trace a figure eight.
+  ; YB advances one extra step per frame, sweeping the bobs across the loops.
+  $00 $00 $00 $C0  $01 $01 $02 $02  $01 $01 $02 $03
+  ; Stacked coils.  Holding YB still gives each lane a fixed vertical offset.
+  $00 $00 $40 $40  $01 $01 $01 $01  $01 $02 $01 $00
+  ; Rosette.  B turns twice as fast as A in the opposite direction, tracing
+  ; three petals.  Four rotated copies interleave to make twelve petals.
+  $00 $00 $40 $40  $01 $04 $01 $04  $01 $FE $01 $FE
+  ; Tilted spiral.  Advance YA an extra eighth of a turn to tilt the vortex.
+  $00 $00 $60 $40  $01 $01 $01 $01  $01 $02 $01 $02]
 
 ; The selected table row is copied as one record.  Only the expanded bob steps
 ; need separate runtime storage.
@@ -816,7 +817,7 @@ PROC InitBobs()
   ClearScreens()
   WriteStatusLabel()
   ResetBobCount()
-  PrepareStatusLine(EFFECT_WOVEN_ORBIT)
+  PrepareStatusLine(EFFECT_RIBBON)
 RETURN
 
 
@@ -847,7 +848,7 @@ RETURN
 PROC RunBobs()
   BYTE effect
 
-  effect=EFFECT_WOVEN_ORBIT
+  effect=EFFECT_RIBBON
   DO
     SelectRandomHue()
     currentEffect=effect
@@ -857,7 +858,7 @@ PROC RunBobs()
     RunAnimation()
 
     effect==+1
-    IF effect=EFFECT_COUNT THEN effect=EFFECT_WOVEN_ORBIT FI
+    IF effect=EFFECT_COUNT THEN effect=EFFECT_RIBBON FI
   OD
 RETURN
 

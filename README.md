@@ -8,7 +8,7 @@ Windows, macOS or Linux. Run them on a real Atari or in an emulator.
 
 | [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | [Mr. Robot](samples/mr-robot/README.md) | [VBXE ray tracer](samples/vbxe/README.md) |
 |:---:|:---:|:---:|
-| [![Blue sprites tracing a spiral](docs/images/unlimited-bobs.png)](samples/demoscene/unlimited-bobs.act) | [![Mr. Robot on the first room’s platforms and ladders](docs/images/mr-robot.png)](samples/mr-robot/README.md) | [![Ray-traced Atari Fuji reflected in a checkerboard floor](docs/images/vbxe-fuji.png)](samples/vbxe/raytracer/fuji/fuji_raytracer.act) |
+| [![Shaded sprites forming a broad, twisted ribbon](docs/images/unlimited-bobs.png)](samples/demoscene/unlimited-bobs.act) | [![Mr. Robot on the first room’s platforms and ladders](docs/images/mr-robot.png)](samples/mr-robot/README.md) | [![Ray-traced Atari Fuji reflected in a checkerboard floor](docs/images/vbxe-fuji.png)](samples/vbxe/raytracer/fuji/fuji_raytracer.act) |
 
 ## Download
 

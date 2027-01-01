@@ -54,9 +54,11 @@ instructions.
 displacement landscape using integer arithmetic and draws it in high-resolution
 graphics mode.
 
-[Unlimited Bobs](demoscene/unlimited-bobs.act) cycles through four paths on
-three persistent ANTIC mode-E bitmaps. Each animation has its own hue and
-palette fades. The bottom row shows the current animation and bob count.
+[Unlimited Bobs](demoscene/unlimited-bobs.act) draws a broad ribbon,
+stacked coils, a twelve-petal rosette and a tilted spiral. Eight bobs per
+frame leave trails on three rotating ANTIC mode-E bitmaps. Each figure fades
+to black before the next one starts. The bottom row shows the current
+animation and bob count.
 [Spaceship 505](music/spaceship-505/README.md) by Zzzax plays continuously
 on two POKEYs, including while the demo clears the buffers between effects.
 
