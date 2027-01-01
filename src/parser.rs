@@ -1029,6 +1029,10 @@ impl<'a> Parser<'a> {
     fn parse_var_decl_until(&mut self, stop: Stop) -> VarDecl {
         let start = self.peek().span.start;
         let mut qualifiers = VarQualifiers::default();
+        if self.is_const_array_start_at(self.pos) {
+            self.bump();
+            qualifiers.is_const_array = true;
+        }
         while self.is_storage_modifier_at(self.pos) {
             let flag = if self.is_contextual_at(self.pos, "OWN") {
                 &mut qualifiers.is_own
@@ -1124,6 +1128,10 @@ impl<'a> Parser<'a> {
             {
                 self.parse_callable_prototype(ty);
             }
+            let placement = if storage == VarStorage::Array && self.is_placement_start() {
+                self.bump();
+                Some(self.collect_expr_until(Stop::until_token(TokenKind::Assign)))
+            } else { None };
             let initializer = if self.eat(TokenKind::Assign) {
                 Some(self.collect_initializer_expr(stop.for_initializer()))
             } else {
@@ -1133,6 +1141,7 @@ impl<'a> Parser<'a> {
                 name,
                 size,
                 dimensions,
+                placement,
                 initializer,
                 span: Span::new(start, self.previous_end()),
             });
@@ -2262,7 +2271,45 @@ impl<'a> Parser<'a> {
         untyped || typed || typed_real || typed_native_integer
     }
 
+    fn is_placement_start(&self) -> bool {
+        if !self.is_contextual_at(self.pos, "AT") { return false; }
+        // An existing variable assignment or a call to At after a local
+        // declaration must remain a statement. Parenthesized addresses
+        // are distinguishable by the following initializer.
+        match self.tokens.get(self.pos + 1).map(|t| &t.kind) {
+            Some(TokenKind::Assign | TokenKind::CompoundAssign(_) | TokenKind::Dot | TokenKind::Caret) => false,
+            Some(TokenKind::LParen) => {
+                let mut depth = 0;
+                for (i, token) in self.tokens.iter().enumerate().skip(self.pos + 1) {
+                    match token.kind {
+                        TokenKind::LParen => depth += 1,
+                        TokenKind::RParen => {
+                            depth -= 1;
+                            if depth == 0 {
+                                return match self.tokens.get(i + 1).map(|t| &t.kind) {
+                                    Some(TokenKind::Assign) => self.tokens.get(i + 2)
+                                        .is_some_and(|t| t.kind == TokenKind::LBracket),
+                                    Some(kind) => ExprParser::binary_op(kind).is_some(),
+                                    None => false,
+                                };
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                false
+            }
+            _ => true,
+        }
+    }
+
+    fn is_const_array_start_at(&self, pos: usize) -> bool {
+        self.is_contextual_at(pos, "CONST") && self.is_fund_type_start_at(pos + 1)
+            && matches!(self.tokens.get(pos + 2).map(|t| &t.kind), Some(TokenKind::Keyword(Keyword::Array)))
+    }
+
     fn is_var_decl_start_at(&self, pos: usize) -> bool {
+        if self.is_const_array_start_at(pos) { return true; }
         if self.is_handler_start_at(pos) || self.is_let_start_at(pos) || self.is_local_use_start_at(pos) {
             return false;
         }
@@ -3531,7 +3578,11 @@ impl<'a> ExprParser<'a> {
     }
 
     fn peek_binary_op(&self) -> Option<(BinaryOp, u8)> {
-        let op = match &self.peek()?.kind {
+        Self::binary_op(&self.peek()?.kind)
+    }
+
+    fn binary_op(kind: &TokenKind) -> Option<(BinaryOp, u8)> {
+        let op = match kind {
             TokenKind::Plus => BinaryOp::Add,
             TokenKind::Minus => BinaryOp::Sub,
             TokenKind::Star => BinaryOp::Mul,

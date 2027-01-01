@@ -149,6 +149,7 @@ fn global_payload_bound(init: &MirGlobalInit) -> usize {
             image, zero_fill, ..
         } => image.bytes.len().saturating_add(usize::from(*zero_fill)),
         MirGlobalInit::ZeroFill { bytes, .. } => usize::from(*bytes),
+        MirGlobalInit::Placed { descriptor, .. } => if *descriptor { 4 } else { 0 },
         MirGlobalInit::ProgramEndWord { .. } => 2,
         MirGlobalInit::Descriptor {
             backing,

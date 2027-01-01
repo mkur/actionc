@@ -38,6 +38,8 @@ mod null;
 mod selection;
 mod static_addresses;
 mod data;
+mod trig256;
+pub use trig256::Trig256;
 pub mod subject;
 pub mod types;
 pub mod integer;
@@ -101,9 +103,9 @@ pub struct SemanticModel {
     /// Exact numeric backing addresses for sized arrays whose initializer was
     /// proven to be a compile-time scalar expression.
     pub fixed_array_backing_addresses: HashMap<SymbolId, u16>,
-    /// Compile-time layout-query results, keyed by the semantic scope and
+    /// Folded intrinsic results, keyed by the semantic scope and
     /// source expression. SemIR consumes these as ordinary constants.
-    layout_query_values: HashMap<ExpressionSite, ConstValue>,
+    intrinsic_values: HashMap<ExpressionSite, ConstValue>,
     /// Authoritative array-place shape at a source site, not an observation.
     array_place_types: HashMap<ExpressionSite, ArrayType>,
     /// Proven subobject relocations; never recover their offsets from source in a backend.
@@ -181,8 +183,8 @@ impl SemanticModel {
             .find(|block| block.routine == routine && block.syntax_id == syntax_id)
     }
 
-    pub(crate) fn layout_query_value(&self, scope: ScopeId, span: Span) -> Option<ConstValue> {
-        self.layout_query_values
+    pub(crate) fn intrinsic_value(&self, scope: ScopeId, span: Span) -> Option<ConstValue> {
+        self.intrinsic_values
             .get(&ExpressionSite::new(scope, span))
             .copied()
     }
@@ -694,7 +696,7 @@ impl Analyzer {
             constants: self.constants,
             real_constants: self.real_constants,
             fixed_array_backing_addresses: self.fixed_array_backing_addresses,
-            layout_query_values: self.layout_query_values,
+            intrinsic_values: self.intrinsic_values,
             array_place_types: self.array_place_types,
             static_subobject_addresses: self.static_subobject_addresses,
         })
@@ -706,6 +708,7 @@ struct Analyzer {
     expanded_initializers: HashMap<SymbolId, Expr>,
     handler_flow: Option<propagation::HandlerFlow>,
     in_layout_query: bool,
+    in_generator_expression: bool,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
     enums: EnumFacts,
     variants: VariantFacts,
@@ -743,7 +746,7 @@ struct Analyzer {
     real_constants: HashMap<SymbolId, RealConstValue>,
     fixed_array_backing_addresses: HashMap<SymbolId, u16>,
     layout_intrinsics: HashMap<SymbolId, LayoutIntrinsic>,
-    layout_query_values: HashMap<ExpressionSite, ConstValue>,
+    intrinsic_values: HashMap<ExpressionSite, ConstValue>,
     array_place_types: HashMap<ExpressionSite, ArrayType>,
     static_subobject_addresses: HashMap<ExpressionSite, static_addresses::StaticSubobjectAddress>,
     named_layout_declarations: declarations::NamedLayoutDeclarations,
@@ -802,6 +805,7 @@ impl Analyzer {
             enums: EnumFacts::default(),
             handler_flow: None,
             in_layout_query: false,
+            in_generator_expression: false,
             variants: VariantFacts::default(),
             aggregate_kinds: HashMap::new(),
             generics: GenericTypeFacts::default(),
@@ -836,7 +840,7 @@ impl Analyzer {
             real_constants: HashMap::new(),
             fixed_array_backing_addresses: HashMap::new(),
             layout_intrinsics: HashMap::new(),
-            layout_query_values: HashMap::new(),
+            intrinsic_values: HashMap::new(),
             array_place_types: HashMap::new(),
             static_subobject_addresses: HashMap::new(),
             named_layout_declarations: declarations::NamedLayoutDeclarations::default(),
@@ -1346,6 +1350,7 @@ impl Analyzer {
                         self.symbols.symbols[symbol_id.0].is_volatile =
                             declaration.qualifiers.is_volatile;
                         if matches!(class, SymbolClass::Array) {
+                            self.symbols.symbols[symbol_id.0].is_immutable = declaration.qualifiers.is_const_array;
                             self.array_symbols.insert(symbol_id);
                         }
                     }
@@ -2217,6 +2222,11 @@ impl Analyzer {
         // Nominal element checks must not mistake an enum ARRAY's pointer
         // cell for an element. Reuse the existing compound-target facts;
         // leave legacy non-enum assignment permissiveness unchanged.
+        if matches!(target_place.kind, subject::SemPlaceKind::Symbol(id) if self.is_array_symbol(id))
+            && self.const_array_expr(scope, value_expr) {
+            self.diagnostics.push(Diagnostic::new(value_expr.span, "cannot rebind a writable array to a CONST array"));
+            return;
+        }
         let shaped_array = self.symbol_id_for_place_expr(scope, target)
             .is_some_and(|id| self.array_shapes.contains_key(&id));
         let enum_storage_type = (shaped_array || target_place.ty.as_enum().is_some())
@@ -2582,13 +2592,17 @@ impl Analyzer {
         expr: &Expr,
         condition: bool,
     ) -> subject::SemSubject {
-        if let ExprKind::Call{callee,args} = &expr.kind
-            && let Some((callee,args))=self.generic_call(scope,callee,args,expr.span) {
-            return subject::SemSubject::Expr(subject::SemExpr {
-                ty:self.call_value_type_or_error(&callee,expr.span),
-                kind:subject::SemExprKind::Call {callee:Box::new(callee),args},
-                span:expr.span,
-            });
+        if let ExprKind::Call { callee, args } = &expr.kind {
+            if let Some(op) = self.trig_intrinsic(scope, callee) {
+                return self.classify_trig(scope, op, args, expr.span);
+            }
+            if let Some((callee, args)) = self.generic_call(scope, callee, args, expr.span) {
+                return subject::SemSubject::Expr(subject::SemExpr {
+                    ty: self.call_value_type_or_error(&callee, expr.span),
+                    kind: subject::SemExprKind::Call { callee: Box::new(callee), args },
+                    span: expr.span,
+                });
+            }
         }
         let subject = match &expr.kind {
             ExprKind::Check { .. } => self.analyze_check(scope, expr, false),
@@ -2782,7 +2796,9 @@ impl Analyzer {
                 }
                 subject::SemSubject::Place(subject::SemPlace {
                     ty,
-                    access: if pointer.ty.is_cstring() { subject::PlaceAccess::ReadOnly } else if pointer_type.is_some() {
+                    access: if pointer.ty.is_cstring() || self.const_array_expr(scope, pointer_expr) {
+                        subject::PlaceAccess::ReadOnly
+                    } else if pointer_type.is_some() {
                         subject::PlaceAccess::Assignable
                     } else {
                         subject::PlaceAccess::Error
@@ -3071,6 +3087,70 @@ impl Analyzer {
         subject
     }
 
+    fn trig_intrinsic(&self, scope: ScopeId, callee: &Expr) -> Option<Trig256> {
+        let ExprKind::Name(name) = &callee.kind else { return None };
+        if !self.options.compile_time_generators {
+            return None;
+        }
+        let op = if name.eq_ignore_ascii_case("SIN256") {
+            Trig256::Sin
+        } else if name.eq_ignore_ascii_case("COS256") {
+            Trig256::Cos
+        } else {
+            return None;
+        };
+        self.lookup_symbol(scope, name).is_none().then_some(op)
+    }
+
+    fn classify_trig(
+        &mut self,
+        scope: ScopeId,
+        op: Trig256,
+        args: &[Expr],
+        span: Span,
+    ) -> subject::SemSubject {
+        let name = match op { Trig256::Sin => "SIN256", Trig256::Cos => "COS256" };
+        let [phase, amplitude] = args else {
+            self.diagnostics.push(Diagnostic::new(span,
+                format!("{name} expects exactly two BYTE arguments, phase and amplitude")));
+            return self.subject_error(span);
+        };
+        let phase = self.expect_expr(scope, phase, phase.span);
+        let amplitude = self.expect_expr(scope, amplitude, amplitude.span);
+        for (role, arg) in [("phase", &phase), ("amplitude", &amplitude)] {
+            if arg.ty.as_scalar() != Some(ScalarType::Byte) {
+                self.diagnostics.push(Diagnostic::new(arg.span,
+                    format!("{name} {role} must be a BYTE")));
+                return self.subject_error(span);
+            }
+        }
+        let expr = subject::SemExpr {
+            ty: ValueType::scalar(ScalarType::Int),
+            kind: subject::SemExprKind::Trig256 {
+                op,
+                phase: Box::new(phase),
+                amplitude: Box::new(amplitude),
+            },
+            span,
+        };
+        // Parameters and locals acquire values only when the generator runs.
+        // Keep both operands so the interpreter also charges their work.
+        if self.in_generator_expression {
+            return subject::SemSubject::Expr(expr);
+        }
+        match self.evaluate_const_expr(&expr) {
+            Ok(value) => {
+                self.intrinsic_values.insert(ExpressionSite::new(scope, span), value);
+                self.intrinsic_subject(value, span)
+            }
+            Err(reason) => {
+                self.diagnostics.push(Diagnostic::new(span,
+                    format!("{name} is compile-time only. {reason}")));
+                self.subject_error(span)
+            }
+        }
+    }
+
     fn layout_intrinsic_for_callee(
         &self,
         scope: ScopeId,
@@ -3101,8 +3181,8 @@ impl Analyzer {
         span: Span,
     ) -> subject::SemSubject {
         let key = ExpressionSite::new(scope, span);
-        if let Some(value) = self.layout_query_values.get(&key).copied() {
-            return self.layout_query_subject(value, span);
+        if let Some(value) = self.intrinsic_values.get(&key).copied() {
+            return self.intrinsic_subject(value, span);
         }
 
         let expected = match intrinsic {
@@ -3146,8 +3226,8 @@ impl Analyzer {
             ty: ScalarType::Size,
             bits: value,
         };
-        self.layout_query_values.insert(key, value);
-        self.layout_query_subject(value, span)
+        self.intrinsic_values.insert(key, value);
+        self.intrinsic_subject(value, span)
     }
 
     fn layout_intrinsic_name(&self, intrinsic: LayoutIntrinsic) -> &'static str {
@@ -3159,7 +3239,7 @@ impl Analyzer {
         }
     }
 
-    fn layout_query_subject(&self, value: ConstValue, span: Span) -> subject::SemSubject {
+    fn intrinsic_subject(&self, value: ConstValue, span: Span) -> subject::SemSubject {
         subject::SemSubject::Expr(subject::SemExpr {
             ty: value.value_type(),
             kind: subject::SemExprKind::Literal(subject::SemLiteral::Constant(value)),
@@ -3809,6 +3889,11 @@ impl Analyzer {
             self.diagnostics.push(Diagnostic::new(span, "YIELD requires a GENERATOR body"));
             return;
         }
+        if self.trig_intrinsic(scope, callee).is_some() {
+            self.diagnostics.push(Diagnostic::new(span,
+                "SIN256 and COS256 are compile-time expressions and cannot be called as statements"));
+            return;
+        }
         self.validate_call(scope, callee, args, span);
     }
 
@@ -3841,6 +3926,10 @@ impl Analyzer {
         condition: bool,
         expected: Option<&ValueType>,
     ) -> subject::SemExpr {
+        if expected.is_some_and(|ty| ty.pointer) && self.const_array_expr(scope, expr) {
+            self.diagnostics.push(Diagnostic::new(expr.span, "cannot convert a CONST array to a writable pointer or array argument"));
+            return self.error_expr(expr.span);
+        }
         if self.is_builtin_null(scope, expr) {
             let value = self.lower_null(scope, expr.span, expected);
             self.record_sem_expr(&value);
@@ -3961,7 +4050,8 @@ impl Analyzer {
             subject::SemExprKind::AddressOfSymbol(_) => {}
             subject::SemExprKind::Cast { expr, .. } => self.record_sem_expr(expr),
             subject::SemExprKind::Unary { expr, .. } => self.record_sem_expr(expr),
-            subject::SemExprKind::Binary { left, right, .. } => {
+            subject::SemExprKind::Trig256 { phase: left, amplitude: right, .. }
+            | subject::SemExprKind::Binary { left, right, .. } => {
                 self.record_sem_expr(left);
                 self.record_sem_expr(right);
             }
@@ -4195,6 +4285,31 @@ impl Analyzer {
         }
 
         type_can_pass_arg(expected, actual)
+    }
+
+    fn is_const_array(&self, id: SymbolId) -> bool {
+        self.is_array_symbol(id) && self.symbols.symbols[id.0].is_immutable
+    }
+
+    fn const_array_expr(&self, scope: ScopeId, expr: &Expr) -> bool {
+        // Preserve read-only access through element addresses and offset
+        // arithmetic. An explicit conversion to a numeric address ends it.
+        let expr = match &expr.kind {
+            ExprKind::Binary { op: BinaryOp::Add | BinaryOp::Sub, left, right } => {
+                return self.const_array_expr(scope, left) || self.const_array_expr(scope, right);
+            }
+            ExprKind::Unary { op: UnaryOp::AddressOf, expr } => match &expr.kind {
+                ExprKind::Unary { op: UnaryOp::Deref, expr } => return self.const_array_expr(scope, expr),
+                ExprKind::Call { callee, .. } => callee.as_ref(),
+                ExprKind::Index { base, .. } => base.as_ref(),
+                _ => expr.as_ref(),
+            },
+            _ => expr,
+        };
+        enums::expression_name(expr).is_some_and(|name| matches!(
+            resolve_semantic_name(&self.symbols, &self.modules, scope, &name),
+            SemanticNameResolution::Symbol(id) if self.is_const_array(id)
+        ))
     }
 
     fn pointer_target_accepts_expr(
@@ -4842,6 +4957,9 @@ impl Analyzer {
     }
 
     fn validate_record_field_decl(&mut self, scope: ScopeId, field: &VarDecl) {
+        if field.qualifiers.is_const_array || field.entries.iter().any(|e| e.placement.is_some()) {
+            self.diagnostics.push(Diagnostic::new(field.span, "CONST and AT arrays require module scope"));
+        }
         if field.qualifiers.is_own {
             self.diagnostics.push(Diagnostic::new(
                 field.span,
@@ -5151,6 +5269,38 @@ impl Analyzer {
     }
 
     fn validate_initializer_elements(&mut self, scope: ScopeId, decl: &VarDecl, entry: &DeclEntry, element_type: ValueType) {
+        let exact_array = decl.qualifiers.is_const_array || entry.placement.is_some();
+        if exact_array {
+            if !self.options.compile_time_generators {
+                self.diagnostics.push(Diagnostic::new(entry.span, "CONST arrays and initialized AT arrays require the modern profile"));
+                return;
+            }
+            if !matches!(entry.initializer.as_ref().map(|e| &e.kind), Some(ExprKind::InitializerList(_))) {
+                self.diagnostics.push(Diagnostic::new(entry.span, "CONST and AT arrays require a bracketed initializer"));
+                return;
+            }
+            let Some(id) = self.symbols.lookup_exact(scope, &entry.name) else { return };
+            self.symbols.symbols[id.0].is_immutable = decl.qualifiers.is_const_array;
+            if let Some(address) = &entry.placement {
+                if self.options.target != TargetId::Atari6502 {
+                    self.diagnostics.push(Diagnostic::new(address.span, "initialized AT arrays require Atari XEX output"));
+                    return;
+                }
+                let expr = self.lower_expr(scope, address);
+                let Ok(base) = evaluate_fixed_array_backing_address(&expr) else {
+                    self.diagnostics.push(Diagnostic::new(address.span, "AT requires a constant 16-bit address"));
+                    return;
+                };
+                if let Some(&count) = self.array_lengths.get(&id)
+                    && let Some(width) = self.value_storage_width(&element_type)
+                    && u64::from(base) + u64::from(count) * u64::from(width) > 65536
+                {
+                    self.diagnostics.push(Diagnostic::new(address.span, "initialized AT array crosses the end of the address space"));
+                    return;
+                }
+                self.fixed_array_backing_addresses.insert(id, base);
+            }
+        }
         let Some(initializer) = &entry.initializer else {
             return;
         };
@@ -5160,6 +5310,10 @@ impl Analyzer {
         {
             self.diagnostics.push(Diagnostic::new(initializer.span,
                 "union-containing storage cannot use positional or string initializers; assign a member at runtime"));
+            return;
+        }
+        if (decl.ty.pointer || decl.storage == VarStorage::Array) && self.const_array_expr(scope, initializer) {
+            self.diagnostics.push(Diagnostic::new(initializer.span, "cannot expose a CONST array as writable storage"));
             return;
         }
         if decl.storage == VarStorage::Plain && !decl.ty.pointer
@@ -5173,7 +5327,7 @@ impl Analyzer {
         // A legal local such as `Holder holder` may now shadow that type name.
         match &initializer.kind {
             ExprKind::InitializerList(elements) => {
-                let expansion = if elements.iter().any(|e| matches!(e.kind, InitializerElementKind::Invocation { .. })) {
+                let expansion = if exact_array || elements.iter().any(|e| matches!(e.kind, InitializerElementKind::Invocation { .. })) {
                     let Some(result) = self.expand_generator_list(scope, decl, entry, initializer.span, elements) else {
                         return;
                     };
@@ -5359,7 +5513,7 @@ impl Analyzer {
                                 ));
                                 continue;
                             }
-                            if self.resolve_subobject_initializer(scope, element) {
+                            if self.resolve_subobject_initializer(scope, element, &destination_type) {
                                 continue;
                             }
                             let InitializerElementKind::Address { target, .. } = &element.kind else {
@@ -5367,9 +5521,16 @@ impl Analyzer {
                             };
                             if let SemanticNameResolution::Symbol(id) =
                                 resolve_semantic_name(&self.symbols, &self.modules, scope, target)
-                                && self.reject_binding_address(id, element.span)
                             {
-                                continue;
+                                if self.reject_binding_address(id, element.span) {
+                                    continue;
+                                }
+                                if destination_type.is_pointer() && self.is_const_array(id)
+                                {
+                                    self.diagnostics.push(Diagnostic::new(element.span,
+                                        "cannot initialize a writable pointer from a CONST array"));
+                                    continue;
+                                }
                             }
                             let class = if module_for_scope(&self.symbols, scope).is_some() {
                                 self.resolve_qualified_symbol(scope, target, element.span)
@@ -6418,7 +6579,8 @@ fn evaluate_exact_fixed_address_expr(
         subject::SemExprKind::Load(_)
         | subject::SemExprKind::AddressOf(_)
         | subject::SemExprKind::AddressOfSymbol(_) => Err(FixedArrayAddressError::Relocatable),
-        subject::SemExprKind::Check(_) | subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
+        subject::SemExprKind::Trig256 { .. }
+        | subject::SemExprKind::Check(_) | subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
         subject::SemExprKind::Literal(subject::SemLiteral::Real { .. })
         | subject::SemExprKind::Literal(subject::SemLiteral::String(_))
         | subject::SemExprKind::Literal(subject::SemLiteral::CString(_))
@@ -6498,6 +6660,11 @@ fn evaluate_integer_expr(
         subject::SemExprKind::Literal(subject::SemLiteral::Enum(value)) => u64::from(value.bits),
         subject::SemExprKind::Literal(subject::SemLiteral::String(_) | subject::SemLiteral::CString(_)) => {
             return Err("strings are not supported in CONST expressions".to_string());
+        }
+        subject::SemExprKind::Trig256 { op, phase, amplitude } => {
+            let phase = evaluate_integer_expr(phase, layout, visit)?;
+            let amplitude = evaluate_integer_expr(amplitude, layout, visit)?;
+            op.evaluate(phase.bits as u8, amplitude.bits as u8) as u64
         }
         subject::SemExprKind::Cast { expr: inner, .. } => evaluate_integer_expr(inner, layout, visit)?.cast_for_layout(scalar, layout).bits,
         subject::SemExprKind::Unary { op, expr: inner } => {

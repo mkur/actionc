@@ -426,6 +426,11 @@ fn validate_var_decl_static_initializer_facts(
 ) {
     let aggregate = record_id_for_type(&decl.ty, record_layouts).is_some();
     for entry in &decl.entries {
+        if decl.qualifiers.is_const_array || entry.placement.is_some() {
+            diagnostics.push(Diagnostic::new(entry.span,
+                "CONST and AT arrays require semantic lowering through the compiler or SemIR entry point"));
+            continue;
+        }
         let Some(ExprKind::InitializerList(elements)) =
             entry.initializer.as_ref().map(|value| &value.kind)
         else { continue };

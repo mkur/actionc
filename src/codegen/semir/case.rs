@@ -44,6 +44,7 @@ impl SemIrAstLowerer<'_> {
             ty: self.type_ref(&selector.ty),
             storage: VarStorage::Plain,
             entries: vec![DeclEntry {
+                placement: None,
                 dimensions: Vec::new(),
                 name,
                 size: None,

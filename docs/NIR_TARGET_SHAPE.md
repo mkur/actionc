@@ -1427,6 +1427,23 @@ expanded byte offsets. No generator invocation, local or yield reaches NIR.
 The [lowered fixture](../fixtures/nir/compile_time_generators.nir) shows the
 two self-address patches and a runtime element write.
 
+For fixed arrays, `NirArrayGlobalFact.address_initializer` names element
+zero. `owns_image` distinguishes a placed Atari image from a view of
+existing memory. The [placed fixture](../fixtures/nir/placed_arrays.nir)
+shows both at the same address. The owner has a `NirGlobalInit::Bytes`
+image exactly as wide as its elements combined, with no trailing zero fill.
+A direct owner has matching absolute backing. A descriptor-backed owner
+has separate ordinary storage for the descriptor. The image still belongs
+at the fixed address. Static references to the array identify its backing
+by storage ID, including references from the image to itself.
+
+Verification rejects missing or inconsistent images, element data on
+views, invalid fragments, wrapping ranges, overlapping owners and placement
+on other targets. The linker retains placed owners independently of code
+references. MIR6502 uses the verified facts for layout. Emission checks
+the final physical ranges and records fixed and movable relocation endpoints
+separately. Read-only source access conveys no physical immutability.
+
 Recommended static data shape:
 
 ```rust

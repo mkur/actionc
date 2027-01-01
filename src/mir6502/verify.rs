@@ -353,6 +353,18 @@ impl MirVerifier<'_> {
 
     fn verify_global_init(&mut self, global: &MirGlobal, init: &MirGlobalInit) {
         match init {
+            MirGlobalInit::Placed { image, descriptor, address } => {
+                self.verify_data_image(&format!("placed g{}", global.id.0), image);
+                let storage = if *descriptor {
+                    matches!(global.backing, super::ir::MirGlobalBacking::Ordinary { .. }) && global.storage_size == 4
+                } else {
+                    global.backing == super::ir::MirGlobalBacking::Absolute(*address)
+                        && usize::from(global.storage_size) == image.bytes.len()
+                };
+                if !storage || image.bytes.is_empty() || usize::from(*address) + image.bytes.len() > 65536 {
+                    self.diagnostics.push(MirDiagnostic::routine("globals", "invalid placed image or descriptor"));
+                }
+            }
             MirGlobalInit::Bytes {
                 image,
                 zero_fill,

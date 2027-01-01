@@ -496,3 +496,155 @@ fn diagnostics_point_to_producer_and_call_or_closing_bracket() {
             .any(|e| e.message.contains("unexpanded initializer"))
     );
 }
+
+const WAVES: &str = include_str!("../fixtures/runtime/generated_sine.act");
+
+#[test]
+fn sine_tables_match_manual_and_plasma_without_runtime_code() {
+    fn listing<'a>(source: &'a str, declaration: &str) -> &'a str {
+        source
+            .split_once(declaration)
+            .unwrap()
+            .1
+            .split_once(']')
+            .unwrap()
+            .0
+    }
+    let manual = include_str!("../manual/chapters/09-arrays.md").replace("\r\n", "\n");
+    let plasma = include_str!("../samples/demoscene/plasma.act").replace("\r\n", "\n");
+    let height = listing(&manual, "BYTE ARRAY height(32)=[");
+    let sine64 = listing(&plasma, "BYTE ARRAY sine64(SINE_PERIOD)=[");
+    let generated = WAVES.replace("\r\n", "\n");
+    let literal = format!(
+        "BYTE ARRAY height(32)=[{height}]
+         BYTE ARRAY sine64(64)=[{sine64}]
+         BYTE index,result
+         PROC Main() result=height(index)+sine64(index) RETURN"
+    );
+    for target in [
+        TargetId::Atari6502,
+        TargetId::Wdc65816Small,
+        TargetId::Wdc65816Native,
+        TargetId::Motorola68000,
+    ] {
+        let p = lower(&generated, target);
+        let reference = lower(&literal.replace('\n', "\r\n"), target);
+        assert_eq!(p.routines.len(), 1);
+        assert_eq!(nir::format_program(&p), nir::format_program(&reference));
+        for name in ["height", "sine64"] {
+            assert_eq!(image(&p, name), image(&reference, name));
+        }
+    }
+    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+            let options = CompileOptions::for_mode(mode).with_runtime(runtime);
+            let expected = compile(&literal, &options);
+            assert_eq!(compile(&generated, &options), expected);
+            assert_eq!(
+                compile(&generated.replace('\n', "\r\n"), &options),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
+fn sine_periods_restart_and_narrow_explicitly() {
+    let source = WAVES.replace("\r\n", "\n");
+    let (wave, _) = source.split_once("BYTE ARRAY height").unwrap();
+    bytes(
+        wave,
+        "SineWave(0,255) SineWave(64,255)",
+        &[255, 255, 254, 255, 0],
+    );
+    let program = lower(
+        &format!(
+            "{wave} BYTE ARRAY table(512)=[SineWave(13,22) SineWave(13,22)] PROC Main() RETURN"
+        ),
+        TargetId::Atari6502,
+    );
+    let (table, fill) = image(&program, "table");
+    assert_eq!(fill, 0);
+    let values = table.project_constants(Endian::Little).unwrap();
+    assert_eq!(values.len(), 512);
+    let (first, second) = values.split_at(256);
+    assert_eq!(first, second);
+    // 13 * 20 = 260, so the phase has wrapped to 4.
+    assert_eq!(
+        [first[0], first[20], first[64], first[128], first[192]],
+        [22, 24, 44, 22, 0]
+    );
+}
+
+#[test]
+fn signed_trigonometry_folds_through_constants_and_generator_locals() {
+    let source = "CONST low=sin256(192,255)
+        INT GENERATOR Axes(BYTE a)
+          BYTE p
+          p=0
+          DO
+            YIELD(SIN256(p,a))
+            YIELD(COS256(p,a))
+            p==+64
+          UNTIL p=0 OD
+          YIELD(low)
+          YIELD(COS256(255,a))
+        RETURN
+        INT ARRAY axesTable(10)=[Axes(BYTE(COS256(0,255)))]
+        INT result PROC Main() result=cos256(128,255) RETURN";
+    let p = lower(source, TargetId::Atari6502);
+    let expected = [0i16, 255, 255, 0, 0, -255, -255, 0, -255, 255];
+    assert_eq!(
+        image(&p, "axesTable")
+            .0
+            .project_constants(Endian::Little)
+            .unwrap(),
+        expected
+            .into_iter()
+            .flat_map(i16::to_le_bytes)
+            .collect::<Vec<_>>()
+    );
+    let literal = source.replace("cos256(128,255)", "low");
+    assert_eq!(
+        nir::format_program(&p),
+        nir::format_program(&lower(&literal, TargetId::Atari6502))
+    );
+}
+
+#[test]
+fn trig_requires_two_compile_time_bytes_and_respects_user_names() {
+    for (expression, diagnostic) in [
+        ("SIN256(p,3)", "compile-time only"),
+        ("COS256(0,p)", "compile-time only"),
+        ("SIN256(0)", "exactly two BYTE"),
+        ("COS256(256,0)", "phase must be a BYTE"),
+        ("SIN256(0,INT(1))", "amplitude must be a BYTE"),
+    ] {
+        rejected(
+            &format!("BYTE p INT result PROC Main() result={expression} RETURN"),
+            diagnostic,
+        );
+    }
+    rejected("PROC Main() SIN256(1,1) RETURN", "compile-time expressions");
+    rejected(
+        "BYTE p INT GENERATOR Bad() YIELD(COS256(p,1)) RETURN PROC Main() RETURN",
+        "GENERATOR expressions require",
+    );
+    rejected(
+        "INT GENERATOR Bad() BYTE p YIELD(SIN256(p,1)) RETURN INT ARRAY a(1)=[Bad()] PROC Main() RETURN",
+        "uninitialized GENERATOR local",
+    );
+    let user = "BYTE ARRAY cos256(2)=[3 5] BYTE result
+               BYTE FUNC Sin256(BYTE x) RETURN(x)
+               PROC Main() result=sin256(cos256(1)) RETURN";
+    assert_eq!(lower(user, TargetId::Atari6502).routines.len(), 2);
+    let parse = |s: &str| actionc::parser::parse(&actionc::lexer::tokenize(s).unwrap()).unwrap();
+    semantic::analyze(&parse(user)).unwrap();
+    let errors =
+        semantic::analyze(&parse("INT result PROC Main() result=SIN256(0,1) RETURN")).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.contains("undefined symbol"))
+    );
+}

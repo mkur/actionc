@@ -1,0 +1,14 @@
+BYTE GENERATOR Rows(BYTE count)
+  BYTE i
+  FOR i=1 TO count DO
+    YIELD(i)
+  OD
+RETURN
+
+CONST BYTE ARRAY dataTable(4) AT $5000=[Rows(2) <dataTable >dataTable]
+BYTE ARRAY view(4)=$5000
+BYTE index=$600, result=$601
+PROC Main()
+  view(index)=42
+  result=dataTable(index)
+RETURN

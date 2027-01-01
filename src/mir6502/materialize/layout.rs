@@ -609,6 +609,7 @@ fn global_init_object_size(init: &MirGlobalInit, storage_size: u16) -> u16 {
             .saturating_add(*zero_fill)
             .max(storage_size),
         MirGlobalInit::ZeroFill { bytes, .. } => (*bytes).max(storage_size),
+        MirGlobalInit::Placed { .. } => storage_size,
         MirGlobalInit::ProgramEndWord { .. } => 2.max(storage_size),
         MirGlobalInit::Descriptor {
             backing,

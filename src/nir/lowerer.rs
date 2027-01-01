@@ -4734,7 +4734,7 @@ fn declaration_array_storage_size(
     {
         return array_descriptor_size(target_layout, array_type.length().is_some()).get();
     }
-    if elem_size > 1 && initializer_byte_len.is_some() {
+    if address_initializer.is_none() && elem_size > 1 && initializer_byte_len.is_some() {
         return array_descriptor_size(target_layout, array_type.length().is_some()).get();
     }
     if elem_size == 1
@@ -4853,6 +4853,7 @@ fn declaration_array_fact(
         Some(SemExprKind::InitializerList(_))
     );
     Some(NirArrayGlobalFact {
+        owns_image: matches!(declaration.storage, SemDeclarationStorage::Array { placed_image: true, .. }),
         elem_size: ByteSize::from(elem_size),
         length: array_type.length(),
         pointer_backed: requires_mutable_descriptor(declaration) || (array_type.length().is_none() && declaration.initializer.is_none())
@@ -4863,7 +4864,7 @@ fn declaration_array_fact(
                     target_layout,
                 ))
             || symbolic_array_initializer_routine(declaration).is_some()
-            || (initializer_is_data_image && (elem_size > 1 || array_type.length().is_none())),
+            || (address_initializer.is_none() && initializer_is_data_image && (elem_size > 1 || array_type.length().is_none())),
         address_initializer: address_initializer
             .map(|address| AddressValue::data(u64::from(address))),
     })
@@ -4907,6 +4908,13 @@ fn declaration_global_init(
     routine_ids: &BTreeMap<String, RoutineId>,
     target_layout: TargetLayout,
 ) -> Option<NirGlobalInit> {
+    if matches!(declaration.storage, SemDeclarationStorage::Array { placed_image: true, .. }) {
+        let initializer = declaration.static_initializer.as_ref()?;
+        let image = static_initializer_data_image(initializer, |target| {
+            global_data_relocation_target(target, global_ids, data_ids, routine_ids)
+        })?;
+        return Some(data_image_init(image, initializer.initialized_extent));
+    }
     if matches!(backing, NirGlobalBacking::Absolute(_)) {
         return None;
     }

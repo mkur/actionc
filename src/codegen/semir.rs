@@ -363,6 +363,7 @@ impl SemIrAstLowerer<'_> {
                 ty: self.type_ref(ty),
                 storage: VarStorage::Plain,
                 entries: vec![DeclEntry {
+                    placement: None,
                     dimensions: Vec::new(),
                     name: RECORD_COPY_TEMP.to_string(),
                     size: None,
@@ -493,6 +494,7 @@ impl SemIrAstLowerer<'_> {
         Some(Decl::Var(VarDecl {
             visibility: Visibility::Private,
             qualifiers: VarQualifiers {
+                is_const_array: false,
                 is_own: first.purpose == crate::semantic::ir::SemDeclarationPurpose::Own,
                 is_volatile: decls.iter().any(|decl| decl.symbol.is_volatile),
             },
@@ -510,6 +512,7 @@ impl SemIrAstLowerer<'_> {
                         _ => None,
                     };
                     DeclEntry {
+                        placement: None,
                         dimensions: Vec::new(),
                         name: self.symbol_name(&decl.symbol),
                         size: match &decl.storage {
@@ -536,7 +539,11 @@ impl SemIrAstLowerer<'_> {
     }
 
     fn project_static_initializer(&mut self, declaration: &SemDeclaration) {
-        if !declaration.ty.value.is_record() && !declaration.ty.value.is_pointer()
+        let placed = match declaration.storage {
+            SemDeclarationStorage::Array { placed_image: true, fixed_address, .. } => fixed_address,
+            _ => None,
+        };
+        if placed.is_none() && !declaration.ty.value.is_record() && !declaration.ty.value.is_pointer()
             && !declaration.ty.value.as_scalar().is_some_and(|ty| ty.width_bytes() == 4)
             && !matches!(&declaration.storage, SemDeclarationStorage::Array { array_type, .. } if array_type.shape().rank() > 1) {
             return;
@@ -610,6 +617,10 @@ impl SemIrAstLowerer<'_> {
             StorageInit::Byte(0),
             usize::try_from(plan.initialized_extent.saturating_sub(cursor)).unwrap_or(usize::MAX),
         ));
+        if let Some(base) = placed {
+            self.static_initializers.placed.push((self.symbol_name(&declaration.symbol), base, initializers));
+            return;
+        }
         self.static_initializers.insert(
             declaration.span,
             ClassicStaticInitializer {
@@ -720,6 +731,7 @@ impl SemIrAstLowerer<'_> {
                 SemParamStorage::Array => VarStorage::Array,
             },
             entries: vec![DeclEntry {
+                placement: None,
                 dimensions: Vec::new(),
                 name: self.symbol_name(&param.symbol),
                 size: None,
@@ -750,6 +762,7 @@ impl SemIrAstLowerer<'_> {
                     ty: self.type_ref(&field.ty.value),
                     storage,
                     entries: vec![DeclEntry {
+                        placement: None,
                         dimensions: Vec::new(),
                         name: field.name.clone(),
                         size,
@@ -1758,6 +1771,7 @@ fn consider_record_copy_temp(stmt: &SemStmt, largest: &mut Option<(u32, ValueTyp
 fn native_real_hidden_declarations(count: usize, span: Span) -> Vec<Decl> {
     let real_entries = (0..count)
         .map(|index| DeclEntry {
+            placement: None,
             dimensions: Vec::new(),
             name: real_temp_name(index),
             size: None,
@@ -1798,6 +1812,7 @@ fn hidden_scalar_decl(ty: FundType, names: Vec<&str>, span: Span) -> Decl {
         entries: names
             .into_iter()
             .map(|name| DeclEntry {
+                placement: None,
                 dimensions: Vec::new(),
                 name: name.to_string(),
                 size: None,

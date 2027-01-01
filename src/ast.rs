@@ -266,6 +266,7 @@ pub struct VarDecl {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct VarQualifiers {
+    pub is_const_array: bool,
     pub is_volatile: bool,
     pub is_own: bool,
 }
@@ -276,6 +277,8 @@ pub struct DeclEntry {
     pub size: Option<Expr>,
     /// Rank >= 2 bounds; mutually exclusive with the legacy single size.
     pub dimensions: Vec<Expr>,
+    /// Address of element zero for an initialized AT array.
+    pub placement: Option<Expr>,
     pub initializer: Option<Expr>,
     pub span: Span,
 }

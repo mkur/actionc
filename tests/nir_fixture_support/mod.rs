@@ -79,6 +79,8 @@ pub const NIR_FIXTURE_CASES: &[NirFixtureCase] = &[
     optimized_atari_case!("case_aggregate_return"),
     lowered_atari_case!("compile_time_generators"),
     optimized_atari_case!("compile_time_generators"),
+    lowered_atari_case!("placed_arrays"),
+    optimized_atari_case!("placed_arrays"),
     lowered_atari_case!("typed_error_propagation"),
     optimized_atari_case!("typed_error_propagation"),
     lowered_atari_case!("typed_checked_payload"),

@@ -1501,6 +1501,10 @@ fn emit_output(
     } else if emit_source_listing {
         println!("{}", format_listing_with_source(output, source_text));
     } else {
+        if !output.additional.segments.is_empty() {
+            eprintln!("initialized AT arrays require XEX output. Use --emit-load or -o");
+            process::exit(1);
+        }
         println!("{}", format_hex(&output.bytes));
     }
 }
@@ -1553,6 +1557,9 @@ fn write_file_atomically(path: &Path, contents: &[u8]) -> io::Result<()> {
 
 fn print_map(output: &CodegenOutput) {
     println!("runtime {}", output.map.runtime);
+    for s in &output.additional.segments {
+        println!("load-range ${:04X}-${:04X} {}", s.origin, usize::from(s.origin) + s.bytes.len() - 1, s.name);
+    }
     for binding in &output.map.runtime_bindings {
         let target = binding
             .address
@@ -2019,6 +2026,7 @@ mod tests {
             end,
         }];
         let output = CodegenOutput {
+            additional: Default::default(),
             bytes,
             origin,
             run_address: origin,

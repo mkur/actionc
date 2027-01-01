@@ -73,7 +73,7 @@ impl<'a> ObjectAddressControl<'a> {
         for s in &source.statics { image(&s.image); }
         for g in &source.globals {
             match &g.init {
-                Some(MirGlobalInit::Bytes { image: data, .. }) => image(data),
+                Some(MirGlobalInit::Placed { image: data, .. } | MirGlobalInit::Bytes { image: data, .. }) => image(data),
                 Some(MirGlobalInit::Descriptor { backing, .. }) => image(&backing.image),
                 _ => {}
             }

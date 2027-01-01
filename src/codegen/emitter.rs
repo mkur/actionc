@@ -6,6 +6,7 @@ use forms::{Form, Forms};
 // Extracted from src/codegen.rs: emitter
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Emitter {
+    pub(super) additional: LoadRanges,
     forms: Option<Box<Forms>>,
     pub(super) origin: u16,
     pub(super) bytes: Vec<u8>,
@@ -985,7 +986,7 @@ impl Emitter {
     pub(crate) fn finish_with_relocations(mut self) -> Result<FinalizedEmission, Vec<Diagnostic>> {
         self.write_forms()?;
         let relocations = self.checked_relocations()?;
-        Ok(FinalizedEmission {bytes: self.bytes, relocations})
+        Ok(FinalizedEmission { additional: self.take_ranges(), bytes: self.bytes, relocations })
     }
 
     /// Check the same patch table for a frozen plan and for its encoding.

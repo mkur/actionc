@@ -84,6 +84,18 @@ impl TrackedEmitter {
         self.emitter.reader()
     }
 
+    pub(crate) fn take_ranges(&mut self) -> LoadRanges {
+        self.emitter.take_ranges()
+    }
+
+    pub(crate) fn attach_segment(&mut self, name: String, origin: u16, other: Self) -> Result<(), Vec<Diagnostic>> {
+        self.emitter.attach_segment(name, origin, other.emitter)
+    }
+
+    pub(crate) fn record_fixed_target(&mut self, address: u16, addend: i32, kind: CodegenRelocationKind) {
+        self.emitter.record_fixed_target(address, addend, kind);
+    }
+
     pub(crate) fn checked_relocations(&mut self) -> Result<Vec<CodegenRelocation>, Vec<Diagnostic>> {
         self.emitter.checked_relocations()
     }

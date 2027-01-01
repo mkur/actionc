@@ -29,3 +29,26 @@ fn generated_words_are_big_endian_and_writable() {
         assert_eq!(vm.read_array(values).unwrap(), [0xabcd, 0x1300]);
     }
 }
+
+#[test]
+fn generated_sine_tables_are_readable_at_runtime() {
+    let source = common::Source::new(include_str!("../../../fixtures/runtime/generated_sine.act"));
+    for optimize in [false, true] {
+        let image = compile_file(
+            &source.0,
+            &NativeCompileOptions {
+                optimize,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .image;
+        let mut vm = Machine::from_image(&image).unwrap();
+        vm.write_scalar(image.symbol("index").unwrap(), 8).unwrap();
+        vm.run(10_000).assert_completed();
+        assert_eq!(
+            vm.read_scalar(image.symbol("result").unwrap()).unwrap(),
+            8 + 0x52
+        );
+    }
+}

@@ -180,8 +180,10 @@ pub(super) struct Executable {
 
 impl Executable {
     pub fn image_len(&self) -> usize {
-        crate::codegen::load_file_len(self.pending.as_ref()
-            .map_or_else(||self.output.bytes.len(), |forms|forms.position()))
+        match &self.pending {
+            Some(forms) => self.program.load_file_len(forms.position()),
+            None => self.output.load_file_len(),
+        }
     }
 
     pub fn encode(mut self, trace: &super::trace::Trace, reason: &'static str)

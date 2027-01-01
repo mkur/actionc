@@ -29,6 +29,9 @@ pub struct NirGlobal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NirArrayGlobalFact {
+    /// Bytes in global.init belong at address_initializer, independently of
+    /// any descriptor allocated at the global's logical storage address.
+    pub owns_image: bool,
     pub elem_size: ByteSize,
     pub length: Option<u32>,
     pub pointer_backed: bool,

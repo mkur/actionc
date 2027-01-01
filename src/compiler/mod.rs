@@ -479,6 +479,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
             .prepend(&mut output)
             .map_err(CompileError::configuration)?;
     }
+    output.validate_load_ranges().map_err(CompileError::configuration)?;
     artifacts::record_declaration_names(&mut output, &semir);
     let warnings = compile_warnings(&semir, &output);
     let object = format_load_file(&output);
