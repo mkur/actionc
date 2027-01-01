@@ -6,6 +6,7 @@ mod facts;
 mod home_elision;
 pub(crate) mod interprocedural;
 mod ir;
+pub(crate) mod known_callbacks;
 mod lowerer;
 mod optimizer;
 mod printer;

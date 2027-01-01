@@ -1,0 +1,219 @@
+//! Resolve a callable parameter only at a use reached by its entry value.
+//! The caller supplies independent entries from the checked link selection.
+use super::analysis::{cfg::NirCfg, use_def::NirUseDef};
+use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Called once on verified, linked NIR. Discover all replacements before
+/// editing any edge so one resolution cannot justify another.
+pub(crate) fn resolve(
+    program: &mut NirProgram,
+    independent: &BTreeSet<RoutineId>,
+) -> Result<(), Vec<NirDiagnostic>> {
+    let mut candidates = BTreeMap::new();
+    for r in &program.routines {
+        if !r.entry.program
+            && !r.entry.external
+            && r.entry.placement == NirRoutinePlacement::Relocatable
+            && r.entry.callee_review.is_none()
+            && r.entry.abi_inputs_only_review.is_none()
+            && !independent.contains(&r.id)
+            && r.params
+                .iter()
+                .any(|p| matches!(p.ty.kind, NirTypeKind::Callable { .. }))
+            && r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+                matches!(
+                    op,
+                    NirOp::Call {
+                        callee: NirCallee::Indirect { .. },
+                        ..
+                    }
+                )
+            })
+        {
+            candidates.insert(r.id, Vec::new());
+        }
+    }
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let exposed = optimizer::static_arguments::exposed_entries(program);
+    candidates.retain(|id, _| !exposed.contains(id));
+    for op in program
+        .routines
+        .iter()
+        .flat_map(|r| &r.blocks)
+        .flat_map(|b| &b.ops)
+    {
+        if let NirOp::Call {
+            callee: NirCallee::User { id, .. },
+            args,
+            ..
+        } = op
+            && let Some(sites) = candidates.get_mut(id)
+        {
+            sites.push(args.as_slice());
+        }
+    }
+    let storage = std::cell::LazyCell::new(|| analyze_program_storage(program));
+    let mut edits = Vec::new();
+    for (ri, r) in program.routines.iter().enumerate() {
+        let Some(sites) = candidates.get(&r.id) else {
+            continue;
+        };
+        let Some(first) = sites.first() else { continue };
+        let mut common = BTreeMap::new();
+        for (i, p) in r.params.iter().enumerate() {
+            let Some(NirValue::RoutineAddr { id, ty, .. }) = first.get(i) else {
+                continue;
+            };
+            if !matches!(ty.kind, NirTypeKind::Callable { .. })
+                || p.ty.kind != ty.kind
+                || p.ty.width != ty.width
+                || !sites.iter().all(|args| {
+                    matches!(args.get(i), Some(NirValue::RoutineAddr { id: other, ty: t, .. })
+                        if id == other && ty.kind == t.kind && ty.width == t.width)
+                })
+            {
+                continue;
+            }
+            if let Some(target) = program.routines.iter().find(|f| f.id == *id) {
+                common.insert(p.id, target);
+            }
+        }
+        if common.is_empty() {
+            continue;
+        }
+        let facts = &storage.routines[ri];
+        let cfg = NirCfg::from_routine(r);
+        let defs = NirUseDef::from_routine(r);
+        // A missing predecessor includes a back edge. No fixed point is
+        // needed for this conservative, acyclic prefix of the routine.
+        let mut clean = BTreeSet::new();
+        for &bid in cfg.reverse_postorder() {
+            if !cfg.predecessors(bid).is_subset(&clean) {
+                continue;
+            }
+            let bi = cfg.block_index(bid).unwrap();
+            let block = &r.blocks[bi];
+            let Some((oi, op)) = block
+                .ops
+                .iter()
+                .enumerate()
+                .find(|(_, op)| !transparent(op, facts))
+            else {
+                clean.insert(bid);
+                continue;
+            };
+            if let NirOp::Call {
+                callee: NirCallee::Indirect { target, ty },
+                signature: Some(signature),
+                aggregate_result: None,
+                ..
+            } = op
+                && let Some(param) = parameter(r, block, oi, target, ty, &defs, facts)
+                && let Some(f) = common.get(&param)
+                && signature == &f.signature
+                && matches!(ty.kind, NirTypeKind::Callable { signature: id, convention, .. }
+                    if id == signature.id && convention == signature.convention)
+            {
+                edits.push((
+                    ri,
+                    bi,
+                    oi,
+                    NirCallee::User {
+                        id: f.id,
+                        name: f.name.clone(),
+                    },
+                ));
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok(());
+    }
+    for (ri, bi, oi, direct) in edits {
+        let NirOp::Call { callee, .. } = &mut program.routines[ri].blocks[bi].ops[oi] else {
+            unreachable!()
+        };
+        *callee = direct;
+    }
+    verify_program(program)
+}
+
+fn transparent(op: &NirOp, facts: &NirRoutineStorageAnalysis) -> bool {
+    match op {
+        NirOp::Load { .. } | NirOp::Compare { .. } | NirOp::Cast { .. } | NirOp::Unary { .. } => {
+            true
+        }
+        NirOp::Store { place, .. } => matches!(direct_storage_id(place),
+            Some(id @ NirStorageId::Local(_)) if facts.homes[&id].backing == NirStorageBackingClass::Ordinary),
+        _ => false,
+    }
+}
+
+fn parameter(
+    r: &NirRoutine,
+    block: &NirBlock,
+    before: usize,
+    target: &NirValue,
+    ty: &NirType,
+    defs: &NirUseDef,
+    facts: &NirRoutineStorageAnalysis,
+) -> Option<ParamId> {
+    let loaded = |value: &NirValue, end: usize| {
+        let NirValue::Temp { id, .. } = value else {
+            return None;
+        };
+        let def = defs.unique_definition(*id)?;
+        let at = def.op_index?;
+        if def.block != block.id || at >= end {
+            return None;
+        }
+        let NirOp::Load { place, ty: t, .. } = &block.ops[at] else {
+            return None;
+        };
+        let id = direct_storage_id(place)?;
+        let cell = &facts.homes[&id];
+        (t.kind == ty.kind
+            && t.width == ty.width
+            && cell.storage_class == Some(NirStorageClass::Scalar)
+            && cell.backing == NirStorageBackingClass::Ordinary
+            && !cell.address_required
+            && !cell.address_in_data
+            && !cell.machine_visible
+            && !cell
+                .blockers
+                .contains(&NirPromotionBlocker::AccessTypeMismatch)
+            && !cell.blockers.contains(&NirPromotionBlocker::AliasedStorage))
+        .then_some((id, at))
+    };
+    let (mut id, at) = loaded(target, before)?;
+    if let NirStorageId::Local(local) = id {
+        if facts.homes[&id].direct_stores != 1
+            || !r.locals.iter().any(|l| {
+                l.id == local && l.purpose == NirLocalPurpose::ArgumentCapture && l.init.is_none()
+            })
+        {
+            return None;
+        }
+        let (store, src) = block.ops[..at]
+            .iter()
+            .enumerate()
+            .find_map(|(i, op)| match op {
+                NirOp::Store { place, src, ty: t }
+                    if direct_storage_id(place) == Some(id)
+                        && t.kind == ty.kind
+                        && t.width == ty.width =>
+                {
+                    Some((i, src))
+                }
+                _ => None,
+            })?;
+        id = loaded(src, store)?.0;
+    }
+    let NirStorageId::Param(p) = id else {
+        return None;
+    };
+    (facts.homes[&id].direct_stores == 0).then_some(p)
+}

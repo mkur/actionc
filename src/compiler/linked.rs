@@ -113,7 +113,7 @@ fn refine(
             independent.insert(id);
         }
     }
-    let extra = origins
+    let mut extra: BTreeSet<_> = origins
         .iter()
         .filter_map(|(&id, origin)| {
             origin
@@ -121,25 +121,34 @@ fn refine(
                 .then_some(id)
         })
         .collect();
-    let Some(mut fold) = nir::interprocedural::fold(
+    let mut program = program;
+    if let Some(mut fold) = nir::interprocedural::fold(
         crate::backend::verify_program(&program)?,
         nir::interprocedural::UnexposedObjects,
         &extra,
-    )?
-    else {
-        return Ok(program);
-    };
-    if !fold.lost.is_empty() {
-        let Some(selection) = reduced_selection(plan, origins, &fold) else {
-            return Ok(program);
-        };
-        fold.program.routines.retain(|r| {
-            origins[&r.id].is_none_or(|id| selection.retained.contains(&SemLinkNode::Routine(id)))
-        });
-        nir::verify_program(&fold.program)?;
-        plan.selection = selection;
+    )? {
+        if !fold.lost.is_empty() {
+            let Some(selection) = reduced_selection(plan, origins, &fold) else {
+                return Ok(program);
+            };
+            fold.program.routines.retain(|r| {
+                origins[&r.id]
+                    .is_none_or(|id| selection.retained.contains(&SemLinkNode::Routine(id)))
+            });
+            nir::verify_program(&fold.program)?;
+            plan.selection = selection;
+        }
+        program = fold.program;
     }
-    Ok(fold.program)
+    // Both paths have verified the selected program. Keep the original
+    // independent entries even if folding removed their last reference.
+    extra.extend(origins.iter().filter_map(|(&id, origin)| {
+        plan.roots
+            .contains(&SemLinkNode::Routine((*origin)?))
+            .then_some(id)
+    }));
+    nir::known_callbacks::resolve(&mut program, &extra)?;
+    Ok(program)
 }
 
 #[cfg(test)]
@@ -158,6 +167,64 @@ mod tests {
         let model = analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
         ir::lower_program(&ast, &model)
     }
+    fn indirect_count(program: &NirProgram) -> usize {
+        program
+            .routines
+            .iter()
+            .flat_map(|r| &r.blocks)
+            .flat_map(|b| &b.ops)
+            .filter(|op| {
+                matches!(
+                    op,
+                    nir::NirOp::Call {
+                        callee: nir::NirCallee::Indirect { .. },
+                        ..
+                    }
+                )
+            })
+            .count()
+    }
+
+    #[test]
+    fn known_callback_needs_a_closed_receiver_and_an_unchanged_parameter() {
+        let cases = [
+            ("", "out=Apply(@Plus,7) out=Apply(@Plus,8)", 0),
+            ("", "out=Apply(@Plus,7) out=Apply(@Twice,8)", 1),
+            ("", "out=Apply(@Plus,7) out=Apply(dynamic,8)", 1),
+            ("", "saved=@Apply out=Apply(@Plus,7)", 1),
+            ("cb=@Twice", "out=Apply(@Plus,7)", 1),
+            ("IF n=4 THEN Touch() FI", "out=Apply(@Plus,7)", 1),
+            ("IF n=4 THEN out=1 FI", "out=Apply(@Plus,7)", 1),
+        ];
+        for (prefix, main, expected) in cases {
+            let sem = source(&format!(
+                "
+                BYTE out=$600
+                BYTE FUNC POINTER dynamic(BYTE n)
+                BYTE FUNC POINTER saved(BYTE FUNC POINTER fn(BYTE n) BYTE v)
+                BYTE FUNC Plus(BYTE n) RETURN(n+1)
+                BYTE FUNC Twice(BYTE n) RETURN(n+n)
+                PROC Touch() out=2 RETURN
+                BYTE FUNC Apply(BYTE FUNC POINTER cb(BYTE v) BYTE n)
+                  {prefix}
+                RETURN(cb(n))
+                PROC Main() {main} RETURN"
+            ));
+            let (selected, mut plan) =
+                crate::linker::select_semir_with_plan(&sem, SemLinkPolicy::EntryReachable).unwrap();
+            let (raw, optimized) = prepare(&selected, &mut plan, true).unwrap();
+            assert_eq!(indirect_count(&raw), 1);
+            assert_eq!(indirect_count(&optimized), expected, "{prefix} {main}");
+            if expected == 0 {
+                let (_, other) = prepare(&selected, &mut plan, false).unwrap();
+                assert_eq!(indirect_count(&other), 1);
+                let (_, mut all) =
+                    crate::linker::select_semir_with_plan(&sem, SemLinkPolicy::RetainAll).unwrap();
+                assert_eq!(indirect_count(&prepare(&sem, &mut all, true).unwrap().1), 1);
+            }
+        }
+    }
+
     #[test]
     fn lowering_records_imported_ids_independently_of_display_names() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
