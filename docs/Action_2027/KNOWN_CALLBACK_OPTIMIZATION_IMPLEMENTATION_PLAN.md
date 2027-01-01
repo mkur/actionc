@@ -1,5 +1,10 @@
 # Direct calls for known callbacks
 
+**Implemented for linked modern MIR6502 programs.** See the [callback
+audit](KNOWN_CALLBACK_AUDIT.md) and [standalone results](KNOWN_CALLBACK_RESULTS.md).
+The existing forwarding pass already shares the result capture between
+Filter and Map. The physical parameter copy remains part of the ABI.
+
 Start with `R.MapError(item,@Convert)`. In the [standalone measurements](OPTION_RESULT_LIBRARY_RESULTS.md)
 it matches the handwritten function-pointer routine in every column.
 It gives us a small test for improving both generic and ordinary routines
