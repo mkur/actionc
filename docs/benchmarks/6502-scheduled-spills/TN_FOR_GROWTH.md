@@ -8,8 +8,9 @@ limits account for 124 more bytes. The last four come from the loss of
 [PopUp.d's zero-page placement](TN_FOR_LIMIT.md).
 
 The [implemented MIR6502 changes](#standalone-results-after-implementation)
-recovered **36 bytes** while keeping all 15 captures. TN now occupies
-9,298 bytes at `-O2`, 105 bytes above the earlier compiler.
+recovered **36 bytes** while keeping all 15 captures. The subsequent
+[scratch fix](TN_FOR_LIMIT.md#standalone-results) saved four more.
+TN now occupies **9,294 bytes** at `-O2`, [101 bytes above the earlier compiler](#remaining-101-bytes).
 
 The [FOR optimization plan](../../FOR_LOOP_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
 also examines when the compiler can omit a wrap guard or reuse the
@@ -89,7 +90,7 @@ It becomes an addressable spill later.
 The [register allocation trace](../../../src/mir6502/materialize/home_census.rs#L984-L1020)
 classifies nine limits as live across calls. It classifies the other six
 as live across backedges, including all three in `Window`. The saved values span
-blocks, so the [block-local allocator](../../../src/mir6502/materialize/spills.rs#L2362-L2410)
+blocks, so the [block-local allocator](../../../src/mir6502/materialize/spills.rs)
 excludes them. Instrumenting the [later spill allocator](../../../src/mir6502/parameter_homes/spills.rs#L100-L160)
 in a compiler copy produced the following breakdown. The instrumented
 control matched the current XEX.
@@ -189,6 +190,42 @@ At `$2C24` the 64-file panel test again took 634,097 cycles. The
 [Instr watchpoints](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs#L976-L1004)
 checked the length read and every character through the first match
 or the end, including a 255-byte string crossing a page. TN menu,
-directory, panel and copy checks passed in all three modes. The
-[existing placement failure](TN_FOR_LIMIT.md) remains. A diagnostic
-run omitting only the `PopUp.d` assertion passed the keyboard checks.
+directory, panel and copy checks passed in all three modes. At this point
+the keyboard test still failed its `PopUp.d` assertion. That assertion
+[passes after the scratch fix](TN_FOR_LIMIT.md#standalone-results).
+
+## Remaining 101 bytes
+
+At `5b1c8005` the `-O2` listing at `$2C00` has 15 runtime captures in
+13 routines. Each capture has one absolute store and one absolute
+read in the loop test. `Window` shares a cell across its three loops.
+Compared with `488e8e3c`, the routines grew by 88 code bytes in total.
+Thirteen cells account for the other 13 bytes. `PopUp` is back to
+245 bytes.
+
+| Change against the pre-capture listing | Bytes |
+|---|---:|
+| 15 absolute stores of saved limits | 45 |
+| 13 distinct data bytes | 13 |
+| 14 wider operands in loop tests | 14 |
+| Additional counter operands in nine loops, eight zero-page and one absolute | 19 |
+| Six remaining two-branch comparisons | 12 |
+| Net pointer setup after direct length reads | −2 |
+| **Total** | **101** |
+
+The 19 bytes in the original [load column](tn-for-growth.csv) have
+changed roles. In nine tests the compiler loads the snapshot and
+compares it directly with the counter. In the other six it loads the
+counter, compares it with the snapshot and uses the counter in A in
+the body. The nine direct counter operands are needed for the comparison.
+Reversing the other six comparisons slowed panel setup and long copies
+without saving bytes.
+
+**Investigate captured storage next.** `Window` alone accounts for
+19 bytes, including one shared cell. Moving that cell to zero page
+would save at most seven bytes with the same instruction sequence,
+one data byte and six shorter operands. Check whether a byte remains
+free across all three loop lifetimes and their calls. Across all 13
+cells the corresponding ceiling is 43 bytes, before interference or
+displacing other homes. Preserve single evaluation and the existing
+[caller-lifetime checks](../../../src/mir6502/parameter_homes/spills/contexts.rs).

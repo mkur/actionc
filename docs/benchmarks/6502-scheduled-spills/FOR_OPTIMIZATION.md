@@ -138,4 +138,4 @@ zero additional zero-page fallbacks, loop layout trials or inline trials.
   passed its ordered reads and failed at the existing `local_PopUp_d`
   zero-page assertion. A separate diagnostic build omitted only that
   assertion and passed the remaining keyboard and home checks.
-  The checked-in assertion remains in force.
+  The checked-in assertion [now passes after the scratch fix](TN_FOR_LIMIT.md#standalone-results).

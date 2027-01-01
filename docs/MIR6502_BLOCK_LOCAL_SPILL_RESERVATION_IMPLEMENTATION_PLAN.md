@@ -1,5 +1,7 @@
 # MIR6502 block-local spill reservation
 
+Implemented in `67cacbc2` and `5b1c8005` · [Standalone results](benchmarks/6502-scheduled-spills/TN_FOR_LIMIT.md#standalone-results) · [Remaining bytes](benchmarks/6502-scheduled-spills/TN_FOR_GROWTH.md#remaining-101-bytes)
+
 The callee-first scheduler must protect every scratch byte that a callee
 can allocate while a caller's value is live. A spill that survives branch
 fusion may need frame storage across blocks. Counting it as local scratch
