@@ -75,6 +75,7 @@ pub struct NirAggregateRegionAnalysis<'a> {
 }
 
 pub struct NirRoutineAggregateRegions<'a> {
+    byte_views: bool,
     routine: &'a NirRoutine,
     globals: &'a [NirGlobal],
     storage: NirRoutineStorageAnalysis,
@@ -99,6 +100,7 @@ pub fn analyze_aggregate_regions(
                 (
                     routine.id,
                     NirRoutineAggregateRegions {
+                        byte_views: false,
                         routine,
                         globals: &program.globals,
                         storage,
@@ -113,6 +115,14 @@ pub fn analyze_aggregate_regions(
 }
 
 impl<'a> NirAggregateRegionAnalysis<'a> {
+    /// Recompute return bounds through record initialization stores without
+    /// changing the set of addresses accepted for snapshot forwarding.
+    pub(in crate::nir) fn allow_byte_views(&mut self) {
+        for facts in self.routines.values_mut() {
+            facts.byte_views = true;
+        }
+    }
+
     pub fn routine(&self, id: RoutineId) -> Option<&NirRoutineAggregateRegions<'a>> {
         self.routines.get(&id)
     }
@@ -386,7 +396,19 @@ impl NirRoutineAggregateRegions<'_> {
                     self.place_address(place, at, ADDRESS_DEPTH_LIMIT).is_ok()
                         && self.internal_address_uses(*dest, visited)
                 }
-                // Arithmetic/casts, mutable pointer relays, calls, identity
+                (
+                    NirOp::Cast {
+                        dest,
+                        from,
+                        to,
+                        kind: NirCastKind::Pointer,
+                        ..
+                    },
+                    NirUseKind::CastSource,
+                ) if self.byte_views && byte_view(from, to) => {
+                    self.internal_address_uses(*dest, visited)
+                }
+                // Other casts, mutable pointer relays, calls, identity
                 // observations and cross-edge values are deliberately not
                 // granted a no-escape proof in the first bounded slice.
                 _ => false,
@@ -475,6 +497,15 @@ impl NirRoutineAggregateRegions<'_> {
         };
         match &self.block(definition)?.ops[index] {
             NirOp::AddrOf { place, .. } => self.place_address(place, definition, budget - 1),
+            NirOp::Cast {
+                src,
+                from,
+                to,
+                kind: NirCastKind::Pointer,
+                ..
+            } if self.byte_views && byte_view(from, to) => {
+                self.value_address(src, definition, budget - 1)
+            }
             NirOp::PointerOffset { base, offset, .. } => {
                 let (bits, ty) = offset
                     .as_integer_const()
@@ -496,4 +527,15 @@ impl NirRoutineAggregateRegions<'_> {
             _ => Err(NirAggregateProofFailure::UnknownAddress),
         }
     }
+}
+
+// Only a representation-preserving view. The consumer must still
+// resolve the origin, bound every access and exclude address escape.
+fn byte_view(from: &NirType, to: &NirType) -> bool {
+    matches!((&from.kind, &to.kind), (
+        NirTypeKind::Pointer { pointee: Some(a), address_space: x },
+        NirTypeKind::Pointer { pointee: Some(b), address_space: y },
+    ) if from.width.is_some() && from.width == to.width && x == y &&
+        matches!(a.as_ref(), NirTypeKind::Record { .. }) &&
+        *b.as_ref() == NirTypeKind::Integer(NirIntegerType::U8))
 }

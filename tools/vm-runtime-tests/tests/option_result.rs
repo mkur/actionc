@@ -106,6 +106,31 @@ fn invalid_option_faults_before_calling_map() {
 }
 
 #[atari_test::case]
+fn callback_result_corrupted_by_an_opaque_call_faults_before_use() {
+    check_invalid_tag(
+        "MODULE CORRUPT
+        USE RESULTS AS R
+        BYTE marker=$600
+        PROC POINTER change(BYTE POINTER p)
+        PROC Damage(BYTE POINTER p) p(0)=0 RETURN
+        R.Result<CARD,BYTE> FUNC Next(BYTE n)
+          R.Result<CARD,BYTE> answer
+          answer=R.Result<CARD,BYTE>.OK(CARD(n))
+          change(BYTE POINTER(@answer))
+        RETURN(answer)
+        BYTE FUNC Observe(CARD n) marker=77 RETURN(BYTE(n))
+        PROC Main()
+          change=@Damage marker=41
+          LET item=R.Result<BYTE,BYTE>.OK(7)
+          LET v=R.Map(R.AndThen(item,@Next),@Observe)
+          marker=R.IsOk(v)
+          DO OD
+        RETURN
+        ENDMODULE",
+    );
+}
+
+#[atari_test::case]
 fn invalid_nested_reason_faults_before_conversion() {
     check_invalid_tag(
         "MODULE INVALID

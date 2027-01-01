@@ -463,8 +463,21 @@ impl NirDataflowProblem for ByteProblem<'_> {
 }
 
 pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
+    propagate(program, false)
+}
+
+/// A newly direct edge can close an aggregate producer and its callers.
+/// Reuse the normal callee-first analysis once, outside the fixed point.
+pub(super) fn after_callbacks(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
+    propagate(program, true)
+}
+
+fn propagate(program: &NirProgram, refresh_returns: bool) -> Result<NirProgram, Vec<NirDiagnostic>> {
     // Region analysis verifies the input and borrows this exact generation.
-    let analyses = analyze_aggregate_regions(program)?;
+    let mut analyses = analyze_aggregate_regions(program)?;
+    if refresh_returns {
+        analyses.allow_byte_views();
+    }
     let mut optimized = program.clone();
     let mut returns = returns::Returns::default();
     for (index, closed) in returns::order(program) {
@@ -564,6 +577,10 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
         }
         if !branches.is_empty() {
             super::optimizer::remove_unreachable_blocks(output);
+            if refresh_returns {
+                // No subsequent scalar pass will remove the orphaned tests.
+                super::optimizer::eliminate_dead_pure_temps(output);
+            }
         }
         output.temps = super::optimizer::collect_temps(&output.blocks);
     }

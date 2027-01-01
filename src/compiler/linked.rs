@@ -238,6 +238,108 @@ mod tests {
     }
 
     #[test]
+    fn callback_return_bounds_require_internal_in_bounds_byte_views() {
+        use nir::{NirCallee, NirOp, NirPlace, NirPlaceKind, NirValue};
+        let sem = source(
+            "TYPE Wide=VARIANT [YES [CARD value] NO [BYTE code]]
+             BYTE input=$6FF,out=$600
+             BYTE POINTER alias
+             Wide FUNC Make(BYTE n)
+               IF n=0 THEN RETURN(Wide.NO(42)) FI
+             RETURN(Wide.YES(CARD(n)))
+             Wide FUNC Via(Wide FUNC POINTER cb(BYTE v) BYTE n)
+             RETURN(cb(n))
+             PROC Main()
+               CASE Via(@Make,input) OF
+                 WHEN Wide.YES(v) THEN out=BYTE(v)
+                 WHEN Wide.NO(c) THEN out=c
+               ESAC
+             RETURN",
+        );
+        let original = nir::optimize_program(&nir::lower_program(&sem)).unwrap();
+        let faults = |p: &NirProgram| {
+            p.routines
+                .iter()
+                .flat_map(|r| &r.blocks)
+                .flat_map(|b| &b.ops)
+                .filter(|op| {
+                    matches!(
+                        op,
+                        NirOp::Call {
+                            callee: NirCallee::Fault(_),
+                            ..
+                        }
+                    )
+                })
+                .count()
+        };
+        assert!(faults(&original) > 0);
+        for case in ["internal", "out of bounds", "escaped"] {
+            let mut program = original.clone();
+            let block = program
+                .routines
+                .iter_mut()
+                .flat_map(|r| &mut r.blocks)
+                .find(|b| {
+                    b.ops.iter().any(|op| {
+                        matches!(
+                            op,
+                            NirOp::Store {
+                                place: NirPlace {
+                                    kind: NirPlaceKind::Index { .. },
+                                    ..
+                                },
+                                ..
+                            }
+                        )
+                    })
+                })
+                .unwrap();
+            let (base, index) = block
+                .ops
+                .iter_mut()
+                .find_map(|op| match op {
+                    NirOp::Store {
+                        place:
+                            NirPlace {
+                                kind:
+                                    NirPlaceKind::Index {
+                                        base_addr, index, ..
+                                    },
+                                ..
+                            },
+                        ..
+                    } => Some((base_addr.clone(), index)),
+                    _ => None,
+                })
+                .unwrap();
+            if case == "out of bounds" {
+                let NirValue::IntegerConst { bits, .. } = index else {
+                    panic!()
+                };
+                *bits = 3;
+            } else if case == "escaped" {
+                let alias = program.globals.iter().find(|g| g.name == "alias").unwrap();
+                block.ops.push(NirOp::Store {
+                    place: NirPlace {
+                        kind: NirPlaceKind::Global {
+                            id: alias.id,
+                            name: alias.name.clone(),
+                        },
+                        ty: alias.ty.clone(),
+                    },
+                    src: base,
+                    ty: alias.ty.clone().unwrap(),
+                });
+            }
+            nir::verify_program(&program).unwrap();
+            nir::known_callbacks::resolve(&mut program, &BTreeSet::new()).unwrap();
+            assert_eq!(indirect_count(&program), 0);
+            assert_eq!(faults(&program) == 0, case == "internal", "{case}");
+        }
+    }
+
+    #[test]
     fn lowering_records_imported_ids_independently_of_display_names() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("samples/toolkit/modern/SORT.DM1");

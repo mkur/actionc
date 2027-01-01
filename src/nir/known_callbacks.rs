@@ -158,6 +158,16 @@ pub(crate) fn resolve(
             cleanup(r, facts);
         }
     }
+    if program.routines.iter().any(|r| {
+        receivers.contains(&r.id)
+            && matches!(
+                r.signature.result.as_ref().map(|t| &t.kind),
+                Some(NirTypeKind::Record { .. })
+            )
+    }) {
+        *program = subregion_constants::after_callbacks(program)?;
+        return Ok(());
+    }
     verify_program(program)
 }
 
