@@ -63,7 +63,24 @@ demo declares `ORG $8000`, keeping the program above its three fixed screen
 buffers. Compile with `--runtime standalone`; an explicit `--origin` remains
 available when deliberately overriding the source placement.
 
-[Kefrens bars](demoscene/kefrens-bars.act) draws a ribbon that folds up
+[Kefrens bars in ANTIC mode D](demoscene/kefrens-mode-d.act) draws a
+four-color ribbon entirely in Action! using one 40-byte row. ANTIC
+fetches the row once and displays it twice. While ANTIC repeats the
+row from its internal buffer, the CPU paints the next stroke in RAM.
+The compiler builds the display list and both sine tables with
+`GENERATOR` and `YIELD`. Three `CONST` arrays place them at `$5000`,
+`$5500` and `$5700` in the XEX.
+See the [stroke layout and timing notes](../docs/KEFRENS_MODE_D.md).
+Use MIR6502 at the default origin to leave `$5000–$5FFF` free for the
+display list, row and lookup tables. Press any key to exit.
+
+```sh
+cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \
+  -o kefrens-mode-d.xex samples/demoscene/kefrens-mode-d.act
+atari800 -xl -nobasic -run kefrens-mode-d.xex
+```
+
+[Mirrored Kefrens bars](demoscene/kefrens-bars.act) draws a ribbon that folds up
 from the bottom of the screen and opens out again. The bright ridges,
 pinstripes and moving reflection take inspiration from the Amstrad CPC
 intro [Wunderbar by Arkos and Benediction](https://demozoo.org/productions/170884/).

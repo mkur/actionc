@@ -1,9 +1,11 @@
 # Compile-time generators implementation plan
 
-**Status — slices 0–2 implemented.** The modern profile now expands
-generators in explicitly sized, writable module arrays. The
-[Mode D fixture](../../fixtures/runtime/compile_time_generators.act)
-uses a compiler-chosen address. Slices 3–7 remain planned.
+**Status — slices 0–7 implemented.** The modern profile supports generated
+initializers and read-only arrays across targets. Initialized `AT` placement
+uses Atari XEX records. The [Mode D demo](../../samples/demoscene/kefrens-mode-d.act)
+loads a 294-byte display list and two 256-byte sine tables directly.
+See the [measurements](../KEFRENS_MODE_D.md#timing-and-checks) and
+[placement tests](../../tests/placed_arrays.rs).
 
 The [design note](COMPILE_TIME_GENERATORS_DESIGN.md)
 defines the language and the two examples. This plan separates generator
@@ -18,17 +20,13 @@ on its own. Each slice should leave existing programs working.
 | 1. First generator | 0 | A writable array mixes literals, two calls and a symbolic address. |
 | 2. Bounded control flow | 1 | `RepeatedRows` builds the complete Mode D list at a compiler-chosen address. |
 | 3. Integer sine and cosine | 2 | `SineWave` reproduces the manual and Plasma tables. |
-| 4. Read-only arrays | 0 | Literal tables support `CONST` independently. Test generated tables once 1 lands. |
+| 4. Read-only arrays | 0 | Both literal and generated tables support `CONST`. |
 | 5. Atari load segments | 0 | The writer and artifact tools handle disjoint images with relocations. |
 | 6. Initialized placement | 4, 5 | Literal arrays support `AT`. Combine with 2 for the placed display list. |
 | 7. Kefrens Mode D | 2, 3, 4, 6 | Remove the two startup builders in separate changes and qualify the demo. |
 
-**Next step — slice 3.** The display list now works without loader changes.
-Follow with the sine tables, then
-combine the independent storage changes. Use internal semantic options
-while a feature is incomplete. Enable each finished feature in the modern
-profile after its positive and negative checks pass. Preserve compatibility
-mode and existing identifier uses. No new CLI switch is needed.
+Compatibility mode and existing identifier uses are preserved. Modern
+mode enables all four features without an additional CLI switch.
 
 ## 0. Establish the comparisons
 
@@ -135,10 +133,10 @@ target implementation.
 - Start with 65 quarter-wave magnitudes scaled by `2^24`. Reflect phase,
   multiply by amplitude in a wide integer, add `2^23`, shift right by 24
   and apply the sign. Cosine adds 64 to the phase with byte wrap.
-- Check in a reproducible table generator with a check mode. Compare both
-  operations over all 65,536 input pairs each against independently rounded
-  high-precision values. A preliminary decimal calculation found zero
-  mismatches at 24 fractional bits and four per operation at 20. The
+- Run `python3 tools/generate_trig256.py --check` to verify the checked-in
+  table and compare the Rust evaluator against independently rounded
+  high-precision values for all 65,536 input pairs per operation. Run
+  the same command without `--check` to regenerate the table. The
   mathematical rounding rule remains the acceptance criterion.
 - Run [`SineWave`](COMPILE_TIME_GENERATORS_DESIGN.md#a-sine-table-with-a-natural-period)
   with strides 0, 8, 4 and 13 for lengths 1, 32, 64 and 256. Compare the
@@ -209,9 +207,9 @@ hardware use. No startup fill or duplicate backing is permitted.
 
 ## 7. Migrate the pure Action! Mode D demo
 
-Base this work on the sample and tests from `feature/kefrens-bars` at
-`95d277a6` or a descendant containing them. They are absent from the
-documentation branch. Keep the mirrored GTIA demo and its tests intact.
+The baseline is `feature/kefrens-bars` at `95d277a6`, including the
+[indexed byte operations](../MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
+from `0869c066`. Keep the mirrored GTIA demo and its tests intact.
 
 1. **Display list only.** Replace the view and `BuildList` in
    `samples/demoscene/kefrens-mode-d.act` with the placed read-only list.
@@ -248,7 +246,8 @@ The remaining commands cover generator semantics, emitted data and VM execution.
 ```sh
 cargo test --locked --test const_expressions --test fixed_array_backing --test labeled_data --test nir_absolute_arrays
 cargo test --locked --lib generator
-cargo test --locked --test compile_time_generators
+cargo test --locked --test compile_time_generators --test placed_arrays
+python3 tools/generate_trig256.py --check
 cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test compile_time_generators
 python3 tools/native65816-runtime-tests/qualify.py --test compile_time_generators
 cargo test --locked --manifest-path tools/vm68k-runtime-tests/Cargo.toml --test compile_time_generators
@@ -272,9 +271,11 @@ cargo test
 
 For placement, run `cargo test --locked --test mads_listing` and qualify
 the affected emission and runtime suites. Once the demo is integrated, run
-the sample matrix and VM tests.
+the sample matrix and VM tests. With MADS on `PATH` or its path in
+`ACTIONC_MADS`, include the reassembly and relocation check.
 
 ```sh
+cargo test --locked --test mads_machine_data -- --include-ignored
 cargo test --locked --test sample_build_matrix
 cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test kefrens
 ```

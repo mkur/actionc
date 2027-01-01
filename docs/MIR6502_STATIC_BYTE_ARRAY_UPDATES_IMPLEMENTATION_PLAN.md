@@ -2,6 +2,7 @@
 
 Implemented · Atari 6502 · Cartridge and standalone
 · [Design](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
+· [Mode D measurements](KEFRENS_MODE_D.md#timing-and-checks)
 · [Mode E measurements](../experiments/kefrens-mode-e/README.md#can-the-compiler-reach-60-cycles)
 
 ## Results
@@ -225,7 +226,7 @@ the original captured byte and a fresh subsequent read. Assert every
 write's address, value and order. Reject conflicting register uses and
 live flag dependencies. Select `STX` or `STY` only for the requested byte.
 
-## Qualify the demo separately
+## Qualify the mode E demo separately
 
 Add a dedicated mode E VM case alongside the [mirrored GTIA 10 tests](../tools/vm-runtime-tests/tests/kefrens.rs).
 Track the pure loop from the baseline onward. Compare each line with an
@@ -246,3 +247,13 @@ visible lines over 256 frames on cartridge and standalone at `-O2` and
 `-O3`, with no interval above 60 cycles, exact wait values, correct
 display restoration and matching PAL and NTSC output. Run the full
 MIR6502 suite for final qualification.
+
+## Qualify the mode D sample separately
+
+Use the [Kefrens VM test](../tools/vm-runtime-tests/tests/kefrens.rs)
+to compare the 40-byte row with an independent pixel reference after
+each scanline. Require four writes in order during the repeat and no
+row writes during the fetch. Check the exact `WSYNC` values, including
+the final zero, and verify display restoration. Run all 256 frames on
+cartridge and standalone at `-O2` and `-O3`. Keep the separate timing
+budgets in the test and out of compiler selection.

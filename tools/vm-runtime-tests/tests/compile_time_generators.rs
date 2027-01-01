@@ -6,11 +6,11 @@ use actionc_vm::{RunRequest, StopReason, VmRunner};
 mod support;
 use std::path::Path;
 
-#[test]
+#[atari_test::case]
 fn mode_d_list_is_loaded_relocated_and_writable() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let program = compile_file(
                 root.join("fixtures/runtime/compile_time_generators.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -49,7 +49,7 @@ fn mode_d_list_is_loaded_relocated_and_writable() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn generated_sine_tables_are_readable_at_runtime() {
     let text = include_str!("../../../fixtures/runtime/generated_sine.act")
         .replace("\r\n", "\n")
@@ -57,7 +57,7 @@ fn generated_sine_tables_are_readable_at_runtime() {
     for source in [text.clone(), text.replace('\n', "\r\n")] {
         let file = support::Source::new(&source);
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let program = compile_file(
                     &file.0,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -81,7 +81,7 @@ fn generated_sine_tables_are_readable_at_runtime() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn const_array_reads_observe_external_writes_and_placed_mutable_data_can_change() {
     // The second name and the machine block model agents outside the
     // read-only source binding. Neither load may be replaced by a literal.
@@ -104,7 +104,7 @@ PROC Main()
 RETURN";
     let file = support::Source::new(src);
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let program = compile_file(
                 &file.0,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -135,7 +135,7 @@ RETURN";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn rebinding_a_placed_word_array_changes_only_its_descriptor() {
     let file = support::Source::new(
         "
@@ -153,7 +153,7 @@ RETURN
 ",
     );
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let program = compile_file(
                 &file.0,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

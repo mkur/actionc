@@ -145,7 +145,7 @@ fn check_records(bytes: &[u8], origin: u16, entry: u16) {
     assert_eq!(r[4].1, entry.to_le_bytes());
 }
 
-#[test]
+#[atari_test::case]
 fn const_arrays_allow_reads_and_numeric_addresses_but_reject_writable_uses() {
     let source = |statement: &str| {
         format!(
@@ -211,7 +211,7 @@ fn const_arrays_allow_reads_and_numeric_addresses_but_reject_writable_uses() {
     analyze("CONST BYTE ARRAY t(2)=[3 4] BYTE ARRAY bytes(2)=[<t >t] CARD ARRAY ptr(1)=[@t] PROC Main() RETURN",TargetId::Atari6502).unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn placement_is_contextual_and_requires_exact_static_images() {
     for valid in [
         "BYTE at PROC Main() BYTE ARRAY a(2) at=1 RETURN",
@@ -239,7 +239,7 @@ fn placement_is_contextual_and_requires_exact_static_images() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn final_layout_rejects_collisions_but_permits_views_and_adjacent_records() {
     for mode in MODES {
         let program = |decl: &str, wait| {
@@ -279,7 +279,7 @@ fn final_layout_rejects_collisions_but_permits_views_and_adjacent_records() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn display_list_survives_numeric_only_hardware_use() {
     let list = include_str!("../fixtures/runtime/compile_time_generators.act")
         .replace("\r\n", "\n")
@@ -303,7 +303,7 @@ fn display_list_survives_numeric_only_hardware_use() {
         expected.push(0x41);
         expected.extend(base.to_le_bytes());
         for mode in MODES {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let text = if runtime == Runtime::ActionCart {
                     src.clone()
                 } else {
@@ -325,7 +325,7 @@ fn display_list_survives_numeric_only_hardware_use() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn malformed_placed_nir_is_rejected() {
     let sem = analyze(REFS, TargetId::Atari6502).unwrap();
     let valid = nir::lower_program(&sem);
@@ -368,7 +368,7 @@ fn malformed_placed_nir_is_rejected() {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn cli_reports_fixed_ranges_and_rejects_lossy_output() {
     for backend in ["classic", "mir6502"] {
         let run = |flag: &str| {

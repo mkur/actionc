@@ -17,10 +17,19 @@ const VCOUNT: u16 = 0xd40b;
 const WSYNC: u16 = 0xd40a;
 const COLPM0: u16 = 0xd012;
 const COLBAK: u16 = 0xd01a;
-const LINES: [u16; 2] = [0x5400, 0x54c0];
+const LINE: u16 = 0x5400;
+const LINES: [u16; 2] = [LINE, 0x54c0];
 const WIDTH: usize = 40;
 const PAIRS: usize = 96;
 const STROKE: [u8; 4] = [0x87, 0x65, 0x43, 0x24];
+
+#[derive(Clone, Copy)]
+enum Demo {
+    GeneratedD,
+    ExperimentalD,
+    ExperimentalE,
+    Mirrored,
+}
 
 fn line_buffers(mode: u8) -> &'static [u16] {
     match mode {
@@ -35,8 +44,8 @@ fn check_list(vm: &CompilerVm, mode: u8, priority: u8) {
     assert_eq!(ram.read_word(0x230), 0x5000);
     assert_eq!(ram.read(0x22f), 0x22);
     assert_eq!(ram.read(0x26f), priority);
-    let mut list = vec![0x70; 3];
     let buffers = line_buffers(mode);
+    let mut list = vec![0x70; 3];
     for _ in 0..PAIRS {
         for line in buffers {
             list.push(mode);
@@ -44,6 +53,12 @@ fn check_list(vm: &CompilerVm, mode: u8, priority: u8) {
         }
     }
     list.extend([0x41, 0x00, 0x50]);
+    let base = usize::from(ram.read_word(0x230));
+    assert_eq!(
+        base >> 10,
+        (base + list.len() - 1) >> 10,
+        "ANTIC list crossed a 1 KiB boundary"
+    );
     for (i, byte) in list.into_iter().enumerate() {
         assert_eq!(ram.read(0x5000 + i as u16), byte, "list byte {i}");
     }
@@ -78,18 +93,37 @@ fn check_palette(vm: &CompilerVm, frame: i32) {
     assert_eq!(writes, colors, "palette on frame {frame}");
 }
 
-fn check_setup(vm: &mut CompilerVm, frame: i32, raster: u16, lead_waits: usize) -> u64 {
+#[derive(Default, Debug)]
+struct Timing {
+    setup: u64,
+    repeat: u64,
+    fetch: u64,
+}
+
+fn check_setup(
+    vm: &mut CompilerVm,
+    frame: i32,
+    raster: u16,
+    lead_waits: usize,
+    timing: &mut Timing,
+) -> u64 {
     // NTSC leaves 262 - 192 - 4 lead lines. At about 105 cycles per
     // blank line, a 5,200-cycle budget leaves about 1,730 for the OS
     // and loop overhead. Late setup makes the VCOUNT wait miss a field.
     let start = vm.cpu().cycles();
     let sp = vm.cpu().registers().sp;
+    let mut page_cycles = 0;
     while vm.cpu().registers().sp != sp.wrapping_add(2) {
-        vm.step_cpu().unwrap();
-        assert!(
-            vm.cpu().cycles() - start <= 5_200,
-            "late setup on frame {frame}"
-        );
+        page_cycles += indexed_reads::page_penalty(vm);
+        let step = vm.step_cpu().unwrap();
+        if step.opcode & 0x1f == 0x10
+            && (step.pc.wrapping_add(2) ^ step.registers_after.pc) & 0xff00 != 0
+        {
+            page_cycles += 1;
+        }
+        let elapsed = vm.cpu().cycles() + page_cycles - start;
+        timing.setup = timing.setup.max(elapsed);
+        assert!(elapsed <= 5_200, "late setup on frame {frame}");
     }
 
     // WSYNC releases the CPU before VCOUNT advances. A read immediately
@@ -124,7 +158,7 @@ fn check_setup(vm: &mut CompilerVm, frame: i32, raster: u16, lead_waits: usize) 
     last_sync
 }
 
-fn check_frame(vm: &mut CompilerVm, frame: i32, _last_blank: u64) {
+fn check_mirrored_frame(vm: &mut CompilerVm, frame: i32) {
     check_palette(vm, frame);
     let ram = vm.bus().ram();
     for base in LINES {
@@ -201,28 +235,90 @@ fn check_frame(vm: &mut CompilerVm, frame: i32, _last_blank: u64) {
 
 #[atari_test::case]
 fn kefrens_draws_a_complete_cycle_then_restores_the_display() {
-    let source =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demoscene/kefrens-bars.act");
     for runtime in atari_test::runtimes!(Runtime) {
         let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
-        run_cycle(&source, runtime, &options, 0x4f, 0x80, check_frame);
+        run_cycle(Demo::Mirrored, options);
     }
 }
 
-fn run_cycle(
-    source: &Path,
-    runtime: Runtime,
-    options: &CompileOptions,
-    mode: u8,
-    priority: u8,
-    check: fn(&mut CompilerVm, i32, u64),
-) {
-    let program = compile_file(source, options).unwrap();
+#[atari_test::case]
+fn generated_mode_d_paints_only_during_repeated_lines() {
+    check_pixel_mode(Demo::GeneratedD);
+}
+
+#[atari_test::case]
+fn mode_e_matches_every_pixel_and_scanline_deadline() {
+    check_pixel_mode(Demo::ExperimentalE);
+}
+
+#[atari_test::case]
+fn mode_d_paints_only_during_repeated_lines() {
+    check_pixel_mode(Demo::ExperimentalD);
+}
+
+fn check_pixel_mode(demo: Demo) {
+    for runtime in atari_test::runtimes!(Runtime) {
+        for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
+            let options = CompileOptions::for_mode(CompileMode::Mir6502)
+                .with_runtime(runtime)
+                .with_optimization_goal(goal);
+            let (size, timing) = run_cycle(demo, options);
+            if matches!(demo, Demo::GeneratedD) {
+                eprintln!("Mode D {runtime:?} {goal:?}, {size} XEX bytes, {timing:?}");
+            }
+        }
+    }
+}
+
+fn run_cycle(demo: Demo, options: CompileOptions) -> (usize, Timing) {
+    // The mirrored loop starts painting immediately. The pixel loops
+    // issue their third wait inside Raster after selecting the first stroke.
+    let (file, mode, priority, lead_waits) = match demo {
+        Demo::GeneratedD => ("samples/demoscene/kefrens-mode-d.act", 0x4d, 0, 2),
+        Demo::ExperimentalD => ("experiments/kefrens-mode-e/kefrens-mode-d.act", 0x4d, 0, 2),
+        Demo::ExperimentalE => ("experiments/kefrens-mode-e/kefrens-mode-e.act", 0x4e, 0, 2),
+        Demo::Mirrored => ("samples/demoscene/kefrens-bars.act", 0x4f, 0x80, 3),
+    };
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(file);
+    let runtime = options.runtime();
+    let program = compile_file(&source, &options).unwrap();
     let listing = program.source_listing();
     let entry = |name| symbols::routine_address(&listing, &format!("KEFRENS.{name}"));
     let (mut vm, profile) = support::vm_for(runtime);
-    vm.load_atari_object_for_execution(profile, program.object_bytes())
+    let loaded = vm
+        .load_atari_object_for_execution(profile, program.object_bytes())
         .unwrap();
+    if matches!(demo, Demo::GeneratedD) {
+        let records = loaded
+            .segments
+            .iter()
+            .filter(|s| s.start >= 0x5000 && s.start <= 0x5fff)
+            .map(|s| (s.start, s.end))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            records,
+            [(0x5000, 0x5125), (0x5500, 0x55ff), (0x5700, 0x57ff)]
+        );
+        let ram = vm.bus().ram();
+        for row in 0..96 {
+            assert_eq!(ram.read(0x5003 + 3 * row), 0x4d);
+            assert_eq!(ram.read_word(0x5004 + 3 * row), LINE);
+        }
+        assert_eq!(ram.read_word(0x5124), 0x5000);
+        for i in 0..256u16 {
+            assert_eq!(
+                ram.read(0x5500 + i),
+                (22 + sine(13 * i32::from(i), 22)) as u8
+            );
+            assert_eq!(
+                ram.read(0x5700 + i),
+                (46 + sine(3 * i32::from(i), 46)) as u8
+            );
+        }
+        assert!(!listing.contains("BuildWave") && !listing.contains("BuildList"));
+    }
     let [lo, hi] = entry("Main").to_le_bytes();
     let setup = entry("PrepareFrame");
     let raster = entry("Raster");
@@ -251,6 +347,7 @@ fn run_cycle(
     });
     let sp = vm.cpu().registers().sp;
     vm.set_pc(0x600);
+    let mut timing = Timing::default();
     let mut frame = 0;
     while vm.cpu().registers().pc != 0x603 {
         assert!(
@@ -258,14 +355,24 @@ fn run_cycle(
             "{runtime:?} timeout on frame {frame}"
         );
         if vm.cpu().registers().pc == setup {
-            // The mirrored loop starts painting immediately. The other
-            // loops issue their third wait inside Raster.
-            let lead_waits = if mode == 0x4f { 3 } else { 2 };
-            let last_blank = check_setup(&mut vm, frame, raster, lead_waits);
+            let last_blank = check_setup(&mut vm, frame, raster, lead_waits, &mut timing);
             if frame == 0 {
                 check_list(&vm, mode, priority);
             }
-            check(&mut vm, frame, last_blank);
+            match demo {
+                Demo::GeneratedD => {
+                    check_pixel_frame(&mut vm, frame, last_blank, &mut timing, mode, position)
+                }
+                Demo::ExperimentalD | Demo::ExperimentalE => check_pixel_frame(
+                    &mut vm,
+                    frame,
+                    last_blank,
+                    &mut timing,
+                    mode,
+                    experimental_position,
+                ),
+                Demo::Mirrored => check_mirrored_frame(&mut vm, frame),
+            }
             frame += 1;
             if frame == 256 {
                 vm.bus_mut().ram_mut().write(0x2fc, 33);
@@ -280,9 +387,39 @@ fn run_cycle(
         assert_eq!(vm.bus().ram().read(a), v, "shadow ${a:04X}");
     }
     assert_eq!(vm.bus().ram().read(0x2fc), 0xff);
+    (program.object_bytes().len(), timing)
+}
+
+// Evaluate the source geometry in pixels, independently of the compiler's
+// quarter wave, table layout, phase advances and wrapping byte indices.
+fn sine(phase: i32, radius: i32) -> i32 {
+    let angle = f64::from(phase.rem_euclid(256)) * std::f64::consts::TAU / 256.0;
+    (angle.sin() * f64::from(radius)).round() as i32
 }
 
 fn position(frame: i32, pair: usize) -> usize {
+    let row = pair as i32;
+    (68 + sine(13 * row - frame, 22) + sine(3 * (row + frame), 46)) as usize
+}
+
+#[atari_test::case]
+fn mode_d_fits_the_row_and_overlaps_by_two_pixels() {
+    let mut bounds = (usize::MAX, 0);
+    let mut step = 0;
+    for frame in 0..256 {
+        let mut last = position(frame, 0);
+        for pair in 0..PAIRS {
+            let x = position(frame, pair);
+            bounds = (bounds.0.min(x), bounds.1.max(x));
+            step = step.max(x.abs_diff(last));
+            last = x;
+        }
+    }
+    assert_eq!(bounds, (0, 136));
+    assert_eq!(step, 11);
+}
+
+fn experimental_position(frame: i32, pair: usize) -> usize {
     let row = pair as i32;
     let phase = 13 * row - frame;
     // Evaluate the clipped parabola directly. The slower wave already
@@ -293,7 +430,14 @@ fn position(frame: i32, pair: usize) -> usize {
     (23 + fast) as usize + wave(3 * (row + frame), 45)
 }
 
-fn check_pixel_frame<const MODE: u8>(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
+fn check_pixel_frame(
+    vm: &mut CompilerVm,
+    frame: i32,
+    last_blank: u64,
+    timing: &mut Timing,
+    mode: u8,
+    position: fn(i32, usize) -> usize,
+) {
     let colors = [
         (COLBAK, 0),
         (0xd016, (((frame + 40) as u8) & 240) | 4),
@@ -308,7 +452,7 @@ fn check_pixel_frame<const MODE: u8>(vm: &mut CompilerVm, frame: i32, last_blank
         .map(|e| (e.address, e.value))
         .collect();
     assert_eq!(palette, colors);
-    let buffers = line_buffers(MODE);
+    let buffers = line_buffers(mode);
     for &base in buffers {
         assert!((0..WIDTH).all(|n| vm.bus().ram().read(base + n as u16) == 0));
     }
@@ -349,7 +493,13 @@ fn check_pixel_frame<const MODE: u8>(vm: &mut CompilerVm, frame: i32, last_blank
             };
             // Mode D has no playfield fetch on the repeat. Leave at
             // least 15 spare cycles on both halves of the pair.
-            let budget = match (MODE, line % 2) {
+            let peak = if line % 2 == 0 {
+                &mut timing.repeat
+            } else {
+                &mut timing.fetch
+            };
+            *peak = (*peak).max(now - last);
+            let budget = match (mode, line % 2) {
                 (0x4d, 0) => 85,
                 (0x4d, _) => 45,
                 _ => 60,
@@ -380,7 +530,7 @@ fn check_pixel_frame<const MODE: u8>(vm: &mut CompilerVm, frame: i32, last_blank
             };
             assert_eq!(event.value, value as u8, "frame {frame} line {line}");
             let column = base + (x / 4) as u16;
-            if MODE == 0x4d && line % 2 == 1 {
+            if mode == 0x4d && line % 2 == 1 {
                 assert!(
                     writes.is_empty(),
                     "write during mode D fetch on frame {frame}"
@@ -414,35 +564,4 @@ fn check_pixel_frame<const MODE: u8>(vm: &mut CompilerVm, frame: i32, last_blank
             break;
         }
     }
-}
-
-fn check_pixel_mode<const MODE: u8>(name: &str) {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../experiments/kefrens-mode-e")
-        .join(name);
-    for runtime in atari_test::runtimes!(Runtime) {
-        for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
-            let options = CompileOptions::for_mode(CompileMode::Mir6502)
-                .with_runtime(runtime)
-                .with_optimization_goal(goal);
-            run_cycle(
-                &source,
-                runtime,
-                &options,
-                MODE,
-                0,
-                check_pixel_frame::<MODE>,
-            );
-        }
-    }
-}
-
-#[atari_test::case]
-fn mode_e_matches_every_pixel_and_scanline_deadline() {
-    check_pixel_mode::<0x4e>("kefrens-mode-e.act");
-}
-
-#[atari_test::case]
-fn mode_d_paints_only_during_repeated_lines() {
-    check_pixel_mode::<0x4d>("kefrens-mode-d.act");
 }

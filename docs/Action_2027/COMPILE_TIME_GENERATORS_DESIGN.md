@@ -1,11 +1,12 @@
 # Compile-time generators for Action!
 
-**Partially implemented in the modern profile.** A typed `GENERATOR` produces a sequence.
+**Implemented in the modern profile.** A typed `GENERATOR` produces a sequence.
 Each `YIELD` contributes one value. The first consumer is a bracketed array
 initializer, which runs the generator during compilation. The
 [writable display list](../../fixtures/runtime/compile_time_generators.act)
-works today. The examples below also show proposed `CONST` arrays, `AT`
-placement and integer trigonometry.
+and [integer sine tables](../../fixtures/runtime/generated_sine.act)
+use ordinary writable storage. [Kefrens Mode D](../../samples/demoscene/kefrens-mode-d.act)
+combines `CONST` arrays and `AT` placement in an Atari XEX.
 
 The [implementation plan](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md)
 gives the delivery order, compiler changes and acceptance tests.
@@ -71,7 +72,7 @@ Moving the list to `$6000` changes the last three bytes to `41 00 60`.
 All 96 row addresses still point at `$5400`. The generator never needs
 the list's final address.
 
-The last byte is at `$5125`. The entire list fits in one 1 KiB ANTIC
+At the original base of `$5000`, the last byte is at `$5125`. The entire list fits in one 1 KiB ANTIC
 display-list region. Checking that hardware constraint belongs to the
 demo or a display-list library. Ordinary arrays can cross such boundaries.
 With the placement fixed, the program can install the list with
@@ -95,8 +96,8 @@ BYTE GENERATOR SineWave(BYTE stride,radius)
   OD
 RETURN
 
-CONST BYTE ARRAY fast(256) AT $5500=[SineWave(13,22)]
-CONST BYTE ARRAY slow(256) AT $5700=[SineWave(3,46)]
+BYTE ARRAY height(32)=[SineWave(8,4)]
+BYTE ARRAY sine64(64)=[SineWave(4,48)]
 ```
 
 The phase is an eight-bit local. Addition wraps at 256 even though the
@@ -105,22 +106,22 @@ of eight produces 32 samples. A zero stride yields the first sample once
 and stops. The radius is also the vertical offset. Radii through 127 keep
 the entire wave in byte range. The explicit `BYTE` cast wraps larger sums.
 
-Two existing tables give small, independently checkable examples.
-
-```action
-CONST BYTE ARRAY height(32)=[SineWave(8,4)]
-CONST BYTE ARRAY sine64(64)=[SineWave(4,48)]
-```
-
-These reproduce the literal bytes in [manual listing 9–4](../../manual/chapters/09-arrays.md#plotting-an-enemy-flight-path)
+These arrays reproduce the literal bytes in [manual listing 9–4](../../manual/chapters/09-arrays.md#plotting-an-enemy-flight-path)
 and [Plasma](../../samples/demoscene/plasma.act). To duplicate a period,
 write `[SineWave(13,22) SineWave(13,22)]` in a 512-element array.
 Each call starts with fresh locals.
 
+Kefrens uses the same generator at two fixed addresses.
+
+```action
+CONST BYTE ARRAY fast(256) AT $5500=[SineWave(13,22)]
+CONST BYTE ARRAY slow(256) AT $5700=[SineWave(3,46)]
+```
+
 ### Integer trigonometry
 
-Propose two pure compile-time intrinsics with `BYTE` phase and amplitude
-and a signed `INT` result. One turn is 256 units. For phase `p` and amplitude
+`SIN256` and `COS256` take a `BYTE` phase and a `BYTE` amplitude and
+return a signed `INT`. One turn is 256 units. For phase `p` and amplitude
 `a`, define the results mathematically as follows.
 
 ```text
@@ -132,21 +133,28 @@ Round once to the nearest integer, with exact halves away from zero.
 For amplitude 100, the sine at phases 0, 64, 128 and 192 is 0, 100, 0
 and −100. The signed result matters when adding a bias.
 
-Require identical results on every compiler host. A practical implementation
-can reflect a fixed-point quarter-wave table and check all 65,536 input
-pairs against an independently rounded high-precision reference. The
-mathematical result governs the choice of precision. Avoid dependence on
-host math-library rounding or the target's runtime REAL package.
+Both operations run during compilation. Generator arguments and locals
+can supply the inputs. Elsewhere both inputs must be constant, even in a
+routine. For example, `CONST low=SIN256(192,255)` gives −255.
+Use an explicit `BYTE` cast to narrow a wider argument. Existing declarations
+named `SIN256` or `COS256` take precedence.
+
+The compiler reflects a 65-entry quarter wave scaled by `2^24`, multiplies
+by the amplitude, rounds the magnitude and applies the sign. The
+[table generator](../../tools/generate_trig256.py) builds the samples by
+bisecting arcs. Its `--check` mode compares the Rust evaluator with direct
+high-precision sine and cosine series for every input pair. Compilation
+uses integer arithmetic throughout and adds no target REAL dependency.
 
 ### Motion and cost in Kefrens
 
-The existing `BuildWave` computes a slope-limited parabola. A mathematical
+The original `BuildWave` computed a slope-limited parabola. A mathematical
 sine changes the artwork. At the old radii of 23 and 45, 18 of the 24,320
 adjacent pairs across 256 frames move by 12 pixels. A 13-pixel stroke then
 overlaps the preceding stroke by only one pixel. Radii **22 and 46** keep
 the range 0–136 and limit the step to 11 pixels, preserving at least two
-pixels of overlap. Use those radii for the sine version. Keep the existing
-pixel reference for any test of the original motion.
+pixels of overlap. The [VM test](../../tools/vm-runtime-tests/tests/kefrens.rs)
+checks the full cycle against an independent sine calculation.
 
 With one period per table, use two wrapping byte indices in `PrepareFrame`.
 The raster loop still reads the same 96 prepared positions.
@@ -164,6 +172,10 @@ The raster loop still reads the same 96 prepared positions.
 Here `i`, `f` and `g` are `BYTE` locals. Keep the original phase advances
 of 59 and 1 per frame. The two tables replace the runtime wave builder,
 its 256-byte scratch array and the two zero-page window pointers.
+
+With all three placed arrays the [finished demo](../KEFRENS_MODE_D.md#timing-and-checks)
+occupies 1,492 XEX bytes. The two 256-byte tables and the 294-byte list
+load directly into their final locations.
 
 The following **literal-array experiments** used the Mode D sample at
 `95d277a6` on `feature/kefrens-bars`, in `samples/demoscene/kefrens-mode-d.act`.
@@ -185,7 +197,7 @@ plus row on every iteration exceeded that budget in a separate trial.
 
 ## Language contract
 
-The initial proposal targets modern Action! and explicitly sized,
+Modern Action! supports these forms on explicitly sized,
 one-dimensional arrays at module scope. The following grammar shows the
 new choices within existing declarations and statements.
 
@@ -290,6 +302,20 @@ program entry and loader vectors intact. For formats that cannot represent
 the requested placement, issue an explicit diagnostic. Unplaced generated
 arrays follow each target's existing initialized-array layout.
 
+`CodegenOutput.bytes` contains the main segment. References within it
+keep their original offset convention. `additional.segments` stores fixed
+images in ascending address order. Cross-record relocations identify both
+endpoints as offsets in the main segment or absolute addresses. A launcher
+shifts only the offsets. The XEX writer emits one marker, the main segment,
+each fixed image and finally `RUNAD`. The measured size includes four
+header bytes per fixed image. No bytes are emitted for gaps.
+
+`--emit-map` reports the fixed ranges. MADS listings use a separate `ORG`
+for each one and retain references to `ACTIONC_ORIGIN` where required.
+Use `--emit-load` to write the full XEX. `--emit-code` cannot represent
+these records and reports an error. On Atari, `$FFFF` is a header marker
+and cannot start a record. A record starting earlier can end at `$FFFF`.
+
 ## Compiler boundaries
 
 1. **Parser and semantic analysis.** Preserve generator declarations,
@@ -297,9 +323,9 @@ arrays follow each target's existing initialized-array layout.
    Resolve names, bind stable identities, check types and effects, and
    distinguish placement, mutability and extent. Bind an array's identity
    before resolving references to its own backing.
-2. **SemIR.** Interpret a bounded subset of typed operations with locals
-   keyed by symbol identity. Expand calls into ordinary typed initializer
-   elements before building the static image. Keep the producing span for
+2. **Semantic analysis and SemIR.** The evaluator uses typed operations
+   with locals keyed by symbol identity. SemIR receives the checked
+   expansion and builds the ordinary static image. Keep the producing span for
    diagnostics. Compute symbolic item offsets from the expanded sequence.
    In the example the two selectors land at offsets 292 and 293. A
    generator has no runtime entry, ABI or frame.

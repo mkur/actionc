@@ -200,13 +200,15 @@ additional source annotations or new NIR operation.
 ### Machine instructions
 
 Cross-register loads are implemented. The memory-bound comparison
-remains a proposal for a separate loop shape. The [mode E loop](../experiments/kefrens-mode-e/README.md)
-uses the existing immediate comparison.
+remains a proposal for a separate loop shape. The [mode D loop](../samples/demoscene/kefrens-mode-d.act)
+compares its row counter with the immediate bound 96. The
+[mode E experiment](../experiments/kefrens-mode-e/README.md) also uses
+an immediate comparison.
 
 | Operation | Selection and proof |
 | --- | --- |
-| `LDX table,Y` or `LDY table,X` | [Indexed loads](../src/mir6502/emit.rs#L2906) read the index and one byte of memory, define the other register and N/Z, and preserve A, C and V. Same-register indexed loads are invalid. Page crossings cost one extra cycle. |
-| `CPY bound` or `CPX bound` | [Register comparisons](../src/mir6502/emit.rs#L7028) currently handle immediate bounds directly and use A for a memory comparison. Admit a direct byte in zero page or absolute memory. Preserve A and both indices, define N/Z/C, and keep the bound read at its original site. |
+| `LDX table,Y` or `LDY table,X` | [Indexed loads](../src/mir6502/emit.rs#L2945) read the index and one byte of memory, define the other register and N/Z, and preserve A, C and V. Same-register indexed loads are invalid. Page crossings cost one extra cycle. |
+| `CPY bound` or `CPX bound` | [Register comparisons](../src/mir6502/emit.rs#L7080) currently handle immediate bounds directly and use A for a memory comparison. Admit a direct byte in zero page or absolute memory. Preserve A and both indices, define N/Z/C, and keep the bound read at its original site. |
 
 ## Keep the comparison on the right scanline
 
@@ -239,8 +241,8 @@ on the first line and misses the deadline even with `CPY`.
 
 ### Separate memory ordering from CPU state
 
-[Volatile lowering](../src/mir6502/lower.rs#L1673) now emits
-[`WriteVolatileByte`](../src/mir6502/ir.rs#L856) for a direct, source-fixed
+[Volatile lowering](../src/mir6502/lower.rs#L1692) now emits
+[`WriteVolatileByte`](../src/mir6502/ir.rs#L867) for a direct, source-fixed
 byte store. The absolute form carries an explicit register and encodes
 as one instruction without hidden address calculation. Fixed zero-page
 RAM retains its A-only contract. Generic barriers retain their current

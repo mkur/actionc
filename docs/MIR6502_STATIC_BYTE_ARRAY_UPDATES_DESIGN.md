@@ -79,8 +79,8 @@ and the final store. Do not commute operands to fit this pattern.
 
 The [existing loop selector](../src/mir6502/materialize/cfg/rotated/masked.rs#L33)
 already builds `BinaryDirectIndexedByte` for `AND` and `ORA`. Reuse that
-form and its [encoding](../src/mir6502/emit.rs#L6454). The
-[verifier](../src/mir6502/verify.rs#L1798) admits these absolute logical
+form and its [encoding](../src/mir6502/emit.rs#L6494). The
+[verifier](../src/mir6502/verify.rs#L1810) admits these absolute logical
 operands only after home assignment, with X as index, no carry input
 and ignored carry output. Keep that contract. Use Y for the destination.
 
@@ -155,6 +155,13 @@ These last two choices belong in the program. The compiler must honor
 every requested store value. No selection rule depends on a device
 address, palette, stroke length or timing threshold.
 
+The [mode D sample](KEFRENS_MODE_D.md#timing-and-checks) uses a single
+row. The two masked edges take 34 cycles and the two middle copies take
+18. Loading X and Y takes six cycles, and loading the column and writing
+`WSYNC` takes seven. That gives 65 cycles between waits while ANTIC
+repeats the row. The next interval, including the loop branch and two
+lookups, takes at most 40 cycles.
+
 ## Acceptance
 
 1. Extend the [indexed copy tests](../src/mir6502/materialize/indexed_copy_tests.rs)
@@ -173,7 +180,10 @@ address, palette, stroke length or timing threshold.
    Keep the comparison and call barrier rejection tests.
 4. Report linked size and cycles for each independent change under the
    [optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#common-optimizations).
-   Qualify the demo separately on cartridge and standalone at `-O2`
+   Qualify the mode E demo separately on cartridge and standalone at `-O2`
    and `-O3`. Require all 192 visible lines over 256 frames, the exact
    source wait values, display restoration, no interval above 60 cycles
    and matching PAL and NTSC output before retiring the assembly.
+5. Check the [mode D raster](../samples/demoscene/kefrens-mode-d.act)
+   against its separate budgets for repeat and fetch. Require all four
+   writes during the repeat and none during the fetch.

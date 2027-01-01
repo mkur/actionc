@@ -74,7 +74,7 @@ fn check_list(object: &[u8]) {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn literal_baselines() {
     let source = "BYTE ARRAY padded(4)=[1 2], view(3)=$5000 CARD ARRAY words(2)=[$1234 $ABCD] PROC Main() RETURN";
     let p = lower(source, TargetId::Atari6502);
@@ -122,7 +122,7 @@ fn literal_baselines() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pair_matches_handwritten_data() {
     let literal = "BYTE ARRAY table(7)=[1 10 11 20 21 <table >table] BYTE index=$600, result=$601 PROC Main() result=table(index) table(index)=99 RETURN";
     let generated =
@@ -138,7 +138,7 @@ fn pair_matches_handwritten_data() {
             nir::format_program(&lower(literal, TargetId::Atari6502))
         );
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let options = CompileOptions::for_mode(mode).with_runtime(runtime);
                 assert_eq!(compile(&source, &options), compile(literal, &options));
             }
@@ -146,7 +146,7 @@ fn pair_matches_handwritten_data() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn named_mode_d_fixture_preserves_both_self_relocations() {
     use actionc::includes::{ModuleLoadOptions, load_compilation};
     use nir::{NirDataAddressEncoding, NirDataAddressTarget, NirStorageId};
@@ -200,7 +200,7 @@ fn named_mode_d_fixture_preserves_both_self_relocations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mode_d_relocates() {
     let source =
         include_str!("../fixtures/runtime/compile_time_generators.act").replace("\r\n", "\n");
@@ -225,7 +225,7 @@ fn bytes(body: &str, list: &str, expected: &[u8]) {
     assert_eq!(data.project_constants(Endian::Little).unwrap(), expected);
 }
 
-#[test]
+#[atari_test::case]
 fn fresh_frames_loops_and_conversions() {
     bytes(
         "BYTE GENERATOR Rows(BYTE count)
@@ -273,7 +273,7 @@ fn fresh_frames_loops_and_conversions() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn for_limits_and_wrap_guards() {
     bytes(
         "BYTE GENERATOR Edges()
@@ -350,7 +350,7 @@ fn rejected(source: &str, expected: &str) {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn static_errors_and_illegal_effects() {
     let pair = "BYTE GENERATOR Pair(BYTE x) YIELD(x) YIELD(x+1) RETURN";
     for (tail, error) in [
@@ -440,7 +440,7 @@ fn compatibility_and_contextual_identifiers() {
     semantic::analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn existing_local_named_generator_can_precede_a_call() {
     for argument in ["", "1", "BYTE(1)", "generator"] {
         let parameter = if argument.is_empty() { "" } else { "BYTE x" };
@@ -499,7 +499,7 @@ fn diagnostics_point_to_producer_and_call_or_closing_bracket() {
 
 const WAVES: &str = include_str!("../fixtures/runtime/generated_sine.act");
 
-#[test]
+#[atari_test::case]
 fn sine_tables_match_manual_and_plasma_without_runtime_code() {
     fn listing<'a>(source: &'a str, declaration: &str) -> &'a str {
         source
@@ -536,7 +536,7 @@ fn sine_tables_match_manual_and_plasma_without_runtime_code() {
         }
     }
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let options = CompileOptions::for_mode(mode).with_runtime(runtime);
             let expected = compile(&literal, &options);
             assert_eq!(compile(&generated, &options), expected);
@@ -548,7 +548,7 @@ fn sine_tables_match_manual_and_plasma_without_runtime_code() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sine_periods_restart_and_narrow_explicitly() {
     let source = WAVES.replace("\r\n", "\n");
     let (wave, _) = source.split_once("BYTE ARRAY height").unwrap();
@@ -576,7 +576,7 @@ fn sine_periods_restart_and_narrow_explicitly() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn signed_trigonometry_folds_through_constants_and_generator_locals() {
     let source = "CONST low=sin256(192,255)
         INT GENERATOR Axes(BYTE a)
@@ -611,7 +611,7 @@ fn signed_trigonometry_folds_through_constants_and_generator_locals() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn trig_requires_two_compile_time_bytes_and_respects_user_names() {
     for (expression, diagnostic) in [
         ("SIN256(p,3)", "compile-time only"),
