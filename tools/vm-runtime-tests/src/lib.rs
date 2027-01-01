@@ -365,6 +365,8 @@ mod tests {
                 assert_eq!(bytes(0x0610, 6), bytes(0x0600, 6), "{context}");
                 assert_eq!(bytes(0x0616, 6), bytes(0x0606, 6), "{context}");
                 assert_eq!(bytes(0x061C, 1), [0xA7], "{context}");
+                // Converting the second word must preserve the tag and first word.
+                assert_eq!(bytes(0x061D, 5), [17, 124, 0, 0x37, 0xFE], "{context}");
             }
         }
     }
