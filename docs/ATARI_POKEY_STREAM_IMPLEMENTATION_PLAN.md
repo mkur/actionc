@@ -170,6 +170,10 @@ through any text-sensitive fixture checks and compare binary assets exactly.
 
 ## Qualification results
 
+These measurements describe the player migration at `ce0c1050`. The
+subsequent [VBXE Bobs generator migration](../samples/vbxe/README.md#unlimited-bobs)
+changed the demo's size and table placement.
+
 The [register checks](../samples/music/spaceship-505/test_player.py) matched
 16,320 music ticks per television standard in the direct host and Bobs
 builds, including wraparound. All 3,264 skipped NTSC frames per run had

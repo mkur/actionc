@@ -28,16 +28,24 @@ Transparent pixels leave earlier trails visible. The vertical blank handler
 shows the completed page before playing the next music tick. Two fill
 commands draw the curtain from both edges, clearing each page for reuse.
 
-Build from the repository root. The [path tables](../demoscene/unlimited-bobs-vbxe-tracks.inc)
-and [song module](../music/spaceship505.act) are included. To change the sampled curves, edit the
-[generator](../demoscene/make_bobs_tracks.py) and run
-`python3 samples/demoscene/make_bobs_tracks.py` before compiling.
-Add `--check` to compare the generated curves with the include file.
+Action! generators calculate the waves, coordinate scales, velocities,
+page addresses, row offsets and color bands at compile time. They also
+divide two music loops among the scenes for each TV system. At startup
+the demo selects the schedule. On NTSC it also copies two 256-byte
+vertical tables over the PAL defaults so both systems can use the same
+drawing loop.
+
+Build from the repository root. The six [sampled paths](../demoscene/unlimited-bobs-vbxe-tracks.inc)
+and [song module](../music/spaceship505.act) are included.
 
 ```sh
 cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \
   --module-path samples -o unlimited-bobs-vbxe.xex samples/demoscene/unlimited-bobs-vbxe.act
 ```
+
+To change the sampled curves, edit [make_bobs_tracks.py](../demoscene/make_bobs_tracks.py)
+and run `python3 samples/demoscene/make_bobs_tracks.py` before compiling.
+Add `--check` to compare the generated curves with the include file.
 
 ## Choosing a VBXE module
 

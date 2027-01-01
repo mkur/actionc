@@ -55,14 +55,8 @@ RETURN
 
 CONST BYTE ARRAY waveX=[AxisWave(BYTE((STRIDE-BALL)/4))]
 
-; Reflect a quarter turn at startup for the selected screen height.
-BYTE ARRAY quarter(65)=[
-  $00 $06 $0D $13 $19 $1F $25 $2C $32 $38 $3E $44 $4A $50 $56 $5C
-  $62 $67 $6D $73 $78 $7E $83 $88 $8E $93 $98 $9D $A2 $A7 $AB $B0
-  $B4 $B9 $BD $C1 $C5 $C9 $CD $D0 $D4 $D7 $DB $DE $E1 $E4 $E7 $E9
-  $EC $EE $F0 $F2 $F4 $F6 $F7 $F9 $FA $FB $FC $FD $FE $FE $FF $FF
-  $FF]
-BYTE ARRAY waveY(256)
+BYTE ARRAY waveY=[AxisWave((PAL_HEIGHT-BALL)/4)]
+CONST BYTE ARRAY ntscWaveY=[AxisWave((NTSC_HEIGHT-BALL)/4)]
 
 ; Index zero is transparent. The highlight is above and left of center,
 ; with a weaker reflection at the lower rim.
@@ -147,10 +141,18 @@ CARD GENERATOR HorizontalScale()
   OD
 RETURN
 
+BYTE GENERATOR VerticalScale(BYTE lines)
+  CARD y
+  FOR y=0 TO 255 DO
+    YIELD(BYTE(y-(y*(255-(lines-BALL))+127)/255))
+  OD
+RETURN
+
 CONST CARD ARRAY velocity=[Increments()]
 CONST CARD ARRAY scaleX=[HorizontalScale()]
+BYTE ARRAY scaleY=[VerticalScale(PAL_HEIGHT)]
+CONST BYTE ARRAY ntscScaleY=[VerticalScale(NTSC_HEIGHT)]
 CARD ARRAY posX(LANES),posY(LANES)
-BYTE ARRAY scaleY(256)
 BYTE POINTER segment,first
 BYTE phase,segmentNo,baseTint
 
@@ -198,49 +200,59 @@ CONST BYTE ARRAY pageHigh=[PageBytes(0)]
 CONST BYTE ARRAY pageBank=[PageBytes(8)]
 CONST CARD ARRAY rowExtra=[RowOffsets()]
 CONST BYTE ARRAY colorBand=[ColorBands()]
+
+; Split two music loops across all scenes. Round each boundary to a
+; whole rotation of the six pages so the curtain always ends on page 5.
+; The NTSC player skips one tick in six.
+CONST CARD PAL_ROTATIONS=2*Tune.LOOP_TICKS/PAGES,
+           NTSC_ROTATIONS=PAL_ROTATIONS*6/5
+CONST BYTE PAL_BANDS=(PAL_HEIGHT+2*STRIP-1)/(2*STRIP),
+           NTSC_BANDS=(NTSC_HEIGHT+2*STRIP-1)/(2*STRIP)
+
+CARD GENERATOR SceneLengths(CARD rotations BYTE curtainBands)
+  BYTE i
+  CARD target,boundary,previous
+  target=0
+  previous=0
+  FOR i=0 TO SCENES-1 DO
+    target==+rotations
+    boundary=(target+SCENES/2)/SCENES
+    YIELD((boundary-previous-curtainBands)*PAGES)
+    previous=boundary
+  OD
+RETURN
+
+CARD ARRAY palFrames=[SceneLengths(PAL_ROTATIONS,PAL_BANDS)]
+CARD ARRAY ntscFrames=[SceneLengths(NTSC_ROTATIONS,NTSC_BANDS)]
+CARD ARRAY drawFrames
 BYTE page,bands,height
 VOLATILE BYTE readyPage,stereo
-CARD ARRAY drawFrames(SCENES)
 
 
 ; Keep the SR320 window and palette, but use a wide overlay down to
 ; the ANTIC caption. PAL starts at the graphics entry, NTSC needs an
 ; eight-line top margin. End the list immediately after the overlay.
 PROC WidePlayfield()
+  BYTE i
   IF GTIA.PAL=GTIA.TV_PAL THEN
     height=PAL_HEIGHT
+    bands=PAL_BANDS
+    drawFrames=palFrames
     VBXE.Write(VBXE.REG_XDL_ADR0,3)
   ELSE
     height=NTSC_HEIGHT
+    bands=NTSC_BANDS
+    drawFrames=ntscFrames
+    ; Keep both Y lookups directly indexed in the drawing loops.
+    FOR i=0 TO 255 DO
+      waveY(i)=ntscWaveY(i)
+      scaleY(i)=ntscScaleY(i)
+    OD
     Video.Window(2)=7
   FI
   Video.Window(4)=VBXE.XDLC_STANDARD_RES%VBXE.XDLC_OVERLAY_ATTRIBUTES%VBXE.XDLC_END
   Video.Window(5)=height-1
   Video.Window(11)=(VBXE.PALETTE_1 LSH 4)%VBXE.OVERLAY_WIDTH_WIDE
-RETURN
-
-
-PROC BuildWave(BYTE ARRAY wave BYTE amplitude)
-  BYTE angle,rise
-  FOR angle=0 TO 64 DO
-    rise=(CARD(quarter(angle))*amplitude+127)/255
-    wave(angle)=amplitude+rise
-    wave(128-angle)=amplitude+rise
-    wave(128+angle)=amplitude-rise
-    wave(BYTE(0-angle))=amplitude-rise
-  OD
-RETURN
-
-
-PROC BuildTables()
-  BYTE i
-  BuildWave(waveY,(height-BALL)/4)
-  i=0
-  DO
-    scaleY(i)=i-(CARD(i)*(255-(height-BALL))+127)/255
-    i==+1
-  UNTIL i=0
-  OD
 RETURN
 
 
@@ -525,27 +537,6 @@ PROC CloseCurtain()
 RETURN
 
 
-; Split two music loops across all scenes. Round each boundary to a
-; whole rotation of the six pages so the curtain always ends on page 5.
-; The NTSC player skips one tick in six.
-PROC BuildSchedule()
-  BYTE i
-  CARD rotations,target,boundary,previous
-
-  rotations=2*Tune.LOOP_TICKS/PAGES
-  IF height=NTSC_HEIGHT THEN rotations=rotations*6/5 FI
-  bands=(height+2*STRIP-1)/(2*STRIP)
-  target=0
-  previous=0
-  FOR i=0 TO SCENES-1 DO
-    target==+rotations
-    boundary=(target+SCENES/2)/SCENES
-    drawFrames(i)=(boundary-previous-bands)*PAGES
-    previous=boundary
-  OD
-RETURN
-
-
 PROC Main()
   BYTE scene
   CARD frame,duration
@@ -558,8 +549,6 @@ PROC Main()
     RETURN
   FI
   WidePlayfield()
-  BuildTables()
-  BuildSchedule()
   IF PrepareLists()=0 THEN
     Video.Close()
     RETURN
