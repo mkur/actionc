@@ -20,8 +20,9 @@ the SAP player.
 
 ## Play it from Action!
 
-[Unlimited Bobs](../../demoscene/unlimited-bobs.act) includes `stereo.inc`
-after its global declarations. Call `Spaceship505()` once before installing
+[Unlimited Bobs](../../demoscene/unlimited-bobs.act) and its
+[VBXE edition](../../demoscene/unlimited-bobs-vbxe.act) include `stereo.inc`
+after their global declarations. Call `Spaceship505()` once before installing
 the immediate VBI. In the VBI, use `jsr Spaceship505+3` on every frame
 before chaining to `SYSVBV`. The player handles the PAL and NTSC rates.
 
@@ -66,7 +67,8 @@ python3 player.py
 With py65 installed, run the [regression test](test_player.py) to compare
 the checked-in OBX and include with the generator output. It checks both
 chips over two loops on PAL and NTSC, first for the OBX and then for the
-VBI installed by [Unlimited Bobs](../../../unlimited-bobs.xex). Pass a
+VBIs installed by [Unlimited Bobs](../../../unlimited-bobs.xex) and
+[Unlimited Bobs for VBXE](../../../unlimited-bobs-vbxe.xex). Pass a
 freshly compiled XEX as an argument to test that build instead.
 
 ```sh

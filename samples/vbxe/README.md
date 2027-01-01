@@ -1,7 +1,100 @@
 # VBXE samples
 
-These samples target a VBXE FX 1.2x core at either standard register page,
-`$D640` or `$D740`:
+These samples target a VBXE FX 1.2x core at either standard register base,
+`$D640` or `$D740`.
+
+## Unlimited Bobs
+
+[Run the VBXE XEX](../../unlimited-bobs-vbxe.xex) on an XL/XE with VBXE
+enabled, BASIC off and a second POKEY at `$D210`. Without VBXE, the demo
+displays a message and waits for a key. The [standard edition](../../unlimited-bobs.xex)
+runs without the expansion.
+
+![Four VBXE captures showing a broad ribbon, a fiery orbit, swept wings and a tilted vortex](../../docs/images/unlimited-bobs-vbxe.png)
+
+The [demo](../demoscene/unlimited-bobs-vbxe.act) builds sixteen tinted
+versions of one 16×16 ball. Each frame, the CPU changes eight source and
+destination addresses. The blitter overlays all eight balls on a hidden
+page, skipping transparent pixels so the old trails remain visible. At
+vertical blank the demo switches the display to that page. ANTIC draws
+the counter beneath it.
+
+Two fill commands close a curtain from the top and bottom, clearing all
+three pages as they go. Each scene takes 1,020 music ticks including the
+curtain. The four scenes play twice per loop of
+[Spaceship 505](../music/spaceship-505/README.md) by Zzzax.
+
+Build from the repository root with a compiler that includes the new modules.
+
+```sh
+cargo run --release --bin actionc -- --runtime standalone -o unlimited-bobs-vbxe.xex samples/demoscene/unlimited-bobs-vbxe.act
+```
+
+## Choosing a VBXE module
+
+| Module | What it owns |
+| --- | --- |
+| [`ATARI.VBXE`](../../embedded/modules/atari/vbxe.act) | Device detection, register names and access to the selected register page |
+| [`ATARI.VBXE.SR320`](../../embedded/modules/atari/vbxe/sr320.act) | A centered 320×192 overlay, palette 1, the display list and an 8 KiB CPU window |
+| [`ATARI.VBXE.BLITTER`](../../embedded/modules/atari/vbxe/blitter.act) | The hardware command layout, rectangle fills, copies, transparent overlays and list execution |
+
+`SR320.Open(bank,offset,stride)` checks the core and prepares the display
+with the overlay hidden. It returns zero on failure. Keep the CPU program
+out of `$A000–$BFFF`, which becomes the window into local memory. Reserve
+local bytes `$00000–$0000F` for the display list. Start a palette run with
+`SelectColor(index)` and write consecutive entries with `RGB(red,green,blue)`.
+Call `Show()` when the picture is ready. `Close()` hides the overlay,
+disables the window and restores the saved BASIC mapping.
+
+Display and blitter addresses use **64 KiB banks** and byte offsets.
+For example, bank 2 and offset `$0400` mean local address `$20400`.
+Only `Map()` takes a **4 KiB bank number**. Calling `Map($20)` exposes
+`$20000–$21FFF`, so CPU address `$A400` reaches that same byte.
+`SetBuffer(bank,offset)` changes the display address, keeps the stride and
+leaves the first window mapped. Call it during vertical blank. The caller
+chooses nonoverlapping ranges that fit in local RAM.
+
+For a blit, place a `Command` array in the mapped window. `Prepare()` sets
+the dimensions, row steps and mode. `Fill()` sets up a constant color.
+Both return zero for invalid dimensions or stride. Patch the addresses
+after setup. Set `MORE` on each command except the last. `Start(bank,offset)`
+takes the **local** address of the first command. Call `Wait()` before
+reusing the list or showing its destination. The blitter also works with
+a custom display list after `VBXE.Detect()` succeeds.
+
+This small example fills a screen in bank 1 with a single shade of blue.
+The CPU writes the command at `$A100`. The blitter reads it at `$00100`.
+
+```action
+MODULE BLUE_SCREEN
+USE ATARI.OS
+USE ATARI.VBXE.SR320 AS Video
+USE ATARI.VBXE.BLITTER AS Blit
+
+VOLATILE Blit.Command clear=Video.WINDOW_BASE+$100
+
+PROC Main()
+  IF Video.Open(1,0,Video.WIDTH)=0 THEN RETURN FI
+  IF Blit.Fill(@clear,Video.WIDTH,Video.HEIGHT,Video.WIDTH,1) THEN
+    clear.dstBank=1
+    Video.SelectColor(1)
+    Video.RGB(16,64,192)
+    Blit.Start(0,$100)
+    Blit.Wait()
+    Video.Show()
+    OS.CH=OS.NO_KEY
+    WHILE OS.CH=OS.NO_KEY DO OD
+  FI
+  Video.Close()
+RETURN
+
+ENDMODULE
+```
+
+The [Altirra Hardware Reference Manual](https://www.atari800xl.eu/docs/reference/altirra-hardware-reference-manual.pdf#page=361)
+describes the display list in table 99 and the blitter command in table 102.
+
+## Other samples
 
 - `detect.act` reports the detected register page and revision;
 - `gradient.act` validates the shared SR320 display and framebuffer;
@@ -62,7 +155,8 @@ sample immediately. Later passes use 16, 8, 4, 2, and finally 1 pixel tiles.
 The complete composition therefore appears as a coarse mosaic before the much
 slower native-REAL geometry sharpens it into the final image.
 
-The framebuffer uses a 512-byte stride and twelve 8KB regions in VBXE local
+The [shared framebuffer](shared/screen.act) used by the gradient, Mandelbrot
+and ray tracers uses a 512-byte stride and twelve 8KB regions in VBXE local
 memory. MEMAC exposes one region at a time through `$A000-$BFFF`; compiler tests
 verify that both maintained backends keep the standalone program outside that
 CPU window.

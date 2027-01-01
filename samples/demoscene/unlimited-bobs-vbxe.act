@@ -1,0 +1,341 @@
+; Unlimited Bobs for VBXE FX 1.2x and stereo POKEY.
+; Music: Spaceship 505 by Zzzax (Sebastiaan Lentfert).
+; Compile with --runtime standalone. The show takes over the display.
+;
+; Each frame adds eight shaded balls to one of three persistent pictures.
+; VBXE draws the whole list while the CPU prepares the next frame count.
+; Only the music needs a VBI handler. ANTIC supplies the text below the overlay.
+;
+; VBXE local RAM
+; $00000-$0000F   SR320 display list
+; $00100-$001A7   eight 21-byte blit commands
+; $00200-$00229   two fill commands for the curtain
+; $01000-$01FFF   sixteen tinted copies of one 16x16 ball
+; $10000, $20000, $30000   320x192 framebuffers, one per 64 KiB bank
+;
+; CPU RAM $9000 holds the ANTIC list. $A000-$BFFF maps local bank zero.
+ORG $2000
+
+MODULE VBXE_BOBS
+
+USE SYS
+USE ATARI.ANTIC
+USE ATARI.GTIA
+USE ATARI.OS
+USE ATARI.VBXE.SR320 AS Video
+USE ATARI.VBXE.BLITTER AS Blit
+
+CONST BYTE BALL=16, LANES=8, FIRST_PAGE=1, LAST_PAGE=3,
+           SCENES=4, STRIP=6,
+           SCENE_DIGIT=22, COUNT_DIGIT=31, ZERO=$10
+CONST CARD BALL_LIST=$0100, CURTAIN_LIST=$0200, IMAGES=$1000,
+           STRIDE=Video.WIDTH,
+           MUSIC_TICKS=8160, SCENE_TICKS=MUSIC_TICKS/(2*SCENES),
+           CURTAIN_FRAMES=(Video.HEIGHT/(2*STRIP))*(LAST_PAGE-FIRST_PAGE+1)
+
+VOLATILE Blit.Command ARRAY balls(LANES)=Video.WINDOW_BASE+BALL_LIST
+VOLATILE Blit.Command ARRAY strips(2)=Video.WINDOW_BASE+CURTAIN_LIST
+BYTE ARRAY displayList(40)=$9000
+CHAR ARRAY caption(41)="\{SCREEN:    UNLIMITED BOBS    1/4      0000     }"
+STRING missing(0)="VBXE FX 1.2x required. Press a key."
+
+; A quarter turn scaled to 255. Reflect it at startup to give each axis
+; its own amplitude with one table access per sine in the drawing loop.
+BYTE ARRAY quarter(65)=[
+  $00 $06 $0D $13 $19 $1F $25 $2C $32 $38 $3E $44 $4A $50 $56 $5C
+  $62 $67 $6D $73 $78 $7E $83 $88 $8E $93 $98 $9D $A2 $A7 $AB $B0
+  $B4 $B9 $BD $C1 $C5 $C9 $CD $D0 $D4 $D7 $DB $DE $E1 $E4 $E7 $E9
+  $EC $EE $F0 $F2 $F4 $F6 $F7 $F9 $FA $FB $FC $FD $FE $FE $FF $FF
+  $FF]
+BYTE ARRAY waveX(256),waveY(256)
+CARD ARRAY rowOffset(Video.HEIGHT)
+
+; Index zero is transparent. The highlight is above and left of center,
+; with a weaker reflection at the lower rim.
+BYTE ARRAY sphere(256)=[
+  $00 $00 $00 $00 $00 $0A $09 $09 $08 $08 $08 $00 $00 $00 $00 $00
+  $00 $00 $00 $0A $0A $0A $0A $09 $08 $07 $07 $06 $06 $00 $00 $00
+  $00 $00 $0A $0A $0C $0C $0B $0A $08 $07 $07 $06 $05 $05 $00 $00
+  $00 $0A $0A $0D $0F $0F $0D $0A $08 $07 $06 $06 $05 $04 $04 $00
+  $00 $09 $0B $0E $0F $0F $0D $0A $08 $07 $06 $05 $04 $04 $03 $00
+  $09 $09 $0A $0D $0E $0D $0B $09 $07 $06 $05 $05 $04 $03 $02 $03
+  $08 $08 $09 $0B $0B $0A $09 $07 $06 $06 $05 $04 $03 $03 $02 $03
+  $07 $07 $08 $08 $09 $08 $07 $06 $06 $05 $04 $04 $03 $02 $01 $03
+  $07 $07 $07 $07 $07 $06 $06 $05 $05 $04 $04 $03 $02 $01 $02 $03
+  $06 $06 $06 $06 $06 $05 $05 $05 $04 $03 $03 $02 $01 $01 $02 $04
+  $06 $05 $05 $05 $05 $05 $04 $04 $03 $03 $02 $01 $01 $01 $02 $06
+  $00 $05 $05 $05 $04 $04 $04 $03 $03 $02 $02 $02 $02 $02 $04 $00
+  $00 $05 $04 $04 $04 $03 $03 $03 $02 $02 $02 $02 $02 $03 $07 $00
+  $00 $00 $04 $03 $02 $02 $02 $02 $02 $02 $02 $02 $03 $06 $00 $00
+  $00 $00 $00 $05 $03 $02 $02 $02 $02 $02 $02 $03 $07 $00 $00 $00
+  $00 $00 $00 $00 $00 $06 $04 $04 $04 $05 $07 $00 $00 $00 $00 $00]
+
+TYPE Color=[BYTE red,green,blue]
+Color ARRAY wheel(16)=[
+  $FF $36 $82   $D9 $2B $D5   $93 $36 $FA   $5A $45 $FF
+  $26 $66 $FF   $16 $9F $FF   $0E $D8 $FC   $11 $E8 $C2
+  $22 $DC $86   $85 $DD $39   $D1 $E0 $22   $FF $DA $28
+  $FF $97 $22   $FF $62 $23   $FB $3F $35   $FF $31 $59]
+
+; Each component has a starting phase, a step between the eight balls,
+; and a step per frame. BYTE arithmetic wraps around the sine tables.
+TYPE Path=[
+  BYTE xa,xb,ya,yb
+  BYTE laneXA,laneXB,laneYA,laneYB
+  BYTE stepXA,stepXB,stepYA,stepYB
+  BYTE tint]
+Path ARRAY paths(SCENES)=[
+  ; Ribbon
+  $00 $00 $00 $C0   $20 $20 $40 $40   $01 $01 $02 $03   $00
+  ; A three-lobed orbit that rotates as the layers build up
+  $00 $00 $40 $40   $20 $20 $20 $20   $01 $FE $01 $FE   $0A
+  ; Swept wings
+  $00 $00 $40 $40   $20 $40 $20 $40   $01 $03 $02 $01   $04
+  ; Tilted vortex
+  $00 $00 $60 $40   $20 $20 $20 $20   $01 $02 $01 $02   $0D]
+
+Path motion
+BYTE page
+CARD duration
+
+INCLUDE "../music/spaceship-505/stereo.inc"
+
+
+PROC BuildWave(BYTE ARRAY wave BYTE amplitude)
+  BYTE angle,rise
+  FOR angle=0 TO 64 DO
+    rise=(CARD(quarter(angle))*amplitude+127)/255
+    wave(angle)=amplitude+rise
+    wave(128-angle)=amplitude+rise
+    wave(128+angle)=amplitude-rise
+    wave(BYTE(0-angle))=amplitude-rise
+  OD
+RETURN
+
+
+PROC BuildTables()
+  BYTE y
+  BuildWave(waveX,(Video.WIDTH-BALL)/4)
+  BuildWave(waveY,(Video.HEIGHT-BALL)/4)
+  FOR y=0 TO Video.HEIGHT-1 DO
+    rowOffset(y)=CARD(y)*STRIDE
+  OD
+RETURN
+
+
+; Shades 1..8 go from shadow to the pure color, then approach white.
+BYTE FUNC Shade(BYTE primary,level)
+  IF level<=8 THEN RETURN(BYTE((CARD(primary)*level) RSH 3)) FI
+RETURN(BYTE(primary+((CARD(255-primary)*(level-8)) / 7)))
+
+
+PROC BuildBalls()
+  BYTE tint,level,pixel
+  CARD dest
+
+  Video.SelectColor(0)
+  dest=IMAGES
+  FOR tint=0 TO 15 DO
+    Video.RGB(0,0,0)
+    FOR level=1 TO 15 DO
+      Video.RGB(Shade(wheel(tint).red,level),
+                Shade(wheel(tint).green,level),
+                Shade(wheel(tint).blue,level))
+    OD
+    ; Keep transparent corners at zero in every copy.
+    pixel=0
+    DO
+      level=sphere(pixel)
+      IF level#0 THEN level==+(tint LSH 4) FI
+      Video.Window(dest)=level
+      dest==+1
+      pixel==+1
+    UNTIL pixel=0
+    OD
+  OD
+RETURN
+
+
+PROC MusicVbi=*()
+ASM
+    jsr Spaceship505+3
+    jmp $E45F          ; continue the OS vertical blank
+ENDASM
+
+
+PROC StartMusic()
+  Spaceship505()
+  ASM
+    lda #6
+    ldx #>MusicVbi
+    ldy #<MusicVbi
+    jsr $E45C          ; SETVBV
+  ENDASM
+RETURN
+
+
+PROC StartCaption()
+  CARD text
+  BYTE i
+
+  ; Blank 24 margin lines and 192 graphics lines, then one mode-2 row.
+  FOR i=0 TO 26 DO displayList(i)=ANTIC.BLANK_8 OD
+  text=caption+1
+  displayList(27)=ANTIC.MODE_2+ANTIC.DL_LMS
+  displayList(28)=text
+  displayList(29)=text RSH 8
+  displayList(30)=ANTIC.JVB
+  displayList(31)=displayList
+  displayList(32)=displayList RSH 8
+
+  OS.COLOR1=$0C
+  OS.COLOR2=0
+  OS.COLOR4=0
+  OS.SDLST=displayList
+  OS.SDMCTL=ANTIC.NORMAL_PLAYFIELD_DMA
+RETURN
+
+
+PROC CountBalls()
+  BYTE digit
+  digit=COUNT_DIGIT+4
+  caption(digit)==+LANES
+  WHILE caption(digit)>=ZERO+10 DO
+    caption(digit)==-10
+    IF digit=COUNT_DIGIT+1 THEN RETURN FI
+    digit==-1
+    caption(digit)==+1
+  OD
+RETURN
+
+
+PROC Present()
+  BYTE tick
+  Blit.Wait()
+  tick=OS.RTCLOK_LO
+  WHILE OS.RTCLOK_LO=tick DO OD
+  OS.ATRACT=0
+  Video.SetBuffer(page,0)
+  page==+1
+  IF page>LAST_PAGE THEN page=FIRST_PAGE FI
+RETURN
+
+
+BYTE FUNC PrepareLists()
+  BYTE i
+
+  ; Use one command for the initial clear before setting up the two lists.
+  IF Blit.Fill(@strips(0),Video.WIDTH,Video.HEIGHT,STRIDE,0)=0 THEN RETURN(0) FI
+  FOR i=FIRST_PAGE TO LAST_PAGE DO
+    strips(0).dstBank=i
+    Blit.Start(0,CURTAIN_LIST)
+    Blit.Wait()
+  OD
+
+  ; MORE links adjacent commands. The last one ends the list.
+  FOR i=0 TO LANES-1 DO
+    IF Blit.Prepare(@balls(i),BALL,BALL,STRIDE,Blit.OVERLAY)=0 THEN RETURN(0) FI
+    IF i<LANES-1 THEN balls(i).control=Blit.OVERLAY%Blit.MORE FI
+  OD
+
+  FOR i=0 TO 1 DO
+    IF Blit.Fill(@strips(i),Video.WIDTH,STRIP,STRIDE,0)=0 THEN RETURN(0) FI
+  OD
+  strips(0).control=Blit.COPY%Blit.MORE
+RETURN(1)
+
+
+PROC BeginScene(BYTE scene)
+  BYTE i
+  motion=paths(scene)
+  caption(SCENE_DIGIT+1)=ZERO+scene+1
+  FOR i=1 TO 4 DO caption(COUNT_DIGIT+i)=ZERO OD
+RETURN
+
+
+PROC DrawFrame()
+  BYTE lane,xa,xb,ya,yb,y,tint
+  CARD x
+
+  xa=motion.xa  xb=motion.xb
+  ya=motion.ya  yb=motion.yb
+  FOR lane=0 TO LANES-1 DO
+    x=CARD(waveX(xa))+waveX(xb)
+    y=waveY(ya)+waveY(yb)
+    ; A diagonal band of color follows the positions across all three pages.
+    tint=(((x+y) RSH 6)+motion.tint)&15
+    balls(lane).src=IMAGES+(CARD(tint) LSH 8)
+    balls(lane).dst=rowOffset(y)+x
+    balls(lane).dstBank=page
+
+    xa==+motion.laneXA  xb==+motion.laneXB
+    ya==+motion.laneYA  yb==+motion.laneYB
+  OD
+  Blit.Start(0,BALL_LIST)
+  motion.xa==+motion.stepXA  motion.xb==+motion.stepXB
+  motion.ya==+motion.stepYA  motion.yb==+motion.stepYB
+  ; The first page in each rotation is the one after the initial display.
+  IF page=FIRST_PAGE+1 THEN CountBalls() FI
+  Present()
+RETURN
+
+
+; Close the picture from both edges. Each page is black again when the
+; two strips meet, ready for the next scene without a separate clear.
+PROC CloseCurtain()
+  BYTE band,buffer
+  CARD top,bottom
+  top=0
+  bottom=(Video.HEIGHT-STRIP)*STRIDE
+  FOR band=1 TO Video.HEIGHT/(2*STRIP) DO
+    strips(0).dst=top
+    strips(1).dst=bottom
+    FOR buffer=FIRST_PAGE TO LAST_PAGE DO
+      strips(0).dstBank=page
+      strips(1).dstBank=page
+      Blit.Start(0,CURTAIN_LIST)
+      Present()
+    OD
+    top==+STRIP*STRIDE
+    bottom==-STRIP*STRIDE
+  OD
+RETURN
+
+
+PROC Main()
+  BYTE scene
+  CARD frame
+  IF Video.Open(FIRST_PAGE,0,STRIDE)=0 THEN
+    SYS.PrintE(missing)
+    OS.CH=OS.NO_KEY
+    WHILE OS.CH=OS.NO_KEY DO OD
+    RETURN
+  FI
+  IF PrepareLists()=0 THEN
+    Video.Close()
+    RETURN
+  FI
+  OS.SDMCTL=0
+  ANTIC.DMACTL=0
+  BuildTables()
+  BuildBalls()
+  StartCaption()
+  StartMusic()
+  Video.Show()
+
+  ; Two passes per loop of Spaceship 505. On NTSC the player skips one
+  ; tick in six. Count the curtain as part of the scene on both systems.
+  duration=SCENE_TICKS
+  IF GTIA.PAL#GTIA.TV_PAL THEN duration=SCENE_TICKS*6/5 FI
+  duration==-CURTAIN_FRAMES
+  page=FIRST_PAGE+1
+  DO
+    FOR scene=0 TO SCENES-1 DO
+      BeginScene(scene)
+      FOR frame=1 TO duration DO DrawFrame() OD
+      CloseCurtain()
+    OD
+  OD
+RETURN
+
+ENDMODULE

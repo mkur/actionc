@@ -43,13 +43,21 @@ def check(ntsc, demo=None):
         # Boot the actual XEX up to SETVBV. X/Y supply the installed address.
         image=demo.read_bytes()
         marker,first,last=struct.unpack_from('<HHH',image)
-        assert marker==0xffff and 0x7c00<=first<=last<0xbc00
+        vbxe=first==0x2000
+        assert marker==0xffff
+        if vbxe:
+            assert first<=last<0x9000
+            # Only the revision and idle status are needed to reach SETVBV.
+            # Pixel transfers and scanout are outside this player test.
+            mem[0xd640:0xd642]=[0x10,0x26]
+        else:
+            assert 0x7c00<=first<=last<0xbc00
         payload=image[6:-6]
         assert len(payload)==last-first+1
         assert image[-6:-2]==word(0x2e2)+word(0x2e3)
         mem[first:last+1]=payload
         mem[0x11]=0xff  # BREAK key released
-        run(int.from_bytes(image[-2:],'little'),0xe45c,600_000)
+        run(int.from_bytes(image[-2:],'little'),0xe45c,3_000_000 if vbxe else 600_000)
         assert cpu.a==6
         # No foreground frames: even a repeated picture must play a tick.
         tick_start,tick_stop=cpu.x*256+cpu.y,0xe45f
@@ -78,7 +86,10 @@ def check(ntsc, demo=None):
           'music ticks, min / mean / max',min(times),round(statistics.mean(times),2),max(times))
 
 if __name__ == '__main__':
-    demos = [Path(p) for p in sys.argv[1:]] or [HERE.parents[2]/'unlimited-bobs.xex']
+    demos = [Path(p) for p in sys.argv[1:]] or [
+        HERE.parents[2]/'unlimited-bobs.xex',
+        HERE.parents[2]/'unlimited-bobs-vbxe.xex',
+    ]
     for image in [None, *demos]:
         for ntsc in (False, True):
             check(ntsc, image)

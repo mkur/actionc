@@ -70,6 +70,10 @@ keep the source origin of `$8000` above the screens and display lists.
 actionc --runtime standalone -o unlimited-bobs.xex samples/demoscene/unlimited-bobs.act
 ```
 
+The [VBXE edition](vbxe/README.md#unlimited-bobs) draws multicolored balls
+with the hardware blitter. Enable VBXE FX 1.2x and stereo POKEY to run the
+[VBXE XEX](../unlimited-bobs-vbxe.xex). Both demos use the same music.
+
 `real-basics.act` is the complete introductory program from the
 [native REAL tutorial](../docs/tutorials/REAL.md).
 

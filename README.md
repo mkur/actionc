@@ -121,6 +121,7 @@ or pick a project to explore.
 | [Atari Fuji](samples/atari-fuji-logo.act) | Drawing a logo with lines |
 | [Rainbow](samples/rainbow.act) | Changing colors as the screen is drawn |
 | [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Building animated trails with three screen buffers and playing stereo POKEY music |
+| [Unlimited Bobs for VBXE](samples/vbxe/README.md#unlimited-bobs) | Chaining hardware blits and flipping three 320×192 framebuffers |
 | [Mr. Robot](samples/mr-robot/README.md) | Joystick controls, collision detection and sound |
 | [TOMS Navigator](samples/tn/README.md) | A full two-panel file manager |
 | [VBXE ray tracers](samples/vbxe/README.md) | Lighting and reflections on a VBXE-equipped Atari or emulator |
