@@ -101,7 +101,7 @@ mod values;
 mod word_sources;
 mod word_values;
 mod zp;
-pub(super) use zp::spill_reservations;
+pub(super) use zp::SpillReservations;
 
 use super::rewrite::driver::{
     MirPostHomeRewriteDriver, MirPreHomeRewriteDriver, MirRewriteRunResult,
@@ -322,7 +322,7 @@ use values::{
 use word_values::forward_unique_word_load_address_consumers;
 pub(in crate::mir6502) use zp::displaced_scratch_bytes;
 use zp::{
-    allocate_zero_page_slots, find_zp_range, mark_zp_range, reserve_pointer_scratch_slots,
+    allocate_zero_page_slots, mark_zp_range, reserve_pointer_scratch_slots,
     reserve_used_fixed_zero_page_slots, resolve_virtual_address_consumers, source_zero_page_slots,
 };
 
@@ -1766,16 +1766,17 @@ fn expand_routines(
         // This form selection belongs to the enclosing core build. Even a
         // prefix hit still runs the rest of the per-routine lowering.
         trace.work("form_selection_passes");
-        if owner.callee_first() && !resuming {
+        let reservations = if owner.callee_first() && !resuming {
             let pool = pool.as_deref().ok_or_else(|| vec![MirDiagnostic::routine("<zero-page>", "missing source inventory")])?;
             bottom_up::lower(&mut program, config, object_origin, pool, &mut layout, boolean_inputs.as_ref(),
                 source_zero_page, trial, &mut peephole_stats, owner, &mut helpers,
-                &mut home_fates)?;
+                &mut home_fates)?
         } else {
             procedure::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
                 source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
                 &mut home_fates)?;
-        }
+            SpillReservations::default()
+        };
         if !owner.callee_first() || resuming {
             for routine in &mut program.routines {
                 coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
@@ -1799,7 +1800,7 @@ fn expand_routines(
         let started = binding.map(|_| std::time::Instant::now());
         callee_scope::run(
             &mut program, config, object_origin, &mut peephole_stats, &mut home_fates, trace,
-            owner.rewrite_mode(), source_zero_page,
+            owner.rewrite_mode(), source_zero_page, &reservations,
         )?;
         if let (Some(t), Some(started)) = (binding, started) {
             t.event("binding-duration", || {
@@ -1858,6 +1859,7 @@ fn finish_core_callee_tail(
     home_fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
     mut scope: Option<&mut callee_scope::Scope>,
     source_zero_page: &[MirFixedZpSlot],
+    reservations: &SpillReservations,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<bool, Vec<MirDiagnostic>> {
     // Home selection may introduce virtual zero-page lanes after the initial
@@ -1918,8 +1920,9 @@ fn finish_core_callee_tail(
         memory_shifts::run_program(program, &layout, peephole_stats)?;
     }
     let zp_before = trace.snapshot("before-zp-remapping", program);
-    let zero_page_remaps =
-        spills::lower_block_local_byte_spills_to_zero_page_traced(program, source_zero_page, trace);
+    let zero_page_remaps = spills::lower_block_local_byte_spills_to_zero_page_traced(
+        program, source_zero_page, reservations, trace,
+    );
     let zp_after = trace.snapshot("after-zp-remapping", program);
     for (routine, remap) in zero_page_remaps {
         trace.remap("block-local-zp", routine, zp_before, zp_after, ||serde_json::json!(remap.iter().map(|(a,b)|serde_json::json!({"from":trace::homes::memory(routine,&MirMem::Spill{id:*a,offset:0}),"to":trace::homes::memory(routine,&MirMem::ZeroPage(*b))})).collect::<Vec<_>>()));

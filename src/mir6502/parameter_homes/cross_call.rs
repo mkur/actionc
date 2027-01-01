@@ -104,6 +104,7 @@ pub(super) fn assign(
 pub(in crate::mir6502) struct Schedule<'a> {
     pub program: &'a mut MirProgram,
     pub inline_observed: bool,
+    pub reservations: &'a mut crate::mir6502::materialize::SpillReservations,
     #[cfg(test)]
     pub provisional: Vec<(usize, MirFrame)>,
     pub published: &'a mut crate::mir6502::selection::interface::compiled::Published,
@@ -555,12 +556,9 @@ pub(super) fn walk(
             // subtree where a descendant might need the same lane.
             bytes.extend(r.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
             bytes.extend(zero_page::scratch_bytes(r));
-            // Only branch-exclusive slots can leave this body's spill budget.
-            // Descendants and assigned scratch above keep their own reservations.
-            let scratch = super::super::materialize::spill_reservations(
-                &r.frame, pool.scratch.as_deref().unwrap_or_default(), remaining_spills,
+            s.reservations.reserve(
+                r, pool.scratch.as_deref().unwrap_or_default(), remaining_spills, bytes,
             );
-            bytes.extend(scratch);
             if installed {
                 trace.event("cross-call-planned-subtree", || serde_json::json!({
                     "routine": r.name, "routine_id": id.0, "resident_bytes": bytes,
