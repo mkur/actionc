@@ -1297,7 +1297,7 @@ RETURN";
 }
 
 #[atari_test::case]
-fn typed_error_propagation_requires_the_resolved_mir6502_backend() {
+fn atari_typed_error_propagation_requires_the_resolved_mir6502_backend() {
     let dir = TestDir::new();
     let path = write_source(
         &dir,
@@ -1312,7 +1312,7 @@ fn typed_error_propagation_requires_the_resolved_mir6502_backend() {
         let error = compile_file(&path, &options.with_runtime(Runtime::Standalone)).unwrap_err();
         assert!(
             error.diagnostics().iter().any(|diagnostic| {
-                diagnostic.message.contains("requires modern Atari MIR6502")
+                diagnostic.message.contains("requires modern Atari MIR6502 or Motorola 68000")
                     && matches!(
                         diagnostic.site,
                         DiagnosticSite::Source {
@@ -1338,7 +1338,7 @@ fn typed_error_propagation_requires_the_resolved_mir6502_backend() {
     assert!(!emit.status.success());
     let errors = String::from_utf8_lossy(&emit.stderr);
     assert!(
-        errors.contains(":3:3: typed error propagation requires modern Atari MIR6502"),
+        errors.contains(":3:3: typed error propagation requires modern Atari MIR6502 or Motorola 68000"),
         "{errors}"
     );
 }

@@ -2146,6 +2146,7 @@ impl NirBuilder {
                 ..
             } => {
                 let after_label = self.next_block_label();
+                let mut joins = false;
                 for (index, branch) in branches.iter().enumerate() {
                     let body_label = self.next_block_label();
                     let next_label = if index + 1 == branches.len() && else_body.is_empty() {
@@ -2156,15 +2157,15 @@ impl NirBuilder {
                     self.terminate_condition(&branch.condition, &body_label, &next_label);
                     self.start_block(body_label);
                     self.stmt_list(&branch.body);
-                    self.finish_open_goto(&after_label);
+                    joins |= self.finish_open_goto(&after_label);
                     self.start_block(next_label);
                 }
                 if !else_body.is_empty() {
                     self.stmt_list(else_body);
-                    self.finish_open_goto(&after_label);
-                }
-                if self.current_label() != after_label {
-                    self.start_block(after_label);
+                    joins |= self.finish_open_goto(&after_label);
+                    if joins {
+                        self.start_block(after_label);
+                    }
                 }
             }
             SemStmt::While {
@@ -4108,17 +4109,18 @@ impl NirBuilder {
         }
     }
 
-    fn finish_open_goto(&mut self, label: &str) {
+    /// Only a continuing arm contributes an edge to a statement's join.
+    fn finish_open_goto(&mut self, label: &str) -> bool {
+        if !self.current_is_open() {
+            return false;
+        }
         let edge = self.edge(label);
-        self.finish_open_with(NirTerminator::Goto(edge));
+        self.terminate(NirTerminator::Goto(edge));
+        true
     }
 
     fn current_is_open(&self) -> bool {
         matches!(self.blocks[self.current].terminator, NirTerminator::Open)
-    }
-
-    fn current_label(&self) -> &str {
-        &self.blocks[self.current].label
     }
 
     fn start_block(&mut self, label: String) {

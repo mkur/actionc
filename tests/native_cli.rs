@@ -393,3 +393,73 @@ fn amiga_cli_rejects_incompatible_options_and_preserves_outputs_and_inputs() {
     assert!(!temp.run(false, &args).status.success());
     assert_eq!(fs::read(&output).unwrap(), original);
 }
+
+#[test]
+fn checked_results_compile_and_remain_inspectable_on_68k() {
+    let source = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/native/typed_error_propagation.act"
+    ))
+    .unwrap()
+    .replace("\r\n", "\n");
+    for newline in ["\n", "\r\n"] {
+        let temp = TestDir::new(&source.replace('\n', newline));
+        for runtime in ["bare", "amiga"] {
+            success(temp.run(false, &["--target", "68k", "--runtime", runtime]));
+        }
+        assert!(temp.image().symbol("output").is_ok());
+        assert!(temp.0.join("probe.amiga").is_file());
+        for mode in [
+            "--emit-semir",
+            "--emit-nir",
+            "--emit-optimized-nir",
+            "--emit-nir-stats",
+        ] {
+            let output = temp.run(true, &["--target", "68k", mode]);
+            assert!(
+                output.status.success() && !output.stdout.is_empty(),
+                "{mode}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
+
+#[test]
+fn checked_reader_in_a_module_uses_the_annotated_target_and_reports_the_operator() {
+    let main = ";@actionc target motorola-68000
+MODULE App USE Reader AS IO
+PUBLIC BYTE result
+PROC Main() ON IO.Problem(e) RETURN result=IO.Read()? RETURN
+ENDMODULE";
+    let reader = "MODULE Reader
+PUBLIC TYPE Problem=VARIANT [BAD SHORT]
+PUBLIC TYPE R=VARIANT [OK [BYTE n] FAILED [Problem e]]
+PUBLIC R FUNC Read()
+  LET n=R.OK(42)?
+RETURN(R.OK(n))
+ENDMODULE";
+    for newline in ["\n", "\r\n"] {
+        let temp = TestDir::new(&main.replace('\n', newline));
+        let path = temp.0.join("reader.act");
+        fs::write(&path, reader.replace('\n', newline)).unwrap();
+        success(temp.run(false, &["--module-path=."]));
+        success(temp.run(true, &["--module-path=.", "--emit-nir"]));
+        fs::write(
+            &path,
+            reader.replace("R.OK(42)?", "42?").replace('\n', newline),
+        )
+        .unwrap();
+        for output in [
+            temp.run(false, &["--module-path=."]),
+            temp.run(true, &["--module-path=.", "--emit-nir"]),
+        ] {
+            let message = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{message}");
+            assert!(
+                message.contains("reader.act:5:11: ? requires exactly"),
+                "{message}"
+            );
+        }
+    }
+}

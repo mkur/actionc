@@ -458,9 +458,12 @@ pub struct StmtFlowFacts {
     pub max_loop_depth: usize,
 }
 
+pub(crate) const TYPED_ERROR_PROPAGATION_UNSUPPORTED: &str =
+    "typed error propagation requires modern Atari MIR6502 or Motorola 68000";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SemanticOptions {
-    /// Modern Atari MIR6502 typed result checks and local error handlers.
+    /// Modern typed result checks and local error handlers on MIR6502 and MIR68K.
     pub typed_error_propagation: bool,
     /// Modern integer/enum IF values, independent of CASE statement support.
     pub if_expressions: bool,
@@ -516,7 +519,8 @@ impl SemanticOptions {
 
     pub const fn with_target(mut self, target: TargetId) -> Self {
         self.target = target;
-        self.typed_error_propagation &= matches!(target, TargetId::Atari6502);
+        self.typed_error_propagation &=
+            matches!(target, TargetId::Atari6502 | TargetId::Motorola68000);
         self
     }
 }
@@ -2505,7 +2509,7 @@ impl Analyzer {
         let message = if self.options.typed_error_propagation {
             "? requires an evaluated expression in a routine"
         } else {
-            "typed error propagation requires modern Atari MIR6502"
+            TYPED_ERROR_PROPAGATION_UNSUPPORTED
         };
         self.diagnostics.push(Diagnostic::new(span, message));
     }

@@ -1,8 +1,9 @@
 # Typed error propagation with `?` and `ON`
 
-**Implemented for modern Atari MIR6502.** See the
+**Implemented for modern Atari MIR6502 and MIR68K.** See the
 [language reference](../tutorials/VARIANTS.md#returning-early-with-a-checked-result),
-[implementation plan](TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
+[68K qualification](../MIR68K_TYPED_ERROR_PROPAGATION_PLAN.md),
+[Atari implementation plan](TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
 and [standalone measurements](TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 - `?` checks one result. On `OK(value)` it yields the value. On
@@ -262,7 +263,8 @@ continue the surrounding expression with that value. Preserve the
 - Evaluate the operand exactly once, only when execution reaches it.
   An unselected branch or a skipped short-circuit operand performs no read.
 - Establish [variant validity](../VARIANT_STORAGE_CONTRACT.md#variant-validity)
-  as for a match. On Atari an invalid tag still faults with `Error(105)`.
+  as for a match. An invalid tag faults with `Error(105)` on Atari or
+  `InvalidVariantTag` on 68K.
   An `ON` handler receives only a valid `FAILED` payload. It cannot catch
   runtime faults or intercept a transfer to the Atari error handler.
 - On failure, skip the rest of the expression and return through the
@@ -338,7 +340,8 @@ that prefix and the reader position as they are.
 
 ## Implementation
 
-- **Frontend.** Accept both forms for modern Atari MIR6502. Diagnose
+- **Frontend.** Accept both forms for modern Atari MIR6502 and MIR68K
+  with either bare or Amiga output. Diagnose
   their use with other backends at the source. Recognize
   `ON` contextually in the routine header. Existing uses such as
   `on=1` and `On(x)` remain ordinary statements. Parse the entire
@@ -357,8 +360,9 @@ that prefix and the reader position as they are.
   SemIR expands each resolved handler at its failure sites.
   Lexical storage retains a single identity across those sites. NIR
   needs no executable handler lookup or new operation.
-- **Code generation.** MIR6502 owns result placement, register use and
-  branch selection. Programs built with the classic backend can continue
+- **Code generation.** Each backend owns result placement, register use and
+  branch selection. MIR68K uses the native aggregate ABI and ordinary
+  reentrant frames. Programs built with the classic backend can continue
   to use explicit `CASE` and `RETURN`.
   Respect the [variant storage contract](../VARIANT_STORAGE_CONTRACT.md),
   including active fields, aliasing and writing the destination tag last.

@@ -139,6 +139,9 @@ crowding the active reference set.
 - [MIR68K_MODERN_LANGUAGE_QUALIFICATION_PLAN.md](MIR68K_MODERN_LANGUAGE_QUALIFICATION_PLAN.md)
   - P0 fixes for aggregate copies during loop promotion and native pointer
     returns, with permanent bare and Amiga execution tests.
+- [MIR68K_TYPED_ERROR_PROPAGATION_PLAN.md](MIR68K_TYPED_ERROR_PROPAGATION_PLAN.md)
+  - P1 support for postfix `?` and local `ON` handlers, with
+    compiler, bare VM and Amiga fault checks.
 - [MIR68K_AMIGA_EXECUTABLE_IMPLEMENTATION_PLAN.md](MIR68K_AMIGA_EXECUTABLE_IMPLEMENTATION_PLAN.md)
   - implemented runtime adapters, relocatable HUNK output, Shell startup and
     console I/O; the AmigaOS 3.1 smoke run passed in vAmiga.
@@ -486,8 +489,9 @@ crowding the active reference set.
 - [Variants and pattern matching](tutorials/VARIANTS.md) - constructors, immutable
   snapshots, generic records/variants, nested patterns, guards and fixed arenas.
 - [Typed error propagation](Action_2027/TYPED_ERROR_PROPAGATION_DESIGN.md) -
-  postfix `?` and routine-scoped `ON` handlers for modern Atari MIR6502.
+  postfix `?` and routine-scoped `ON` handlers for modern Atari MIR6502 and MIR68K.
   - [MIR6502 implementation plan](Action_2027/TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
+  - [MIR68K execution and qualification](MIR68K_TYPED_ERROR_PROPAGATION_PLAN.md)
   - [Standalone CIO and Koala measurements](Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md)
   - [Faster checked results on Atari MIR6502](Action_2027/TYPED_RESULT_OPTIMIZATION_DESIGN.md) - proposed inlining and result elimination
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,

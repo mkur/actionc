@@ -1,8 +1,10 @@
 use actionc::{
     ast::{ExprKind, Item, Program, Stmt},
     lexer::tokenize,
+    nir::{self, NirPromotionPolicy},
     parser::parse,
     semantic::{self, SemanticOptions},
+    target::TargetId,
 };
 
 fn program(source: &str) -> Program {
@@ -60,45 +62,75 @@ fn invalid_headers_and_unsupported_profiles_are_diagnosed() {
     ] {
         assert!(parse(&tokenize(s).unwrap()).is_err(), "{s}");
     }
-    let p = program("PROC Main() ON BYTE(status) RETURN RETURN");
+    let disabled = SemanticOptions {
+        typed_error_propagation: false,
+        ..SemanticOptions::modern()
+    };
     for options in [
         SemanticOptions::default(),
-        SemanticOptions::modern().with_target(actionc::target::TargetId::Wdc65816Native),
+        SemanticOptions::modern().with_target(TargetId::Wdc65816Native),
+        SemanticOptions::modern().with_target(TargetId::Wdc65816Small),
+        disabled.with_target(TargetId::Motorola68000),
+        disabled.with_target(TargetId::Atari6502),
     ] {
-        let errors = semantic::analyze_with_options(&p, options).unwrap_err();
+        for (source, token) in [
+            ("PROC Main() ON BYTE(status) RETURN RETURN", "ON"),
+            ("PROC Main() BYTE item item? RETURN", "?"),
+        ] {
+            let errors = semantic::analyze_with_options(&program(source), options).unwrap_err();
+            assert!(
+                errors.iter().any(|e| e
+                    .message
+                    .contains("requires modern Atari MIR6502 or Motorola 68000")
+                    && e.span.start == source.find(token).unwrap()),
+                "{options:?}: {errors:?}"
+            );
+        }
+    }
+}
+
+const TARGETS: [TargetId; 2] = [TargetId::Atari6502, TargetId::Motorola68000];
+
+fn rejected(source: &str, message: &str) {
+    let p = program(source);
+    for target in TARGETS {
+        let errors =
+            semantic::analyze_with_options(&p, SemanticOptions::modern().with_target(target))
+                .unwrap_err();
         assert!(
-            errors
-                .iter()
-                .any(|e| e.message.contains("requires modern Atari MIR6502")),
-            "{errors:?}"
+            errors.iter().any(|e| e.message.contains(message)),
+            "{target:?} {source}: {errors:?}"
         );
     }
 }
 
-fn rejected(source: &str, message: &str) {
-    let errors =
-        semantic::analyze_with_options(&program(source), SemanticOptions::modern()).unwrap_err();
-    assert!(
-        errors.iter().any(|e| e.message.contains(message)),
-        "{source}: {errors:?}"
-    );
-}
-
 fn verified(source: &str) {
     let p = program(source);
-    let model = semantic::analyze_with_options(&p, SemanticOptions::modern())
-        .unwrap_or_else(|e| panic!("{source}: {e:?}"));
-    let sem = semantic::ir::lower_program(&p, &model);
-    let raw = actionc::nir::lower_program(&sem);
-    actionc::nir::verify_program(&raw).unwrap();
-    let opt = actionc::nir::optimize_program(&raw).unwrap();
-    actionc::nir::verify_program(&opt).unwrap();
+    for target in TARGETS {
+        let model =
+            semantic::analyze_with_options(&p, SemanticOptions::modern().with_target(target))
+                .unwrap_or_else(|e| panic!("{target:?} {source}: {e:?}"));
+        let sem = semantic::ir::lower_program(&p, &model);
+        let raw = nir::lower_program(&sem);
+        nir::verify_program(&raw).unwrap();
+        let policy = if target == TargetId::Motorola68000 {
+            NirPromotionPolicy::NativeLoops
+        } else {
+            NirPromotionPolicy::Conservative
+        };
+        let opt = nir::optimize_program_with_promotion(&raw, policy).unwrap();
+        nir::verify_program(&opt).unwrap();
+    }
 }
 
 #[test]
 fn reversed_and_generic_shapes_preserve_exact_error_identity() {
     verified(
         "TYPE R<T>=VARIANT [ok [T n] Failed [BYTE e]] TYPE Status=VARIANT [FAILED [BYTE why] OK] Status FUNC Skip() RETURN(Status.OK) R<CARD> FUNC Run() Skip()? LET n=R<BYTE>.ok(5)? RETURN(R<CARD>.OK(n)) PROC Main() RETURN",
+    );
+    rejected(
+        "TYPE E=VARIANT [A B] TYPE Other=VARIANT [A B] TYPE R<T>=VARIANT [OK FAILED [T why]] R<E> result R<Other> FUNC Convert() result? RETURN(R<Other>.OK) PROC Main() RETURN",
+        "cannot forward",
     );
     for shape in [
         "OK [BYTE x,y] FAILED [BYTE e]",
@@ -194,10 +226,16 @@ fn checks_are_evaluated_values_only() {
     for body in ["x=0 x=@item?", "x=0 item?=3"] {
         let source = format!("{pre}{body}{tail}");
         if let Ok(p) = parse(&tokenize(&source).unwrap()) {
-            assert!(
-                semantic::analyze_with_options(&p, SemanticOptions::modern()).is_err(),
-                "{source}"
-            );
+            for target in TARGETS {
+                assert!(
+                    semantic::analyze_with_options(
+                        &p,
+                        SemanticOptions::modern().with_target(target)
+                    )
+                    .is_err(),
+                    "{target:?} {source}"
+                );
+            }
         }
     }
 }
@@ -215,5 +253,21 @@ fn a_handler_can_leave_its_own_loop_but_cannot_escape_the_routine() {
     rejected(
         "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] R item CONST BYTE n=item? PROC Main() RETURN",
         "evaluated expression",
+    );
+}
+
+#[test]
+fn returning_every_arm_after_a_check_has_no_implicit_aggregate_fallthrough() {
+    verified(
+        "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]]
+         R input
+         R FUNC Wrap()
+           LET n=input?
+           CASE input OF
+           WHEN R.OK(v) THEN
+             IF v=1 THEN RETURN(R.OK(n)) ELSE RETURN(R.OK(n+v)) FI
+           WHEN R.FAILED(e) THEN RETURN(R.FAILED(e))
+           ESAC
+         PROC Main() ON BYTE(e) RETURN input=R.OK(21) LET answer=Wrap()? RETURN",
     );
 }

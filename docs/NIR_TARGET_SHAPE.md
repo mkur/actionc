@@ -165,6 +165,12 @@ active-payload validation. There is no executable handler name, source
 operator, implicit error register or additional MIR call convention.
 See [checked results](SEMANTIC_INVARIANTS.md#checked-results-and-local-error-handlers).
 
+An `IF` or `CASE` statement needs a continuation only when an arm or an
+unmatched path can reach it. If all paths return or fault, lowering ends
+with those terminators. Creating an empty fallthrough block there would
+violate the verifier's requirement that aggregate returns supply a complete
+value. Selection expressions retain their typed value joins.
+
 ### Aggregate call boundaries
 
 Scalar preparation homes carry `NirLocalPurpose::ArgumentCapture`; scalar CASE

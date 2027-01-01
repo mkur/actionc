@@ -5,10 +5,16 @@ impl NirBuilder {
     pub(super) fn case_statement(&mut self, selector: &SemExpr, arms: &[SemCaseArm]) {
         let value = self.nir_value(selector);
         let after = self.next_block_label();
-        self.case_dispatch(value, &selector.ty, arms, &after, |builder, body| {
+        let mut joins = false;
+        self.case_dispatch(value, &selector.ty, arms, |builder, body| {
             builder.stmt_list(body);
-            builder.finish_open_goto(&after);
+            joins |= builder.finish_open_goto(&after);
         });
+        // A non-exhaustive dispatch can also continue without selecting an arm.
+        joins |= self.finish_open_goto(&after);
+        if joins {
+            self.start_block(after);
+        }
     }
 
     pub(super) fn case_dispatch<B>(
@@ -16,7 +22,6 @@ impl NirBuilder {
         value: NirValue,
         selector_type: &ValueType,
         arms: &[SemCaseArm<B>],
-        after: &str,
         mut body: impl FnMut(&mut Self, &B),
     ) {
         let operand_ty = NirType::from_value_with_layout(selector_type, self.target_layout);
@@ -72,8 +77,6 @@ impl NirBuilder {
             body(self, &arm.body);
             self.start_block(next_arm);
         }
-        self.finish_open_goto(after);
-        self.start_block(after.to_owned());
     }
 
     fn case_compare(

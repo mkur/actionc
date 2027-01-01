@@ -132,6 +132,12 @@ its flags are dead. Frame reservations, edge staging and source-visible memory
 accesses remain unchanged. The conservative materialization option permits
 differential execution independently of NIR optimization.
 
+[Checked results](MIR68K_TYPED_ERROR_PROPAGATION_PLAN.md) use ordinary
+variant values and returns on bare 68K and Amiga. SemIR resolves each
+`?` to forwarding or a routine-local `ON` body. A valid `FAILED` can
+return normally through the Shell wrapper. Invalid active tags and division
+by zero reach the terminal fault adapter without entering a handler.
+
 Native calls use an outgoing area at the bottom of the caller's A6 frame.
 Arguments and indirect targets are captured before this area is written. After
 JSR and LINK, incoming arguments begin at A6+8. Slots are even-sized; a BYTE

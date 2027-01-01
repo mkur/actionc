@@ -1001,7 +1001,7 @@ impl SemIrAstLowerer<'_> {
     fn expr_inner(&mut self, expr: &SemExpr) -> Option<Expr> {
         let kind = match &expr.kind {
             SemExprKind::Prepared { .. } => {
-                self.unsupported(expr.span, "typed error propagation requires modern Atari MIR6502");
+                self.unsupported(expr.span, crate::semantic::TYPED_ERROR_PROPAGATION_UNSUPPORTED);
                 return None;
             }
             SemExprKind::IfValue(selection) => return self.if_value(selection, &expr.ty, expr.span),

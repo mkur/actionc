@@ -54,7 +54,11 @@ pub(crate) fn semantic_options(profile: CodegenProfile, backend: Backend, target
     } else {
         SemanticOptions::default()
     }.with_target(target);
-    options.typed_error_propagation &= backend == Backend::Mir6502;
+    // Backend selects an Atari emitter. Native IR inspection uses Classic
+    // as a placeholder and shares the native compiler's target capabilities.
+    if target == TargetId::Atari6502 {
+        options.typed_error_propagation &= backend == Backend::Mir6502;
+    }
     options
 }
 

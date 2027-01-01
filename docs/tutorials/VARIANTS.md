@@ -266,12 +266,17 @@ safe.
 
 ## Returning early with a checked result
 
-Modern Atari MIR6502 accepts `?` on an ordinary variant with exactly two
+Modern Atari MIR6502 and MIR68K accept `?` on an ordinary variant with exactly two
 alternatives, `OK` and `FAILED`. The latter carries one error. The names
 are case insensitive. Declaration order and field names are immaterial.
 The classic backend supports explicit `CASE` for these results.
 
-The buffered reader in [ATARI.CIO](../../embedded/modules/atari/cio.act)
+The [portable two-read example](../../fixtures/native/typed_error_propagation.act)
+uses a counter to simulate reads on bare 68K and Amiga. A failed first
+read skips the second. A later failure in `Finish()?` leaves the word
+already stored in `output` intact.
+
+On Atari, the buffered reader in [ATARI.CIO](../../embedded/modules/atari/cio.act)
 can read a big-endian word one byte at a time.
 
 ```action
@@ -325,7 +330,8 @@ an index or a call argument. A failed check skips subsequent work and the
 pending assignment. Earlier effects remain visible, including bytes copied
 by a short read. A checked value cannot be assigned to or addressed.
 Constants, static initializers and `SIZEOF` operands cannot perform checks.
-An invalid active tag still raises Atari `Error(105)`.
+An invalid active tag raises Atari `Error(105)` or the 68K fault
+`InvalidVariantTag`. A local `ON` handler cannot catch either fault.
 
 Keep cleanup in the routine that owns the resource. The
 [Koala reader](../../samples/graphics/koala/koala.act) saves the decode
@@ -360,7 +366,8 @@ cargo run --bin actionc -- --mode mir6502 --runtime standalone \
 | --- | --- |
 | Modern classic (`--mode optimized`), cart or standalone | Construct, copy, LET, direct/typed-indirect value calls, generics, nested patterns and guards, including LONGINT/LONGCARD payload operations |
 | Modern MIR6502, cart or standalone | Common subset plus checked results with `?` and `ON` |
-| Native 68k / 65816 | Typed SemIR/NIR, layout and ABI/frame canaries; executable variants remain blocked on native Error adapters |
+| Modern MIR68K, bare or Amiga | Executable variants, direct and typed indirect calls, nested patterns, guards, generic results, `?` and `ON`. The Atari CIO library is platform-specific. |
+| Native 65816 | Typed SemIR/NIR, layout and ABI/frame checks. Checked results with `?` and `ON` remain unsupported. |
 | Compatibility / original cartridge compiler | New ADT syntax is not supported; selecting the cartridge **runtime** is a separate choice |
 
 Aggregate LET and pattern storage cannot be assigned, addressed, aliased,

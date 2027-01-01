@@ -813,10 +813,11 @@ These gaps should be closed slowly, with tests added before broad rewiring.
 
 ## Checked results and local error handlers
 
-Modern Atari MIR6502 accepts postfix `?` on a concrete two-constructor
-variant with `OK` and `FAILED`. The latter carries one error. A statement
-requires nullary `OK` and an expression requires one success value. The
-semantic model resolves both constructor IDs and canonical field IDs.
+Modern Atari MIR6502 and Motorola 68000 (bare or Amiga) accept postfix `?`
+on a concrete two-constructor variant with `OK` and `FAILED`. The latter
+carries one error. A statement requires nullary `OK` and an expression
+requires one success value. The semantic model resolves both constructor
+IDs and canonical field IDs.
 Constructor order, field names and the spelling of type aliases do not
 determine compatibility.
 
