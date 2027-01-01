@@ -79,7 +79,7 @@ runtimes, with MIR-only paths for wide integers and dynamic FOR steps:
 | Indexed stores and compound updates | Captured pointer/index survive RHS calls changing both pointer and destination contents |
 | Function and constructor arguments, returns | Earlier arguments survive nested selections and repeated calls; payload results match |
 | IF/CASE guards and results | Source-ordered calls, skipped results/faults, condition short-circuiting versus eager result operators |
-| Loop starts, ends, steps and tests | Start once, end on each FOR test, dynamic STEP per iteration in MIR, WHILE/UNTIL repeated selection effects |
+| Loop starts, ends, steps and tests | FOR start and limit once per entry, dynamic STEP per iteration in MIR, WHILE/UNTIL repeated selection effects |
 | Unused values and volatile input | Required reads/calls remain, with observed bus access order |
 | Signed and width boundaries | BYTE/CARD/INT conversions, full LONGCARD/LONGINT joins and call preservation in classic and MIR |
 | Variant safety and snapshots | Mutating guards, nested payload validity and terminal invalid-tag faults even when Error returns |

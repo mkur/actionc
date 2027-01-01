@@ -543,7 +543,8 @@ fn sargs_address_of_byte_param_uses_final_frame_address() {
     let (formatted, bytes) =
         compile_materialized_mir6502_fixture("sargs_address_of_byte_param.act");
 
-    assert_sargs_address_of_c(&formatted, &bytes, 0x06, 0x08);
+    // Noise saves its FOR limit at $3006, immediately before Caller's frame.
+    assert_sargs_address_of_c(&formatted, &bytes, 0x07, 0x09);
 }
 
 #[test]

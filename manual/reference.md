@@ -83,7 +83,7 @@ The whole word `FOR` is reserved, even when written `for`.
 | `ELSEIF` | Test another condition if earlier tests failed. | [7](chapters/07-control.md#if-as-a-statement-or-a-value) |
 | `EXIT` | Leave the innermost loop. | [7](chapters/07-control.md#testing-before-or-after-a-pass) |
 | `FI` | End an `IF`. | [7](chapters/07-control.md#if-as-a-statement-or-a-value) |
-| `FOR` | Count from a starting value to a limit. | [7](chapters/07-control.md#counting-with-for) |
+| `FOR` | Set the counter, then read the inclusive limit once on entry. | [7](chapters/07-control.md#counting-with-for) |
 | `FUNC` | Declare a routine that returns a value. | [8](chapters/08-routines.md#reading-a-header) |
 | `IF` | Test a condition or guard a `WHEN` arm. | [7](chapters/07-control.md#if-as-a-statement-or-a-value) |
 | `INCLUDE` | Read another source file at this point. | [12](chapters/12-source-files.md#including-source-text) |
@@ -226,7 +226,9 @@ Atari modes and runtimes, [65816](../docs/MIR65816_EMISSION_CONTRACT.md),
 
 ## H. Known limits
 
-Unchecked operations, resource limits and features restricted to particular builds.
+**Loop steps.** The classic backend requires a constant `STEP`.
+Use a nonzero constant in portable programs. For a step chosen at
+run time, use [`WHILE`](chapters/07-control.md#testing-before-or-after-a-pass).
 
 ## I. Command-line options
 

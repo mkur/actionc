@@ -34,7 +34,7 @@ It never edits the sibling VM's working tree.
 
 For native qualification, the runner hashes compiler/fixture/tool inputs before
 starting Cargo and rejects changes, additions or deletions before publishing the
-manifest. Keep those inputs stable for the full run. The provenance guard's five
+manifest. Keep those inputs stable for the full run. The provenance guard's six
 mutation controls run with `python3 -B tools/native65816-runtime-tests/test_qualify.py`.
 
 Use this runner instead of bare `cargo test`: the lockfile expects the corrected
@@ -85,6 +85,7 @@ image v4 are used only when the raw arithmetic-fault dependency survives.
 | `word_edges` | 5 | Direct single-word and staged cyclic copies, typed edge-site evidence, repeated/unused arguments, live-ins, fallback, mutable parameters, ca65 encodings, overlapping homes, exact cycles/flags/traces and staging canaries. |
 | `compare_branch` | 6 | Boundary relations and fallbacks, exact fused source traffic, reused conditions, nonempty same-target edges/backedges, volatile/alias/call barriers and decoder rejection cases. |
 | `execution` | 5 | Recursion, mutable parameters, loop edges, local addresses/descriptors, record strides, banked code/data and exact volatile byte access. |
+| `for_limits` | 1 | [Shared loop cases](../../fixtures/runtime/for_limits.act) with mutable limits, calls, zero trips, nested loops, signed and wide steps and one volatile limit read. |
 | `interop` | 1 | Hand-packed mixed ABI arguments and zero-argument padding, calls both ways, A/X results, unused bits and all 64 scratch bytes clobbered; both I states. |
 | `comma_groups` | 1 | Scalar comma groups before contextual types in parameters and fields; mixed-width values, a bank-crossing record, LF/CRLF and both I states. |
 | `indirect` | 3 | Targets `$050000`/`$06FFFF`, all scalar results, assembly arguments and six-byte transfer overflow checks. |

@@ -1301,14 +1301,8 @@ struct CallablePointerInfo {
 
 #[derive(Debug, Default, Clone)]
 struct ModernRoutineLayout {
-    for_end_caches: HashMap<SpanKey, ModernForEndCache>,
+    for_end_caches: HashMap<SpanKey, StorageSlot>,
     string_literals: HashMap<StringLiteralKey, Absolute>,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum ModernForEndCache {
-    Byte(StorageSlot),
-    Word { low: StorageSlot, high: StorageSlot },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

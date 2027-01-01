@@ -157,39 +157,21 @@ optional measured follow-ups.
 
 ## FOR End-Bound Evaluation Semantics
 
-Status: backlogged at user request; semantic decision pending, implementation
-has not started.
+Status: implemented. All backends capture the inclusive limit once after
+assigning the start value, including loops with zero iterations. See the
+[language rule](SEMANTIC_INVARIANTS.md#control-flow-scope) and [NIR contract](NIR_TARGET_SHAPE.md).
 
-Decide whether MIR6502 should capture the `FOR ... TO` end bound once on loop
-entry, restoring the behavior of classic's cached compound bounds, instead of
-reevaluating it on every loop test. This affects observable behavior when the
-body changes a bound operand or evaluation has side effects, as well as the
-cost of repeatedly computing expressions such as `n*2` in puLse's pause loop.
+With `n=3`, a loop counting up from zero that sets `n=0` in its body makes
+4 passes for `TO n`, 7 for `TO n*2` and 5 for `TO n+1`. These match the
+original Action! 3.6 probes. The [runtime fixture](../fixtures/runtime/for_limits.act)
+also covers nested entry, signed descent, a volatile read and effectful calls.
 
-Existing mutable-bound probes used CARD `n` and `i`, initially `n=3`, with
-`FOR i=0 TO <end>` and a body that increments a counter and sets `n=0`:
-
-| End expression | Original Action! 3.6 iterations | Compatibility | Optimized classic | MIR6502 |
-| --- | ---: | ---: | ---: | ---: |
-| `n` | 4 | 1 | 1 | 1 |
-| `n*2` | 7 | 7 | 7 | 1 |
-| `n+1` | 5 | 5 | 5 | 2 |
-
-Classic currently caches compound expressions but rereads the plain variable;
-original Action! captured all three tested bounds. The decision must therefore
-distinguish matching current classic from adopting a uniform capture-once rule.
-These probes do not establish every type, STEP form or effectful bound.
-
-- Specify the evaluation rule in shared language semantics and preserve it
-  through NIR and each affected backend; do not treat it as a MIR-only
-  loop-invariant-code optimization.
-- Cover mutable plain and compound bounds, calls and volatile reads, nested
-  loops, zero-trip loops, signed/unsigned counters and ascending/descending
-  STEP forms. Compare classic and MIR6502 under both runtimes, and audit other
-  consumers of the shared NIR lowering.
-- Reconcile the [IF/CASE expression tutorial](tutorials/IF_CASE_EXPRESSIONS.md#evaluation-and-support-limits),
-  which currently says the end is evaluated on each test, with the selected
-  contract and regression expectations. Record compatibility and timing impact.
+Earlier classic builds could reread simple variables. Earlier MIR builds
+could repeat the entire limit expression. Code relying on repeated reads or
+calls should use `WHILE`. Capturing a limit can add storage and entry work
+while avoiding repeated computation in the loop. Recheck timing-sensitive
+code after rebuilding. [Runtime STEP support](tutorials/IF_CASE_EXPRESSIONS.md#evaluation-and-support-limits)
+is unchanged.
 
 ## Native 65816 Code-Size Reduction
 

@@ -124,11 +124,14 @@ Declare the counter before the loop. `FOR i=1 TO 5 DO` visits 1, 2, 3,
 and 1. End the body with `OD`. An initial value already beyond the limit
 in the direction of travel skips the body.
 
-The start expression runs once. Keep the limit stable. A simple variable
-can be read again on each test, while the optimized compiler can save
-an indexed limit on entry. Use `LET last=...` before the loop to fix the
-limit explicitly. Choose a nonzero constant step. For a changing limit
+`FOR` sets the counter to its starting value, then evaluates the
+inclusive limit **once**. In `FOR i=1 TO LastWave() DO`, the function
+sees `i=1` and runs even if the body never executes. Each time you
+enter the loop, `FOR` captures a fresh limit.
+
+Choose a nonzero constant step for portability. For a changing limit
 or a calculated step, use `WHILE` and update the counter yourself.
+See [Loop limits in Appendix F](../action-36.md#loop-limits).
 
 ## Testing before or after a pass
 
