@@ -349,12 +349,19 @@ fn run_cycle(demo: Demo, options: CompileOptions) -> (usize, Timing) {
     vm.set_pc(0x600);
     let mut timing = Timing::default();
     let mut frame = 0;
+    let mut setup_sp = None;
     while vm.cpu().registers().pc != 0x603 {
         assert!(
             vm.cpu().cycles() < 10_000_000,
             "{runtime:?} timeout on frame {frame}"
         );
         if vm.cpu().registers().pc == setup {
+            let current_sp = vm.cpu().registers().sp;
+            assert_eq!(
+                *setup_sp.get_or_insert(current_sp),
+                current_sp,
+                "stack drift on frame {frame}"
+            );
             let last_blank = check_setup(&mut vm, frame, raster, lead_waits, &mut timing);
             if frame == 0 {
                 check_list(&vm, mode, priority);
@@ -373,6 +380,12 @@ fn run_cycle(demo: Demo, options: CompileOptions) -> (usize, Timing) {
                 ),
                 Demo::Mirrored => check_mirrored_frame(&mut vm, frame),
             }
+            // The continuous demo must paint the first frame of the next
+            // cycle even with the key below pending. Stop the VM here.
+            if matches!(demo, Demo::GeneratedD) && frame == 256 {
+                check_list(&vm, mode, priority);
+                return (program.object_bytes().len(), timing);
+            }
             frame += 1;
             if frame == 256 {
                 vm.bus_mut().ram_mut().write(0x2fc, 33);
@@ -381,6 +394,7 @@ fn run_cycle(demo: Demo, options: CompileOptions) -> (usize, Timing) {
             vm.step_cpu().unwrap();
         }
     }
+    assert!(!matches!(demo, Demo::GeneratedD), "continuous demo returned");
     assert_eq!(frame, 256);
     assert_eq!(vm.cpu().registers().sp, sp);
     for (a, v) in saved {

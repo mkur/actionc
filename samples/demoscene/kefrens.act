@@ -1,4 +1,4 @@
-; Single-pixel Kefrens bars in ANTIC mode D. Press any key to leave.
+; Single-pixel Kefrens bars in ANTIC mode D. Runs continuously.
 ; Build with --mode mir6502 --runtime standalone -O2 at the default origin.
 
 MODULE KEFRENS
@@ -33,9 +33,12 @@ BYTE ARRAY line0(WIDTH)=LINE_BASE,line1(WIDTH-1)=LINE_BASE+1,
            line2(WIDTH-2)=LINE_BASE+2,line3(WIDTH-3)=LINE_BASE+3
 BYTE ARRAY positions(ROWS)=DATA_BASE+$0440
 
+; Each wave runs from zero to twice its radius. Count both endpoints.
+CONST BYTE FAST_RADIUS=22, SLOW_RADIUS=46
+CONST BYTE POSITION_COUNT=2*(FAST_RADIUS+SLOW_RADIUS)+1, MARGIN=6
+
 ; Precompute the stroke tables for each horizontal position.
 ; Page alignment keeps every indexed read at four cycles.
-CONST BYTE POSITION_COUNT=137, MARGIN=6
 BYTE ARRAY byteColumn(POSITION_COUNT)=DATA_BASE+$0900
 
 ; leftMask and rightMask are AND masks for the first and last bytes.
@@ -62,14 +65,10 @@ BYTE GENERATOR SineWave(BYTE stride,radius)
   OD
 RETURN
 
-CONST BYTE ARRAY fast AT DATA_BASE+$0500=[SineWave(13,22)]
-CONST BYTE ARRAY slow AT DATA_BASE+$0700=[SineWave(3,46)]
+CONST BYTE ARRAY fast AT DATA_BASE+$0500=[SineWave(13,FAST_RADIUS)]
+CONST BYTE ARRAY slow AT DATA_BASE+$0700=[SineWave(3,SLOW_RADIUS)]
 BYTE fastPhase,frame
-
 BYTE shadow,body
-
-CARD oldList
-BYTE oldDMA,oldMode
 
 ; The three zeros on either side provide padding for all four alignments.
 ; A white rim, a colored body and a darker edge.
@@ -120,8 +119,13 @@ PROC ClearLine()
   OD
 RETURN
 
-; Select the next stroke while ANTIC fetches the current row. Paint
-; during the repeat, when ANTIC reads from its own line buffer.
+; Every mode D instruction points to the same 40 bytes at LINE_BASE.
+; On the first scanline ANTIC fetches those bytes while we look up
+; the next stroke. On the second it repeats the row from its internal
+; buffer. With no playfield fetch on that scanline we can safely write
+; four adjacent bytes through line0 to line3. The next mode D instruction
+; picks up the changes. Starting one scanline late would put the writes
+; in the middle of the fetch and could tear the stroke.
 PROC Raster()
   BYTE row,x,col
 
@@ -163,20 +167,43 @@ PROC PrepareFrame()
   frame==+1
 RETURN
 
-PROC Run()
+PROC Main()
   BYTE tick
+
+  OS.SDMCTL=0
+  ANTIC.DMACTL=0
+  BuildStrokes()
+  OS.SDLST=LIST_BASE
+  OS.GPRIOR=0
+  OS.SDMCTL=ANTIC.NORMAL_PLAYFIELD_DMA
 
   fastPhase=0
   frame=0
-  OS.CH=OS.NO_KEY
   ; Let the OS install the new display list before the first stroke.
   tick=OS.RTCLOK_LO
   WHILE OS.RTCLOK_LO=tick DO OD
-  WHILE OS.CH=OS.NO_KEY DO
+
+  DO
     PrepareFrame()
 
-    ; Catch the change to the lead pair by polling VCOUNT directly.
-    ; Right after WSYNC, VCOUNT can still report the preceding pair.
+    ; VCOUNT counts pairs of scanlines. The first mode D row starts
+    ; on line 32 (VCOUNT 16). Subtract two pairs to give us four
+    ; blank scanlines to set the colors and paint the first stroke.
+    ;
+    ; VCOUNT reads 14 on both lines 28 and 29. The first loop usually
+    ; falls straight through. If PrepareFrame finishes while VCOUNT
+    ; is already 14, we may be on line 29, so we skip this pair.
+    ; The second loop waits for the next change from 13 to 14.
+    ; Poll directly because a read just after WSYNC can still give
+    ; the VCOUNT value for the preceding pair.
+    ;
+    ; Each WSYNC keeps the following steps one scanline apart.
+    ;   28  Main sets the background and shadow colors.
+    ;   29  Main sets the body and highlight colors.
+    ;   30  Raster looks up the first position and byte column.
+    ;   31  Raster paints the first stroke into the empty row.
+    ;   32  ANTIC fetches the row. Raster selects the next stroke.
+    ;   33  ANTIC repeats the row. Raster paints the next stroke.
     WHILE ANTIC.VCOUNT=FIRST_LINE/2-2 DO OD
     WHILE ANTIC.VCOUNT<>FIRST_LINE/2-2 DO OD
 
@@ -191,27 +218,6 @@ PROC Run()
     Raster()
     ANTIC.WSYNC=0
   OD
-  OS.CH=OS.NO_KEY
-RETURN
-
-PROC Main()
-  oldList=OS.SDLST
-  oldDMA=OS.SDMCTL
-  oldMode=OS.GPRIOR
-  OS.SDMCTL=0
-  ANTIC.DMACTL=0
-
-  BuildStrokes()
-  OS.SDLST=LIST_BASE
-  OS.GPRIOR=0
-  OS.SDMCTL=ANTIC.NORMAL_PLAYFIELD_DMA
-  Run()
-
-  OS.SDMCTL=0
-  ANTIC.DMACTL=0
-  OS.SDLST=oldList
-  OS.GPRIOR=oldMode
-  OS.SDMCTL=oldDMA
 RETURN
 
 ENDMODULE

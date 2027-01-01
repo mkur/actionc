@@ -73,7 +73,7 @@ The compiler builds the display list and both sine tables with
 See the [stroke layout and timing notes](../docs/KEFRENS_MODE_D.md).
 The default layout reserves `$5000–$5FFF` for display data. To move it,
 set `DATA_BASE` to the start of a free 4 KiB block aligned to 1 KiB.
-Press any key to exit.
+The demo runs continuously. Reset the Atari or close the emulator to stop it.
 
 ```sh
 cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \

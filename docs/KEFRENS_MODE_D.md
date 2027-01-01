@@ -5,6 +5,7 @@ four-color ribbon on 192 scanlines using one 40-byte row at `$5400`.
 Each of the 96 display list entries points to this row. ANTIC fetches
 it once and repeats it from its internal buffer. This gives the CPU
 time to paint the next stroke in RAM while the current one is visible.
+The demo loops continuously. Reset the Atari or close the emulator to stop it.
 
 To move the display data, change `DATA_BASE` in the sample. Choose a free
 4 KiB block starting on a 1 KiB boundary. This keeps the display list
@@ -48,7 +49,7 @@ to 136. Across all 24,320 within-frame transitions the largest step is
 
 The first visible line is 32. Poll `VCOUNT` for the change from 13 to
 14, then use three `WSYNC` writes to finish lines 28, 29 and 30.
-`Run` issues the first two waits. `Raster` looks up the first position
+`Main` issues the first two waits. `Raster` looks up the first position
 and column before issuing the third.
 The first stroke is ready by the end of line 31. Subsequent strokes
 are drawn on odd scanlines.
@@ -72,19 +73,27 @@ repeat because ANTIC already has the playfield bytes.
 | Repeat | Paint four bytes and write `col` to `WSYNC` | 65 cycles | 85 cycles |
 | Fetch | Select the next position and column and write `x` to `WSYNC` | 40 cycles | 45 cycles |
 
-At the default origin each stage produced the same file size across
-both runtimes and optimization levels. The setup limit is 5,200 CPU cycles.
+The continuous demo occupies **1,395 XEX bytes** at the default origin
+with standalone MIR6502 at both `-O2` and `-O3`. Removing the keyboard
+exit and display restoration saved 97 bytes. The raster routine, display
+list and sine tables are byte-for-byte unchanged in both builds.
+
+The following measurements cover the earlier versions with a keyboard
+exit. The setup limit is 5,200 CPU cycles.
 
 | Stage | XEX bytes | Cart `-O2` / `-O3` setup | Standalone `-O2` / `-O3` setup |
 | --- | ---: | ---: | ---: |
 | Generated display list, original motion | 1,373 | 3,841 / 3,841 | 3,919 / 3,841 |
 | Generated display list and sine tables | 1,492 | 4,304 / 4,304 | 4,572 / 4,304 |
 
-The VM checks all 192 scanlines over 256 frames, the palette, the four
-writes in order, the absence of row writes during fetch, the wait values
-and display restoration. In Atari800 7.3.2 each of the four final builds
-matched the reference across all 336 pixels of each visible scanline for
-420 PAL frames and 504 NTSC frames. These are emulator results.
+The VM check covers all 192 scanlines over 256 frames, the palette, the
+four writes in order, the absence of row writes during fetch and the wait
+values. It then supplies a key and checks that the first frame of the
+next cycle still draws correctly.
+
+In Atari800 7.3.2 the four builds of the 1,492-byte version matched the
+reference across all 336 pixels of each visible scanline for 420 PAL
+frames and 504 NTSC frames. These are emulator results.
 
 Run the test from the repository root.
 

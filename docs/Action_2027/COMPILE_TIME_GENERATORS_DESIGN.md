@@ -174,9 +174,9 @@ Here `i`, `f` and `g` are `BYTE` locals. Keep the original phase advances
 of 59 and 1 per frame. The two tables replace the runtime wave builder,
 its 256-byte scratch array and the two zero-page window pointers.
 
-With all three placed arrays the [finished demo](../KEFRENS_MODE_D.md#timing-and-checks)
-occupies 1,492 XEX bytes. The two 256-byte tables and the 294-byte list
-load directly into their final locations.
+The [continuous demo](../KEFRENS_MODE_D.md#timing-and-checks) occupies
+1,395 XEX bytes with standalone MIR6502 at `-O2`. The two 256-byte tables
+and the 294-byte list load directly into their final locations.
 
 The following **literal-array experiments** used the Mode D sample at
 `95d277a6` on `feature/kefrens-bars`.
