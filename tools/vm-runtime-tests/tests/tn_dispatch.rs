@@ -609,16 +609,13 @@ fn check_guarded_reads(compiled: &CompiledProgram, listing: &str) {
             ram.map(address + 1, &data).unwrap();
         }
         for (name, start) in [("Print", 0), ("PrintFname", 2)] {
-            let mut expected = vec![];
+            // FOR reads s(0) once on entry, even when the loop has no iterations.
+            let mut expected = vec![Event::Read(address)];
             for (i, &byte) in data.iter().enumerate().skip(start) {
                 expected.extend([
-                    Event::Read(address),
                     Event::Read(address + 1 + i as u16),
                     Event::Output(byte),
                 ]);
-            }
-            if len != 255 {
-                expected.push(Event::Read(address));
             }
             trace.events.clear();
             vm = machine::call(
