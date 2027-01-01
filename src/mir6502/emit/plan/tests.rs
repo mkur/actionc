@@ -636,6 +636,32 @@ fn forwarding_fixture_accepts_both_host_line_endings() {
 }
 
 #[atari_test::case]
+fn linked_layout_does_not_reuse_a_partially_emitted_block() {
+    let mut mir = program("PROC Main() RETURN", false, 0x3000);
+    // A register is not a legal right operand for 6502 ORA. The first
+    // pass can emit the load but must not cache it as the whole operation.
+    mir.routines[0].blocks[0].ops.push(MirOp::Binary {
+        op: MirBinaryOp::Or,
+        dst: MirDef::Reg(MirReg::A),
+        left: MirValue::ConstU8(1),
+        right: MirValue::Def(MirDef::Reg(MirReg::X)),
+        width: MirWidth::Byte,
+        carry_in: None,
+        carry_out: mir6502::MirCarryOut::Ignore,
+    });
+    let input = PreEmission::new(&mir, 0x3000);
+    let errors = link(&input, View::Plain, &Trace::disabled(), None, None)
+        .err()
+        .expect("an unsupported operand must fail the linked layout");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message == "binary right source is not emit-ready"),
+        "{errors:?}"
+    );
+}
+
+#[atari_test::case]
 fn linked_form_stream_matches_ordinary_physical_output() {
     let source = include_str!("../../../../fixtures/runtime/argument_x_forwarding.act")
         .replace("\r\n", "\n");

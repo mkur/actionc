@@ -3703,17 +3703,12 @@ fn emit_op(
             src: MirValue::RoutineAddrByte { id, byte },
             width: MirWidth::Byte,
         } if *byte <= 1 => {
-            let label = ctx.layout.routine_label(*id);
             match reg {
                 MirReg::X => emitter.emit_u8(opcode::LDX_IMM),
                 MirReg::Y => emitter.emit_u8(opcode::LDY_IMM),
                 MirReg::A => unreachable!("A is handled above"),
             }
-            if *byte == 0 {
-                emitter.emit_u8_label_low(label, SYNTHETIC_SPAN);
-            } else {
-                emitter.emit_u8_label_high(label, SYNTHETIC_SPAN);
-            }
+            emit_routine_address_byte(ctx, *id, *byte, emitter);
         }
         MirOp::Unary {
             op: MirUnaryOp::SignMask,
@@ -3778,6 +3773,13 @@ fn emit_op(
             emit_carry(*carry_in, *op, emitter);
             if let Some(right) = const_u8(right) {
                 emit_binary_imm(ctx, routine, block, *op, right, *carry_in, emitter);
+            } else if let (MirBinaryOp::Or, MirValue::RoutineAddrByte { id, byte }) = (op, right)
+                && *byte <= 1
+            {
+                // Word zero tests OR the two lanes. Both must relocate
+                // with the routine, including when its low byte is zero.
+                emitter.emit_u8(opcode::ORA_IMM);
+                emit_routine_address_byte(ctx, *id, *byte, emitter);
             } else if let MirValue::PointerCell(mem) = right {
                 match ctx.layout.direct_mem(routine, mem) {
                     Some(mem) => emit_binary_mem(ctx, routine, block, *op, mem, emitter),
@@ -5043,6 +5045,20 @@ fn branch_offset_fits(branch_position: usize, target_position: usize) -> bool {
     (-128..=127).contains(&offset)
 }
 
+fn emit_routine_address_byte(
+    ctx: &MirEmitContext<'_>,
+    id: RoutineId,
+    byte: u8,
+    emitter: &mut TrackedEmitter,
+) {
+    let label = ctx.layout.routine_label(id);
+    match byte {
+        0 => emitter.emit_u8_label_low(label, SYNTHETIC_SPAN),
+        1 => emitter.emit_u8_label_high(label, SYNTHETIC_SPAN),
+        _ => unreachable!("routine addresses are two bytes"),
+    }
+}
+
 fn emit_value_to_a(
     ctx: &mut MirEmitContext<'_>,
     routine: RoutineId,
@@ -5060,13 +5076,8 @@ fn emit_value_to_a(
             true
         }
         MirValue::RoutineAddrByte { id, byte } if *byte <= 1 => {
-            let label = ctx.layout.routine_label(*id);
             emitter.emit_u8(opcode::LDA_IMM);
-            if *byte == 0 {
-                emitter.emit_u8_label_low(label, SYNTHETIC_SPAN);
-            } else {
-                emitter.emit_u8_label_high(label, SYNTHETIC_SPAN);
-            }
+            emit_routine_address_byte(ctx, *id, *byte, emitter);
             true
         }
         MirValue::StorageAddrByte { mem, byte } if *byte <= 1 => {
@@ -5532,13 +5543,8 @@ fn emit_value_to_y(
             true
         }
         MirValue::RoutineAddrByte { id, byte } if *byte <= 1 => {
-            let label = ctx.layout.routine_label(*id);
             emitter.emit_u8(opcode::LDY_IMM);
-            if *byte == 0 {
-                emitter.emit_u8_label_low(label, SYNTHETIC_SPAN);
-            } else {
-                emitter.emit_u8_label_high(label, SYNTHETIC_SPAN);
-            }
+            emit_routine_address_byte(ctx, *id, *byte, emitter);
             true
         }
         MirValue::StorageAddrByte { mem, byte } if *byte <= 1 => {

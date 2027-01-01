@@ -1182,8 +1182,11 @@ impl SemIrAstLowerer<'_> {
     }
 
     fn call_stmt_expr(&mut self, call: &SemCall) -> Option<Expr> {
+        // Bare machine defines use the indirect statement form too. Keep
+        // typed pointer calls as calls even when there are no arguments.
         if call.args.is_empty() && call.preparation.is_empty() && call.aggregate_result.is_none()
             && let SemCallable::Indirect { target, .. } = &call.callee
+            && target.ty.as_callable_pointer().is_none()
             && let Some(name) = self.bare_call_stmt_name(target)
         {
             let kind = ExprKind::Name(name);
@@ -2594,6 +2597,23 @@ mod tests {
         .unwrap();
 
         assert_eq!(semir_output.bytes, ast_output.bytes);
+    }
+
+    #[test]
+    fn semir_codegen_preserves_zero_argument_procedure_pointer_calls() {
+        let (program, semir) = lower_modern_source(
+            "BYTE seen PROC POINTER callback() PROC Mark() seen=1 RETURN \
+             PROC Main() callback=@Mark callback() seen==+1 RETURN",
+        );
+        let expected =
+            generate_profile_with_origin(&program, CODE_ORIGIN, CodegenProfile::Modern).unwrap();
+        let actual = crate::codegen::generate_semir_profile_with_origin(
+            &semir,
+            CODE_ORIGIN,
+            CodegenProfile::Modern,
+        )
+        .unwrap();
+        assert_eq!(actual.bytes, expected.bytes);
     }
 
     #[test]

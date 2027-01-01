@@ -40,6 +40,74 @@ fn named_address(listing: &str, label: &str) -> u16 {
         .unwrap_or_else(|| panic!("missing {label}"))
 }
 
+#[atari_test::case]
+fn procedure_pointer_calls_and_null_tests_across_a_page_boundary() {
+    let path = Source(std::env::temp_dir().join(format!(
+        "actionc-procedure-pointers-{}.act",
+        std::process::id()
+    )));
+    std::fs::write(
+        &path.0,
+        "BYTE calls=$0680, value=$0681
+         PROC POINTER tick()
+         PROC POINTER draw(BYTE x)
+         PROC Mark(BYTE x) value=x RETURN
+         PROC Count() calls==+1 RETURN
+         PROC Main()
+           calls=0 value=0
+           tick=@Count
+           tick()
+           IF tick#NULL THEN tick() FI
+           draw=@Mark
+           IF draw#NULL THEN draw(7) FI
+           draw=NULL
+           IF draw#NULL THEN value=99 FI
+         RETURN",
+    )
+    .unwrap();
+    for mode in [CompileMode::Mir6502, CompileMode::Optimized] {
+        for runtime in atari_test::runtimes!(Runtime) {
+            let compile = |origin| {
+                let options = CompileOptions::for_mode(mode)
+                    .with_runtime(runtime)
+                    .with_origin(origin);
+                compile_file(&path.0, &options).unwrap()
+            };
+            // Derive the offset from this build so changes in data placement
+            // cannot silently move the test off the zero-low-byte case.
+            let offset =
+                symbols::routine_address(&compile(0x3000).source_listing(), "Mark") - 0x3000;
+            for mark in [0x30FF, 0x3100] {
+                let compiled = compile(mark - offset);
+                let listing = compiled.source_listing();
+                assert_eq!(symbols::routine_address(&listing, "Mark"), mark);
+                let vm = if runtime == Runtime::ActionCart {
+                    machine::load(&compiled)
+                } else {
+                    let mut vm = CompilerVm::default();
+                    vm.load_atari_object_for_execution(
+                        ExecutionProfile::StandaloneObject,
+                        compiled.object_bytes(),
+                    )
+                    .unwrap();
+                    vm
+                };
+                let vm = machine::call(
+                    vm,
+                    &mut Hooks,
+                    symbols::routine_address(&listing, "Main"),
+                    &[],
+                );
+                assert_eq!(
+                    machine::bytes(&vm, 0x0680, 2),
+                    [2, 7],
+                    "{mode:?}/{runtime:?} at ${mark:04X}"
+                );
+            }
+        }
+    }
+}
+
 // The return value can reuse p's zero-page bytes after its last use.
 // Check both stores from this call before the first access to Pair.value.
 fn assert_pointer_assignment(vm: &CompilerVm, p: u16, record: u16, label: &str) {
