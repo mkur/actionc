@@ -70,6 +70,35 @@ fn optimized_dispatch_has_five_direct_tails_with_two_return_shapes() {
     }
 }
 
+fn assert_forwarded(mir: &str, trace: &Mir6502Trace) {
+    let results = trace
+        .events()
+        .iter()
+        .filter(|e| e.kind == "late-cleanup-result")
+        .map(|e| e.data.clone())
+        .collect::<Vec<_>>();
+    assert!(
+        results.iter().any(|e| e["accepted"] == true
+            && e["tail_reloads"] == 10
+            && e["tail_captures"] == 4
+            && e["image_bytes_before"].as_u64().unwrap()
+                == e["image_bytes_after"].as_u64().unwrap() + 28),
+        "{results:?}"
+    );
+    for name in ["Evaluate", "Arrange"] {
+        let body = mir
+            .split_once(&format!(" {name}\n"))
+            .unwrap()
+            .1
+            .split("\nroutine ")
+            .next()
+            .unwrap();
+        for reg in ["x", "y"] {
+            assert!(!body.contains(&format!("  {reg} =.b load fixed_zp")));
+        }
+    }
+}
+
 #[test]
 fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
     assert!(!Mir6502Config::default().enable_branching_tail_call_forwarding);
@@ -77,24 +106,26 @@ fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
     let cfg = Mir6502Config::optimized();
     assert!(cfg.enable_branching_tail_call_forwarding);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        // Changing a pass switch opts Standalone out of callee-first placement.
+        // Check the preset itself, then hold placement policy fixed for the
+        // byte, branch and work comparisons. Neither arm needs address outlining.
+        let mut cfg = cfg.clone();
+        if runtime == Runtime::Standalone {
+            let (_, mir, trace) = compile(&source, runtime, &cfg);
+            assert_forwarded(&mir, &trace);
+            cfg.enable_address_outlining = false;
+        }
         let off = Mir6502Config {
             enable_branching_tail_call_forwarding: false,
             ..cfg.clone()
         };
         let (base, _, control) = compile(&source, runtime, &off);
         let (on, mir, trace) = compile(&source, runtime, &cfg);
-        let results = trace
-            .events()
-            .iter()
-            .filter(|e| e.kind == "late-cleanup-result")
-            .map(|e| e.data.clone())
-            .collect::<Vec<_>>();
-        assert!(
-            results.iter().any(|e| e["accepted"] == true
-                && e["tail_reloads"] == 10
-                && e["tail_captures"] == 4),
-            "{results:?}"
+        assert_eq!(
+            control.manifest()["selection_policy"],
+            trace.manifest()["selection_policy"]
         );
+        assert_forwarded(&mir, &trace);
         assert_eq!(base.bytes.len() - on.bytes.len(), 28);
         let before = &control.manifest()["work"];
         let after = &trace.manifest()["work"];
@@ -127,18 +158,6 @@ fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
             branch[3]
         };
         assert_eq!(skip(&base) - skip(&on), 8);
-        for name in ["Evaluate", "Arrange"] {
-            let body = mir
-                .split_once(&format!(" {name}\n"))
-                .unwrap()
-                .1
-                .split("\nroutine ")
-                .next()
-                .unwrap();
-            for reg in ["x", "y"] {
-                assert!(!body.contains(&format!("  {reg} =.b load fixed_zp")));
-            }
-        }
         let (other, _, _) = compile(
             &source.replace('\n', "\r\n"),
             runtime,
