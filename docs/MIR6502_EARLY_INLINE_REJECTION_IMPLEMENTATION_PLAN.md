@@ -1,6 +1,11 @@
 # Reject unprofitable MIR6502 inlining trials earlier
 
-1 January 2027 · Proposed · Modern standalone `-Os` · Baseline `207d6843`
+1 January 2027 · Implemented · Modern standalone `-Os` · Baseline `207d6843`
+
+The [release comparison](benchmarks/6502-early-inline-rejection/README.md#release-qualification)
+found 27 fewer candidate core runs across 101 builds with identical XEX
+files. The rule skips all five original targets and preserves every
+measured winner, including the direct filter's smaller Boolean branch.
 
 **Goal.** Avoid building a complete candidate when a cheap estimate can
 reliably predict that the size selector will keep the call. Preserve

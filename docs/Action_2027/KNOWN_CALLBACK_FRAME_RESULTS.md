@@ -73,9 +73,10 @@ an 11-byte increase with uncertain timing.
 
 The [inliner](../../src/mir6502/materialize/inlining.rs) predicts three
 bytes of growth for Keep in both layouts. Its separate size check cannot
-estimate the growth, so both candidates proceed to layout. This is a
-useful case for evaluating earlier rejection. Any change should check
-how often a prediction of growth hides a smaller image.
+estimate the growth, so both candidates proceed to layout at this revision.
+The [follow-up measurements](../benchmarks/6502-early-inline-rejection/README.md)
+show which trials the compiler can skip and where the same prediction
+would lose a smaller image.
 
 | Input | -O2 ms | -Os ms | -O2 emissions | -Os emissions |
 | --- | ---: | ---: | ---: | ---: |

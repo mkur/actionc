@@ -1,6 +1,6 @@
 """Measure untraced release CLI pairs. Keep all traces outside the timed interval."""
 import argparse
-import os
+import resource
 from pathlib import Path
 from statistics import median
 import subprocess as sp
@@ -10,8 +10,8 @@ from collect import inputs, write
 
 
 def cpu_ms():
-    times = os.times()
-    return (times.children_user + times.children_system) * 1000
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return (usage.ru_utime + usage.ru_stime) * 1000
 
 
 def run(before, after, out, cases, goals, rounds):
@@ -35,7 +35,7 @@ def run(before, after, out, cases, goals, rounds):
                     start = perf_counter_ns()
                     result = sp.run(cmd, check=True, capture_output=True)
                     pair[label] = (perf_counter_ns() - start) / 1e6
-                    pair[label + "_cpu"] = cpu_ms() - cpu
+                    pair[label + "_cpu"] = round(cpu_ms() - cpu, 6)
                     output = (path.read_bytes(), result.stdout, result.stderr)
                     if reference is None:
                         reference = output

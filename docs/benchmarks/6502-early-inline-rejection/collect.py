@@ -167,6 +167,8 @@ def groups(folder, name, manifest):
     assert sum(r["cores"] for r in rows) == work.get("inline_candidate_materializations", 0)
     assert sum(bool(r["form"]) for r in rows) == work.get("inline_trials", 0)
     assert sum(r["candidate"] for r in rows) == work.get("inline_size_predictions", 0)
+    skips = sum(r["outcome"] == "declined-size-prediction" for r in rows)
+    assert skips == work.get("inline_size_declines", 0)
     return rows, end
 
 
