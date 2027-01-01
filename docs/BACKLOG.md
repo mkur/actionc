@@ -16,6 +16,25 @@ for evidence, priority and the conditions for reopening release triage.
   multiple origins. Keep further jump sharing deferred until a program
   needs the space.
 
+## MIR6502 standalone `-Os` optimization trial audit
+
+Deferred. After [early inlining rejection](benchmarks/6502-early-inline-rejection/README.md#release-qualification),
+standalone `-Os` at `1a8566e9` still ran the compilation core ten times
+for Mr. Robot practice and three times for TN. Inlining accounted for
+three runs and zero respectively. Both programs required four emissions.
+Standalone `-O2` used one core run and one emission for each.
+
+- Measure time spent in each trial, its effect on linked size and whether
+  the compiler accepted it. Separate repeated lowering from relinking
+  and avoid counting nested work twice.
+- Rank trials by recoverable compile time. Identify which decisions could
+  be made earlier while retaining profitable changes.
+- Compare the current search with the existing experimental
+  [callee-first size selector](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#standalone-size-selection).
+  Recheck the 15 larger images and Mr. Robot jump costs from the
+  [previous comparison](benchmarks/6502-standalone-release/README.md#recommendation)
+  before considering a change to the `-Os` default.
+
 ## MIR6502 optimizer test audit
 
 Deferred. Start with the [optimization goal CLI test](../tests/actionc_run_cli.rs).
