@@ -58,23 +58,21 @@ also explains when `AND` and `OR` can skip the second test.
 
 ### Loop limits
 
-Page 78 describes a `FOR` loop that saves the starting value, limit
-and step on entry. In modern Action! a loop such as `FOR i=1 TO rounds`
-can read `rounds` again. Suppose it starts at 3 and `PlayRound`
-changes it to 1. The game can end after just one round. To play all
-three, save the limit before the loop.
+Page 78 of the cartridge manual describes a `FOR` loop that saves
+its limit on entry. Modern Action! follows the same rule. Suppose
+you plan three rounds and `PlayRound` changes `rounds` to 1.
 
 ```text
-LET last=rounds
-FOR i=1 TO last DO
+rounds=3
+FOR i=1 TO rounds DO
   PlayRound()
 OD
 ```
 
-Even if `PlayRound` changes `rounds`, this loop keeps the original
-limit. To let the game shorten the match, use a `WHILE` loop that
-reads `rounds` each time. For a step supplied by the player, check
-its sign and reject zero before entering the loop.
+You still play all three rounds. The next time you enter this loop,
+`FOR` reads the limit afresh. To let the game shorten the current
+match, use [`WHILE`](chapters/07-control.md#testing-before-or-after-a-pass)
+to test `i<=rounds` before each round.
 
 ### Declarations and directives
 

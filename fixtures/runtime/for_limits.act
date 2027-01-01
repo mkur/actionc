@@ -1,0 +1,51 @@
+; Every TO expression runs after the start assignment, once per entry.
+CARD i,n
+BYTE plain,product,sum,nested,descending,reads,calls,seen,visits
+BYTE up,down
+VOLATILE BYTE port
+
+PROC ChangeLimit()
+  n=0
+RETURN
+
+CARD FUNC Limit()
+  calls==+1
+  seen=BYTE(i)
+RETURN(n)
+
+PROC Main()
+  BYTE j,outer
+  INT k,low
+  LONGCARD index,top
+  LONGINT pos,bottom
+
+  plain=0 product=0 sum=0
+  n=3
+  FOR i=0 TO n DO plain==+1 ChangeLimit() OD
+  n=3
+  FOR i=0 TO n*2 DO product==+1 n=0 OD
+  n=3
+  FOR i=0 TO n+1 DO sum==+1 n=0 OD
+
+  ; A new inner limit on each entry. Neither loop may lose its limit.
+  nested=0 outer=3
+  FOR j=1 TO outer DO
+    outer=0 n=j
+    FOR i=1 TO n DO n=0 nested==+1 OD
+  OD
+
+  low=-3 descending=0
+  FOR k=3 TO low STEP -2 DO low=3 descending==+1 OD
+
+  port=3 reads=0
+  FOR j=1 TO port DO port=0 reads==+1 OD
+
+  calls=0 visits=0 n=3
+  FOR i=1 TO Limit() DO visits==+1 n=0 OD
+  FOR i=7 TO Limit() DO visits=99 OD
+
+  ; Cross a word boundary and zero with full-width limits and steps.
+  up=0 down=0 top=$10002 bottom=-70000
+  FOR index=$FFFE TO top STEP 2 DO top=0 up==+1 OD
+  FOR pos=70000 TO bottom STEP -70000 DO bottom=70000 down==+1 OD
+RETURN

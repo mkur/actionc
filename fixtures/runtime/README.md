@@ -1,10 +1,17 @@
 # Runtime Fixtures
 
-These fixtures execute generated load files with `actionc-vm` and
-check observable memory results. All gates use the pinned VM library through
+The Atari tests execute generated load files with `actionc-vm` and
+check observable memory results. They use the pinned VM library through
 the isolated `tools/vm-runtime-tests` crate. Compatibility scripts that also
 check a compiler selection retain that preflight, then select the matching
 library test.
+
+The [`for_limits.act`](for_limits.act) fixture runs on the Atari 6502,
+native 65816 and 68000 through the `for_limits` target in each runtime
+test crate. The tests check that a `FOR` loop assigns its counter before
+capturing the limit, reads a volatile limit once and keeps its limit
+across calls and nested loops. They cover zero trips and signed and
+unsigned counters up to 32 bits.
 
 `fixed_q8_8.act` and `fixed_q8_8_composition.act` exercise the embedded
 `MATH.Q8_8` library with host-fed signed values, independent i64 oracles,

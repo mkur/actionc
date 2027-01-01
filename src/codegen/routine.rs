@@ -644,7 +644,7 @@ impl Generator {
                 body,
                 span,
             } => {
-                self.collect_modern_for_end_cache(target, end, step.as_ref(), *span);
+                self.collect_modern_for_end_cache(target, end, *span);
                 self.collect_modern_hidden_expr(target);
                 self.collect_modern_hidden_expr(start);
                 self.collect_modern_hidden_expr(end);
@@ -703,34 +703,27 @@ impl Generator {
         }
     }
 
-    fn collect_modern_for_end_cache(
-        &mut self,
-        target: &Expr,
-        end: &Expr,
-        step: Option<&Expr>,
-        span: Span,
-    ) {
-        let Some(width) = self.modern_for_end_cache_width(target, end, step) else {
-            return;
-        };
+    fn collect_modern_for_end_cache(&mut self, target: &Expr, end: &Expr, span: Span) {
         let key = SpanKey::from(span);
-        if self
-            .current_modern_routine_layout
-            .for_end_caches
-            .contains_key(&key)
+        if !self.for_limit_needs_storage(end)
+            || self
+                .current_modern_routine_layout
+                .for_end_caches
+                .contains_key(&key)
         {
             return;
         }
+        let Some(width) = self.expr_size(target) else {
+            return;
+        };
         let cache = match width {
-            1 => ModernForEndCache::Byte(self.emit_modern_hidden_slot(
-                1,
-                "modern hidden FOR end cache",
-                span,
-            )),
-            2 => ModernForEndCache::Word {
-                low: self.emit_modern_hidden_slot(1, "modern hidden FOR end cache low", span),
-                high: self.emit_modern_hidden_slot(1, "modern hidden FOR end cache high", span),
-            },
+            1 | 4 => self.emit_hidden_slot(width, "modern hidden FOR end cache", span),
+            2 => {
+                // Keep the individual byte ranges visible in the source map.
+                let low = self.emit_hidden_slot(1, "modern hidden FOR end cache low", span);
+                self.emit_hidden_slot(1, "modern hidden FOR end cache high", span);
+                low.with_size(2)
+            }
             _ => return,
         };
         self.current_modern_routine_layout
@@ -738,7 +731,7 @@ impl Generator {
             .insert(key, cache);
     }
 
-    fn emit_modern_hidden_slot(&mut self, size: u16, name: &str, span: Span) -> StorageSlot {
+    pub(super) fn emit_hidden_slot(&mut self, size: u16, name: &str, span: Span) -> StorageSlot {
         let start = self.current_absolute_address();
         self.emitter.emit_zeroes(size);
         let end = self.current_absolute_address();

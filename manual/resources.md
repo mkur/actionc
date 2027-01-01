@@ -20,10 +20,9 @@ For other targets, see the [65816 emission contract](../docs/MIR65816_EMISSION_C
 
 ## H. Known limits
 
-**Loop limits.** The backends can differ in when they read a
-variable `FOR` limit. Save a fixed limit with `LET` before the loop.
-Use `WHILE` for a limit that changes during the loop. See
-[Appendix F](action-36.md#loop-limits).
+**Loop steps.** The classic backend requires a constant `STEP`.
+Use a nonzero constant in portable programs. For a step the player
+chooses at run time, use [`WHILE`](chapters/07-control.md#testing-before-or-after-a-pass).
 
 **Checked results.** On the Atari, `?` and `ON` need MIR6502.
 To handle a failure in either modern mode, match the result with

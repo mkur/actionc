@@ -187,12 +187,12 @@ validity. NIR uses ordinary typed join edges and existing terminal faults.
 
 Selection preparation remains inside its enclosing runtime consumer. Indexed
 destinations are captured before the RHS; surrounding arguments survive calls
-in selectors, guards and yields. Loop tests repeat their selection effects;
-discarding a result does not discard observable evaluation. These rules also
-apply when a yielded scalar becomes a constructor payload. Target restrictions
-such as classic constant-only FOR steps remain backend capabilities. The
-[language guide](tutorials/IF_CASE_EXPRESSIONS.md) specifies the public syntax,
-type and coverage rules.
+in selectors, guards and yields. `WHILE` and `UNTIL` repeat their selection
+effects on every test. Discarding a result preserves observable evaluation.
+These rules also apply when a yielded scalar becomes a constructor payload.
+The classic backend requires constant `FOR` steps. The
+[language guide](tutorials/IF_CASE_EXPRESSIONS.md) specifies the public
+syntax, type and coverage rules.
 
 CASE retains ordered arms and the distinction between no ELSE and an explicit
 empty ELSE. SemIR owns selector type, constant interval validation, overlap
@@ -245,6 +245,13 @@ This applies to:
 Names used inside these bodies resolve in the enclosing routine or global
 scope. A `FOR` target is an ordinary assignment target resolved through normal
 lookup, not a loop-local declaration.
+
+On each entry to `FOR i=start TO end`, evaluate and assign `start`, then
+evaluate `end` once in the counter's type. The inclusive limit can observe
+the initialized counter. Calls, selections and volatile reads in the limit
+execute even when the first test skips the body. Every test compares the
+current counter with that saved value. A nested loop captures a new limit
+each time the outer body reaches it. Use `WHILE` for a changing limit.
 
 SemIR owns the resolved `FOR` step control fact. Constant steps are classified
 as ascending or descending with an explicit magnitude; an unclassifiable step

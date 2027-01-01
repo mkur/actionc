@@ -2179,7 +2179,7 @@ impl Generator {
         true
     }
 
-    fn emit_signed_subtract_branch(&mut self, branch: u8, label: &str, span: Span) {
+    pub(super) fn emit_signed_subtract_branch(&mut self, branch: u8, label: &str, span: Span) {
         // A signed subtraction is negative iff N xor V. Testing N alone
         // reverses comparisons when operands straddle the signed limits.
         let no_overflow = self.next_label("compare:no_overflow");

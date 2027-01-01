@@ -110,6 +110,14 @@ as qualified expressions/patterns. Their lexical scopes carry no executable
 operation, storage, effects or name lookup
 into NIR; constructor computation and validation retain the existing contract.
 
+For a SemIR `FOR`, the entry path stores the start value and evaluates the
+inclusive limit before branching to the test. The limit is a typed value
+that dominates the test, including when a selection yields it at a join.
+Only the counter is reloaded for each comparison. Backedges bypass all
+limit computation, including calls and volatile loads. A target must keep
+the captured value available across body calls and nested loops. The step
+and wrap guard retain their separate execution points.
+
 Modern LET bindings enter NIR as ordinary typed local storage, initializer
 computation, stores and loads. SemIR resolves sequential scopes and enforces
 immutability before this boundary; there is no executable LET operation or

@@ -7,13 +7,11 @@ routine r0 RangeLike
   result-abi byte @ $A0
 b0 bb0:
   v1 =.b load static s0+0
-  store.b local l1+0, v1
   store.b local l0+0, #$01
   jump b1
 b1 bb1:
-  v2 =.b load local l0+0
-  v3 =.b load local l1+0
-  v4 = cmp.b v2 le v3
+  v3 =.b load local l0+0
+  v4 = cmp.b v3 le v1
   branch bool v4 ? b2 : b14
 b2 bb2:
   v6 =.b load local l0+0

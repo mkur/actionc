@@ -298,9 +298,10 @@ the counter visits 3, 2 and 1. The next value, 0, is past the limit.
 The second `FOR` starts `i` afresh at 1. The default step is one.
 The three passes print three stars. `SYS.PutE()` finishes the line.
 
-The start expression runs once. The limit is inclusive, but a step
-can skip over it. If the start is already past the limit in the
-direction of travel, the body never runs.
+`FOR` sets the counter to its starting value, then evaluates the
+limit **once**. If you write `TO LastWave()`, the function runs
+even if the start is already past the limit and the body never
+runs. The limit is inclusive, but a step can skip over it.
 
 | Loop header | Values of `i` in the body |
 | --- | --- |
@@ -308,10 +309,9 @@ direction of travel, the body never runs.
 | `FOR i=5 TO 1 STEP -2 DO` | 5, 3, 1 |
 | `FOR i=5 TO 1 DO` | None. The default step goes up. |
 
-> **Portability.** Use a nonzero constant step. Backends can differ
-> in when they read a limit. To keep the original value, save it with
-> `LET last=rounds` before the loop and use `TO last`. For a changing
-> limit or a calculated step, use `WHILE`. See [Appendix F](../action-36.md#loop-limits).
+> **Portability.** Use a nonzero constant step. For a changing
+> limit or a calculated step, use `WHILE`. See
+> [Loop limits in Appendix F](../action-36.md#loop-limits).
 
 > **Try it.** Set `lives` to 0. The countdown stays the same. The
 > second line reads LIVES with no stars. Which test skips the loop?
@@ -577,7 +577,7 @@ In these forms, `test` is a condition, `a` and `b` are values and
 | `WHEN a TO b THEN …` | Match an ascending integer range, including both ends. |
 | [`WHEN a IF test THEN …`](#guarding-a-case-arm) | Test the guard after a match. If false, keep looking. |
 | [`CASE x OF … ELSE b ESAC`](#choosing-a-value-with-case) | With an integer or enumeration selector, `ELSE` is required for a value and optional for a statement. |
-| [`FOR i=a TO b DO … OD`](#counting-with-for) | Count up by one through the limit. The body can run zero times. |
+| [`FOR i=a TO b DO … OD`](#counting-with-for) | Set `i` to `a`, read `b` once and count up by one through that limit. |
 | `FOR i=a TO b STEP n DO … OD` | Add the step after each pass. A negative step counts down. |
 | [`WHILE test DO … OD`](#testing-before-or-after-a-pass) | Test before each pass. A false first test skips the body. |
 | [`DO … UNTIL test OD`](#asking-until-the-answer-is-valid) | Run the body at least once. Stop when the test succeeds. |

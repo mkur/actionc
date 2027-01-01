@@ -591,6 +591,8 @@ pub enum SemStmt {
         condition: Option<SemCondition>,
         span: Span,
     },
+    /// Assign start, then evaluate end once in the counter's type, even if
+    /// the first test fails. Each entry captures a fresh inclusive limit.
     For {
         target: SemLValue,
         start: SemExpr,

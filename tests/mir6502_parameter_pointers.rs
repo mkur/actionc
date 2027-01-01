@@ -51,11 +51,30 @@ fn size(output: &actionc::codegen::CodegenOutput) -> usize {
 #[test]
 fn pointer_bindings_preserve_upstream_selections_and_search_counts() {
     let n = nir(
-        "BYTE result=$0680\nBYTE FUNC Pair(BYTE POINTER p,q)\n IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI\nPROC Main() result=Pair($7000,$7100) DO OD RETURN",
+        "BYTE index=$E0, result=$0680
+         PROC AtMost(BYTE POINTER base)
+           IF index<=base^ THEN result=17 ELSE result=29 FI
+         RETURN
+         BYTE FUNC Pair(BYTE POINTER p,q)
+           IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI
+         PROC Main()
+           AtMost($7200)
+           result=Pair($7000,$7100)
+           DO OD
+         RETURN",
     );
     let (old, off) = output(&n, false, Runtime::ActionCart, 0x3000);
     let (new, on) = output(&n, true, Runtime::ActionCart, 0x3000);
     let events = on.events();
+    // AtMost still reads its bound at the comparison, unlike a FOR limit.
+    let at_most = n.routines.iter().find(|r| r.name == "AtMost").unwrap();
+    for trace in [&off, &on] {
+        assert!(trace.events().iter().any(|e| {
+            e.kind == "selection"
+                && e.data["stage"] == "captured_comparisons"
+                && e.data["accepted_routines"][0] == at_most.id.0
+        }));
+    }
     assert!(
         size(&new) < size(&old),
         "{:?}",
@@ -127,13 +146,19 @@ fn actual_tn_uses_resident_pointer_pairs_and_saves_final_bytes() {
                 r.end - r.start
             };
             assert!(bytes(&new) < bytes(&old));
-            assert!(trace.events().iter().any(|e| {
-                e.kind == "selection"
-                    && e.data["stage"] == "captured_comparisons"
-                    && e.data["accepted_routines"]
-                        .as_array()
-                        .is_some_and(|a| !a.is_empty())
-            }));
+            // Print, Instr and PrintFname now read s(0) once on FOR entry.
+            // Only Fnamecmp's dual indirect comparison remains a candidate.
+            let cmp = n.routines.iter().find(|r| r.name == "Fnamecmp").unwrap();
+            for run in [&off, &trace] {
+                assert!(run.events().iter().any(|e| {
+                    e.kind == "selection"
+                        && e.data["stage"] == "captured_comparisons"
+                        && e.data["outcome"] == "rejected"
+                        && e.data["rejected_routines"]
+                            .as_array()
+                            .is_some_and(|a| a.len() == 1 && a[0] == cmp.id.0)
+                }));
+            }
             let homes: Vec<_> = new
                 .map
                 .storage_symbols

@@ -164,13 +164,13 @@ Distinguish the compiler mode from the runtime.
 > **Build setting.** On Atari, `?` and `ON` require MIR6502. With the
 > classic backend, use `CASE` to examine the result.
 
-> **Portability.** For a fixed loop limit, save it with `LET last=rounds`
-> before the loop. If the limit should change during the loop, use `WHILE`.
+> **Portability.** Use a nonzero constant `STEP` in a `FOR` loop.
+> If the player chooses the step at run time, use `WHILE`.
 
 Use **Compiler limitation** for a confirmed defect. Give the affected
 mode or runtime, the symptom and a working alternative. Keep the workaround
 beside the example and link to the detailed note in Appendix H when available.
-If behavior [differs between backends](../docs/BACKLOG.md#for-end-bound-evaluation-semantics),
+If behavior differs between backends,
 give portable advice and leave unsettled behavior out of the rules table.
 Describe exact addresses and instruction sequences as observations from a
 specified build.
