@@ -9,8 +9,11 @@ limits account for 124 more bytes. The last four come from the loss of
 
 The [implemented MIR6502 changes](#standalone-results-after-implementation)
 recovered **36 bytes** while keeping all 15 captures. The subsequent
-[scratch fix](TN_FOR_LIMIT.md#standalone-results) saved four more.
-TN now occupies **9,294 bytes** at `-O2`, [101 bytes above the earlier compiler](#remaining-101-bytes).
+[scratch fix](TN_FOR_LIMIT.md#standalone-results) saved four more,
+leaving [101 extra bytes](#remaining-101-bytes) at `46047633`.
+[Keeping Window's limits in X](#window-limits-in-x) recovered another
+19 bytes. TN now occupies **9,275 bytes** at `-O2`, **82 bytes** above
+the 9,193-byte pre-capture image.
 
 The [FOR optimization plan](../../FOR_LOOP_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
 also examines when the compiler can omit a wrap guard or reuse the
@@ -221,11 +224,63 @@ the body. The nine direct counter operands are needed for the comparison.
 Reversing the other six comparisons slowed panel setup and long copies
 without saving bytes.
 
-**Investigate captured storage next.** `Window` alone accounts for
-19 bytes, including one shared cell. Moving that cell to zero page
-would save at most seven bytes with the same instruction sequence,
-one data byte and six shorter operands. Check whether a byte remains
-free across all three loop lifetimes and their calls. Across all 13
-cells the corresponding ceiling is 43 bytes, before interference or
-displacing other homes. Preserve single evaluation and the existing
-[caller-lifetime checks](../../../src/mir6502/parameter_homes/spills/contexts.rs).
+`Window` accounted for 19 bytes, including one shared cell. Moving that
+cell to zero page could save at most seven bytes with the same instructions,
+one data byte and six shorter operands. Across all 13 cells the corresponding
+ceiling was 43 bytes before interference or displacing other homes.
+
+## Window limits in X
+
+The zero-page pool had no free byte. Callbacks can reach `Window`, so the
+[caller-lifetime checks](../../../src/mir6502/parameter_homes/spills/contexts.rs)
+prevented it from borrowing another routine's byte. However, each of the
+[three loops](../../../samples/tn/modern/LIB.ACT#L731-L752) runs without
+calls and leaves X free for the entire lifetime of its limit.
+
+1. At `681de43d`, MIR6502 loads the bound into X once per loop entry.
+   Replacing each absolute store and reload with TXA saves five bytes per
+   loop. Retiring the shared cell brings the saving to **16 bytes**.
+2. At `ab636df1`, both paths out of each comparison can discard A.
+   Using `CPX global_i` in place of `TXA` and `CMP global_i` saves another
+   **three bytes**. If either path needs A, the compiler keeps TXA.
+
+The [register selection rules](../../MIR6502_INDEXED_REGISTER_RETENTION_DESIGN.md#captured-limit-in-x)
+apply to one private spill cell per routine and check every use of that cell.
+At `-O2`, `Window` shrank from 318 to 300 code bytes, matching its size
+before the language change. All 15 limits still have single evaluation.
+Three live in X and twelve use memory. The remaining **82 bytes** comprise
+70 bytes of code and twelve data bytes.
+
+| Standalone XEX | `46047633` | `ab636df1` | Change |
+|---|---:|---:|---:|
+| TN `-Os` | 8,947 | 8,928 | −19 |
+| TN `-O2` | 9,294 | 9,275 | −19 |
+| TN `-O3` | 9,285 | 9,266 | −19 |
+| TNDBG `-Os` | 11,582 | 11,563 | −19 |
+| TNDBG `-O2` | 12,304 | 12,285 | −19 |
+| TNDBG `-O3` | 12,294 | 12,277 | −17 |
+
+Across 32 programs and three optimization levels, 15 images shrank and
+81 stayed byte-identical. Direct CPX also saved two bytes in `Free` in
+the allocation example and one byte in `AddList` in each toolkit sort
+example. All 32 optimized NIR listings at `-O2` matched the baseline.
+
+The [VM border checks](../../../tools/vm-runtime-tests/tests/support/window.rs)
+cover skipped loops, single iterations and larger windows. Both compilers
+produced the same ordered screen writes and final 960 screen bytes in all
+four cases. These cycle counts use standalone TN at `-O2` and origin `$2C00`.
+
+| VM case | `46047633` | `ab636df1` | Change |
+|---|---:|---:|---:|
+| Window 1 × 1 | 1,972 | 1,953 | −19 |
+| Window 2 × 2 | 2,343 | 2,312 | −31 |
+| Window 12 × 6 | 6,031 | 5,904 | −127 |
+| Window 37 × 4 | 10,612 | 10,293 | −319 |
+| Menu replay, 12 cases | 60,343 | 60,403 | +60 |
+| Panel setup, 64 files | 635,070 | 634,292 | −778 |
+| Short copy | 35,957 | 35,952 | −5 |
+| Long copy | 233,988 | 233,984 | −4 |
+
+Code placement affects the timings outside `Window`. Moving the smaller
+image forward 19 bytes to `$2C13` restored the old panel and copy counts.
+The menu replay then took 60,331 cycles and the 12 × 6 window took 5,893.
