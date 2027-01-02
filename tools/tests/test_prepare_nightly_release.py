@@ -2,6 +2,7 @@
 
 import hashlib
 import runpy
+import struct
 import subprocess
 import sys
 import tempfile
@@ -39,20 +40,69 @@ class DemoManifestTests(unittest.TestCase):
                 BUILDER["validate_xex"]("incomplete.xex", data)
 
     def test_readme_generation_preserves_line_endings_and_surrounding_text(self) -> None:
-        demos = BUILDER["load_demos"]()
+        demos, gallery = BUILDER["load_manifest"]()
         render = BUILDER["render_readme"]
         for newline in ("\n", "\r\n"):
             original = newline.join(
-                ["Intro", "<!-- demos:start -->", "stale", "<!-- demos:end -->", "End"]
+                ["Intro", "<!-- showcase:start -->", "stale", "<!-- showcase:end -->",
+                 "Middle", "<!-- demos:start -->", "stale", "<!-- demos:end -->", "End"]
             )
-            result = render(original, demos)
-            self.assertEqual(result, render(result, demos))
+            result = render(original, demos, gallery)
+            self.assertEqual(result, render(result, demos, gallery))
             self.assertTrue(result.startswith("Intro" + newline))
             self.assertTrue(result.endswith(newline + "End"))
             self.assertNotIn("stale", result)
             self.assertNotIn("\n", result.replace(newline, ""))
+            self.assertIn(newline + "Middle" + newline, result)
+            for item in gallery:
+                self.assertIn(f"![{item.alt}](docs/images/{item.screenshot})", result)
+                self.assertIn(f"<br>{item.name}](samples/{item.source})", result)
+            for hardware in {demo.hardware for demo in demos}:
+                heading = f"### {hardware}{newline}"
+                self.assertEqual(result.count(heading), 1)
+                group = result.split(heading)[1].split("### ")[0]
+                for demo in demos:
+                    self.assertEqual(f"/{demo.output})" in group, demo.hardware == hardware)
             for name in [BUILDER["ARCHIVE"], *(d.output for d in demos)]:
                 self.assertEqual(result.count(f"/releases/download/nightly/{name})"), 1)
+
+    def test_showcase_uses_matching_screenshots(self) -> None:
+        _, gallery = BUILDER["load_manifest"]()
+        self.assertTrue(gallery)
+        for item in gallery:
+            with self.subTest(screenshot=item.screenshot):
+                image = REPO_ROOT / "docs" / "images" / item.screenshot
+                with image.open("rb") as stream:
+                    header = stream.read(24)
+                self.assertTrue(header.startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertEqual(struct.unpack(">II", header[16:]), (336, 240))
+
+    def test_showcase_references_resolve_to_one_download_or_source_only(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            samples = root / "samples"
+            images = root / "docs/images"
+            samples.mkdir()
+            images.mkdir(parents=True)
+            (samples / "first.act").touch()
+            (samples / "guide.md").touch()
+            manifest = samples / "demos.toml"
+            text = (
+                '[[demo]]\nname="First"\nsource="first.act"\n'
+                '[[showcase]]\ndemo="First"\nscreenshot="a.png"\nalt="First screen"\n'
+                '[[showcase]]\nname="Second"\nsource="guide.md"\nscreenshot="b.png"\nalt="Second screen"\n'
+            )
+            manifest.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing showcase screenshot"):
+                BUILDER["load_manifest"](manifest)
+            (images / "a.png").touch()
+            (images / "b.png").touch()
+            demos, gallery = BUILDER["load_manifest"](manifest)
+            self.assertEqual([d.output for d in demos], ["first.xex"])
+            self.assertEqual([item.source for item in gallery], ["first.act", "guide.md"])
+            manifest.write_text(text.replace('demo="First"', 'demo="Unknown"'), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "showcase demo reference"):
+                BUILDER["load_manifest"](manifest)
 
     def test_duplicate_download_names_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -65,7 +115,7 @@ class DemoManifestTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ValueError, "duplicate demo filename"):
-                BUILDER["load_demos"](manifest)
+                BUILDER["load_manifest"](manifest)
 
 
 class NightlyReleasePreparationTests(unittest.TestCase):
@@ -78,7 +128,7 @@ class NightlyReleasePreparationTests(unittest.TestCase):
         self.output_dir = self.root / "output"
         self.input_dir.mkdir()
         self.make_packages(COMMIT)
-        self.demos = BUILDER["load_demos"]()
+        self.demos, _ = BUILDER["load_manifest"]()
         self.demo_zip = self.input_dir / BUILDER["ARCHIVE"]
         self.make_demos(COMMIT)
 

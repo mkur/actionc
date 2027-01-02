@@ -16,36 +16,57 @@ from nightly_demos import (
     ROOT,
     SAMPLES,
     Demo,
+    Showcase,
     archive_readme,
-    load_demos,
+    load_manifest,
     validate_xex,
 )
 
-START = "<!-- demos:start -->"
-END = "<!-- demos:end -->"
 DOWNLOAD = f"{REPO_URL}/releases/download/nightly"
 
 
-def render_readme(text: str, demos: list[Demo]) -> str:
-    if text.count(START) != 1 or text.count(END) != 1 or text.index(START) > text.index(END):
-        raise ValueError("README.md needs exactly one ordered pair of demo markers")
-    head, _, tail = text.partition(START)
+def replace_section(text: str, section: str, lines: list[str]) -> str:
+    start, end = f"<!-- {section}:start -->", f"<!-- {section}:end -->"
+    if text.count(start) != 1 or text.count(end) != 1 or text.index(start) > text.index(end):
+        raise ValueError(f"README.md needs exactly one ordered pair of {section} markers")
+    head, _, tail = text.partition(start)
     newline = "\r\n" if tail.startswith("\r\n") else "\n"
-    lines = [
-        START,
-        "",
-        f"[Download all demos (ZIP)]({DOWNLOAD}/{ARCHIVE})",
-        "",
-        "| Demo source | Hardware | Download |",
-        "|---|---|---|",
-    ]
+    body = newline.join([start, "", *lines, "", end])
+    return head + body + tail.partition(end)[2]
+
+
+def showcase_rows(gallery: list[Showcase]) -> list[str]:
+    lines = []
+    for start in range(0, len(gallery), 3):
+        cells = []
+        for item in gallery[start : start + 3]:
+            image = f"![{item.alt}](docs/images/{item.screenshot})"
+            link = f"[{image}<br>{item.name}](samples/{quote(item.source)})"
+            cells.append(f"**{link}**" if start else link)
+        cells.extend([""] * (3 - len(cells)))
+        lines.append("| " + " | ".join(cells) + " |")
+        if not start:
+            lines.append("|:---:|:---:|:---:|")
+    return lines
+
+
+def render_readme(text: str, demos: list[Demo], gallery: list[Showcase]) -> str:
+    text = replace_section(text, "showcase", showcase_rows(gallery))
+    lines = [f"[Download all demos (ZIP)]({DOWNLOAD}/{ARCHIVE})"]
+    groups: dict[str, list[Demo]] = {}
     for demo in demos:
-        lines.append(
-            f"| [{demo.name}](samples/{quote(demo.source)}) | {demo.hardware} "
-            f"| [{demo.output}]({DOWNLOAD}/{demo.output}) |"
-        )
-    lines.extend(["", END])
-    return head + newline.join(lines) + tail.partition(END)[2]
+        groups.setdefault(demo.hardware, []).append(demo)
+    for hardware, group in groups.items():
+        lines.extend([
+            "", f"### {hardware}", "",
+            "| Demo source | What you’ll see | Download |", "|---|---|---|",
+        ])
+        for demo in group:
+            lines.append(
+                f"| [{demo.name}](samples/{quote(demo.source)}) | {demo.description} "
+                f"| [XEX]({DOWNLOAD}/{demo.output}) |"
+            )
+    return replace_section(text, "demos", lines)
 
 
 def build(demos: list[Demo], compiler: Path, output: Path, commit: str) -> None:
@@ -90,22 +111,22 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "build/demos")
     parser.add_argument("--commit", help="source revision for the demo ZIP (default: Git HEAD)")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check-readme", action="store_true", help="check the download table only")
+    mode.add_argument("--check-readme", action="store_true", help="check the gallery and download tables")
     mode.add_argument(
-        "--update-readme", action="store_true", help="regenerate the download table only"
+        "--update-readme", action="store_true", help="regenerate the gallery and download tables"
     )
     args = parser.parse_args()
     try:
-        demos = load_demos()
+        demos, gallery = load_manifest()
         if args.check_readme or args.update_readme:
             readme = ROOT / "README.md"
             original = readme.read_bytes().decode("utf-8")
-            updated = render_readme(original, demos)
+            updated = render_readme(original, demos, gallery)
             if args.update_readme:
                 readme.write_bytes(updated.encode("utf-8"))
             elif original != updated:
                 raise ValueError(
-                    "stale demo links, run python3 tools/build-demos.py --update-readme"
+                    "stale gallery or demo links, run python3 tools/build-demos.py --update-readme"
                 )
         else:
             commit = (

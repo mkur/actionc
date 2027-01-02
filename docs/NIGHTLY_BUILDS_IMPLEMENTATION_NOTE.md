@@ -141,7 +141,7 @@ arbitrary contents from `target/`.
 ## Atari demos
 
 [The demo manifest](../samples/demos.toml) sets the publication order,
-source files and hardware requirements. The Linux job uses its newly
+source files, gallery and hardware requirements. The Linux job uses its newly
 built compiler once per demo with standalone MIR6502 at `-O2` by default.
 It uploads `actionc-demos.zip` as a single workflow artifact. The publisher
 checks the exact inventory, source commit, license and XEX load records.
@@ -149,10 +149,18 @@ It takes the individual XEX downloads from that ZIP so both distribution
 forms contain identical binaries.
 
 To add a demo, append a `[[demo]]` entry with `name` and `source`.
-Paths are relative to `samples/`. Optional fields are `module_path`,
-`hardware` (default `Atari XL/XE`), `optimization` and `output`. The output
-defaults to the source basename with a `.xex` extension. Use `output`
-to keep an existing download URL when renaming a source file.
+Paths are relative to `samples/`. Add a short `description` for the download
+table and ZIP. The tables group demos by `hardware` (default `Atari XL/XE`)
+in order of first appearance. Other optional fields are `module_path`,
+`optimization` and `output`. The output defaults to the source basename
+with a `.xex` extension. Use `output` to keep a download URL when renaming
+a source file.
+
+To feature a demo in the gallery, add a `[[showcase]]` entry with `demo`
+set to its name, a `screenshot` filename and `alt` text describing the scene.
+Use a 336 × 240 PNG in `docs/images/`. For projects without a nightly XEX,
+set `name` and `source` in place of `demo`. Only `[[demo]]` entries create
+downloads. The gallery fills rows of three in manifest order.
 
 From the repository root with Python 3.11 or later, regenerate the
 [landing page](../README.md#run-a-demo) and build the downloads locally.
@@ -164,7 +172,7 @@ python3 tools/build-demos.py
 ```
 
 Commit the manifest and updated README with the source. Generated files
-stay in `build/demos/`. CI checks the table with `--check-readme`.
+stay in `build/demos/`. CI checks the gallery and download tables with `--check-readme`.
 New links become available after the next nightly publication.
 
 ## License Gate

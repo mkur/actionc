@@ -44,14 +44,21 @@ Unlimited Bobs for VBXE, enable a second POKEY at `$D210`.
 
 [Download all demos (ZIP)](https://github.com/mkur/actionc/releases/download/nightly/actionc-demos.zip)
 
-| Demo source | Hardware | Download |
+### Atari XL/XE
+
+| Demo source | What you’ll see | Download |
 |---|---|---|
-| [Kefrens Bars](samples/demoscene/kefrens.act) | Atari XL/XE | [kefrens.xex](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
-| [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Atari XL/XE | [unlimited-bobs.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs.xex) |
-| [Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) | VBXE FX 1.2x, optional stereo POKEY | [unlimited-bobs-vbxe.xex](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex) |
-| [Plasma](samples/demoscene/plasma.act) | Atari XL/XE | [plasma.xex](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
-| [Landscape](samples/graphics/landscape.act) | Atari XL/XE | [landscape.xex](https://github.com/mkur/actionc/releases/download/nightly/landscape.xex) |
-| [Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) | VBXE FX 1.2x | [spheres_raytracer.xex](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex) |
+| [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Four patterns of spinning sprite trails | [XEX](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs.xex) |
+| [Kefrens Bars](samples/demoscene/kefrens.act) | Waving bars built from one row of pixels | [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
+| [Plasma](samples/demoscene/plasma.act) | Waves of color in GTIA mode 9 | [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
+| [Landscape](samples/graphics/landscape.act) | Layers of randomly generated hills | [XEX](https://github.com/mkur/actionc/releases/download/nightly/landscape.xex) |
+
+### VBXE FX 1.2x
+
+| Demo source | What you’ll see | Download |
+|---|---|---|
+| [Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) | Fifteen animations with optional stereo POKEY sound | [XEX](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex) |
+| [Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) | Reflections on two spheres, refined in successive passes | [XEX](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex) |
 
 <!-- demos:end -->
 

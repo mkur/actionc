@@ -1,27 +1,67 @@
-# Paths are relative to samples/. Entries appear in this order on the landing page.
-[[demo]]
-name = "Kefrens Bars"
-source = "demoscene/kefrens.act"
+# The gallery follows this order. A demo uses its existing source and title.
+# A project with its own source link is shown only in the gallery.
+[[showcase]]
+name = "Mr. Robot"
+source = "mr-robot/README.md"
+screenshot = "mr-robot.png"
+alt = "Platforms and ladders in the first room"
 
+[[showcase]]
+demo = "Unlimited Bobs"
+screenshot = "unlimited-bobs.png"
+alt = "Blue balls tracing a spiral"
+
+[[showcase]]
+name = "TOMS Navigator"
+source = "tn/README.md"
+screenshot = "toms-navigator.png"
+alt = "Two file panels on the Atari desktop"
+
+[[showcase]]
+demo = "Plasma"
+screenshot = "plasma.png"
+alt = "Interference patterns in rainbow bands"
+
+[[showcase]]
+demo = "Unlimited Bobs for VBXE"
+screenshot = "bobs-vbxe.png"
+alt = "Yellow and pink balls tracing butterfly wings"
+
+[[showcase]]
+demo = "Spheres Ray Tracer"
+screenshot = "spheres.png"
+alt = "Two spheres reflecting a checkerboard floor"
+
+# Only these entries produce XEX files. Sources are relative to samples/.
 [[demo]]
 name = "Unlimited Bobs"
 source = "demoscene/unlimited-bobs.act"
+description = "Four patterns of spinning sprite trails"
 
 [[demo]]
-name = "Unlimited Bobs for VBXE"
-source = "demoscene/unlimited-bobs-vbxe.act"
-module_path = "."
-hardware = "VBXE FX 1.2x, optional stereo POKEY"
+name = "Kefrens Bars"
+source = "demoscene/kefrens.act"
+description = "Waving bars built from one row of pixels"
 
 [[demo]]
 name = "Plasma"
 source = "demoscene/plasma.act"
+description = "Waves of color in GTIA mode 9"
 
 [[demo]]
 name = "Landscape"
 source = "graphics/landscape.act"
+description = "Layers of randomly generated hills"
+
+[[demo]]
+name = "Unlimited Bobs for VBXE"
+source = "demoscene/unlimited-bobs-vbxe.act"
+description = "Fifteen animations with optional stereo POKEY sound"
+module_path = "."
+hardware = "VBXE FX 1.2x"
 
 [[demo]]
 name = "Spheres Ray Tracer"
 source = "vbxe/raytracer/spheres/spheres_raytracer.act"
+description = "Reflections on two spheres, refined in successive passes"
 hardware = "VBXE FX 1.2x"

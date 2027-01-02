@@ -7,7 +7,9 @@ This is an automated development build from the latest tested commit on
 
 Load an individual `.xex` on your Atari or in an emulator, or download
 `actionc-demos.zip` for the whole collection. These are standalone builds.
-Disable BASIC and enable VBXE FX 1.2x for Spheres. The
+Disable BASIC. Spheres and Unlimited Bobs for VBXE require VBXE FX 1.2x.
+For sound in the VBXE edition of Unlimited Bobs, enable a second POKEY
+at `$D210`. The
 [demo table](https://github.com/mkur/actionc/blob/nightly/README.md#run-a-demo)
 links each download to its source. The [nightly source tree](https://github.com/mkur/actionc/tree/nightly)
 includes the demos, build tools and Action! runtime sources.

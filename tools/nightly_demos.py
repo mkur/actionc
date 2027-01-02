@@ -20,24 +20,39 @@ class Demo:
     hardware: str = "Atari XL/XE"
     optimization: str = "-O2"
     module_path: str | None = None
+    description: str = ""
 
 
-def load_demos(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
+@dataclass(frozen=True)
+class Showcase:
+    name: str
+    source: str
+    screenshot: str
+    alt: str
+
+
+def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> tuple[list[Demo], list[Showcase]]:
     with manifest.open("rb") as stream:
         data = tomllib.load(stream)
     base = manifest.parent.resolve()
-    if set(data) != {"demo"} or not isinstance(data["demo"], list) or not data["demo"]:
+    if not data.get("demo") or data.keys() - {"demo", "showcase"}:
         raise ValueError(f"{manifest} must contain [[demo]] entries")
+    for section, rows in data.items():
+        if not isinstance(rows, list):
+            raise ValueError(f"expected [[{section}]] entries in {manifest}")
+        for row in rows:
+            if not isinstance(row, dict) or any(
+                not isinstance(v, str) or not v.strip() or re.search(r"[\r\n|]", v)
+                for v in row.values()
+            ):
+                raise ValueError(f"invalid {section} fields in {manifest}: {row}")
+
     demos = []
+    by_name = {}
     outputs = set()
     for row in data["demo"]:
-        if not isinstance(row, dict) or not {"name", "source"} <= row.keys():
+        if not {"name", "source"} <= row.keys():
             raise ValueError(f"each demo needs a name and source in {manifest}")
-        if any(
-            not isinstance(v, str) or not v.strip() or re.search(r"[\r\n|]", v)
-            for v in row.values()
-        ):
-            raise ValueError(f"invalid demo fields in {manifest}: {row}")
         row.setdefault("output", Path(row["source"]).with_suffix(".xex").name)
         try:
             demo = Demo(**row)
@@ -59,8 +74,32 @@ def load_demos(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
             raise ValueError(f"missing demo source: {demo.source}")
         if demo.module_path and not (base / demo.module_path).is_dir():
             raise ValueError(f"missing demo module path: {demo.module_path}")
+        if demo.name in by_name:
+            raise ValueError(f"duplicate demo name: {demo.name}")
+        by_name[demo.name] = demo
         demos.append(demo)
-    return demos
+
+    gallery = []
+    for row in data.get("showcase", []):
+        if "demo" in row:
+            name = row.pop("demo")
+            if name not in by_name or "source" in row or "name" in row:
+                raise ValueError(f"invalid showcase demo reference: {name}")
+            row.update(name=name, source=by_name[name].source)
+        try:
+            item = Showcase(**row)
+        except TypeError as error:
+            raise ValueError(f"invalid showcase entry in {manifest}: {error}") from error
+        source = (base / item.source).resolve()
+        if not source.is_relative_to(base) or not source.is_file():
+            raise ValueError(f"invalid showcase source: {item.source}")
+        if not re.fullmatch(r"[a-zA-Z0-9._-]+\.png", item.screenshot):
+            raise ValueError(f"invalid showcase screenshot: {item.screenshot}")
+        image = base.parent / "docs" / "images" / item.screenshot
+        if not image.is_file():
+            raise ValueError(f"missing showcase screenshot: {image}")
+        gallery.append(item)
+    return demos, gallery
 
 
 def archive_readme(demos: list[Demo], commit: str) -> bytes:
@@ -72,10 +111,10 @@ def archive_readme(demos: list[Demo], commit: str) -> bytes:
         "",
     ]
     for demo in demos:
-        lines += [
-            f"{demo.output}  {demo.name} ({demo.hardware}, {demo.optimization})",
-            f"  samples/{demo.source}",
-        ]
+        lines.append(f"{demo.output}  {demo.name} ({demo.hardware}, {demo.optimization})")
+        if demo.description:
+            lines.append(f"  {demo.description}")
+        lines.append(f"  samples/{demo.source}")
     lines += [
         "",
         "Source code, build instructions and runtime sources",
