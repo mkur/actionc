@@ -3,7 +3,8 @@
 [The viewer](viewer.act) displays [`ISLAND.PIC`](ISLAND.PIC), an original
 four-color sunset, in full-screen Graphics 15. Press a key to return to DOS.
 The [KOALA module](koala.act) matches a `Run` variant and draws the whole
-run, even when it crosses columns.
+run, even when it crosses columns. Its checked reads and local error
+handlers require MIR6502.
 
 ## Run from disk
 
@@ -88,15 +89,15 @@ of zero uses one byte inside the reader instead.
 
 | Call | Operation |
 | --- | --- |
-| `CIO.ReadByte(@input,@value)` | Read one byte. |
-| `CIO.ReadBytes(@input,@bytes(0),n)` | Copy exactly `n` bytes, refilling as needed. |
-| `CIO.SkipBytes(@input,n)` | Advance by `n` bytes without copying them. |
+| `CIO.NextByte(@input)?` | Get the next byte. |
+| `CIO.ReadExact(@input,@bytes(0),n)?` | Copy exactly `n` bytes, refilling as needed. |
+| `CIO.SkipExact(@input,n)?` | Advance by `n` bytes without copying them. |
 
-Each call returns `1` on success. On `0`, match `input.error` against
-`CIO.IOError.END_OF_FILE`. For other errors, `BYTE(input.error)` gives
-the original status. A short
-read can leave a prefix in the destination. The reader delivers every
-byte of the final block before reporting EOF.
+Each `?` either consumes the successful result or passes a `CIO.IOError`
+to the enclosing routine's handler or caller. `ReadPicture` and `Decode`
+map a premature EOF to `TRUNCATED` and preserve other device codes in
+`IO_ERROR`. A short read can leave a prefix in the destination. The reader
+delivers every byte of the final block before reporting EOF.
 
 Use the reader for all reads on that channel. Calling `CIO.BGet`
 directly would bypass any bytes still in the buffer.

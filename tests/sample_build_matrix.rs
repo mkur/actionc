@@ -181,11 +181,15 @@ fn sample_catalog() -> Vec<SampleSpec> {
     ];
 
     vec![
-        executable(
-            "samples/graphics/koala/viewer.act",
-            vec![release(Optimized, ActionCart), release(Optimized, Standalone),
-                experimental(ActionCart), experimental(Standalone)],
-        ),
+        SampleSpec {
+            path: "samples/graphics/koala/viewer.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(ActionCart), experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "The Koala decoder uses checked reads and local CIO error handlers.",
+                ),
+            },
+        },
         dependency(
             "samples/graphics/koala/koala.act",
             &["samples/graphics/koala/viewer.act"],

@@ -45,7 +45,6 @@ fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
 struct Picture {
     bitmap: Vec<u8>,
     message: String,
-    requests: Vec<(u8, u16, Option<u8>, Option<u16>)>,
 }
 
 fn observe(program: &CompiledProgram, file: Option<&[u8]>, failures: &[(u8, u8)]) -> Picture {
@@ -156,28 +155,22 @@ fn simulate(
             "installed palette on failure"
         );
     }
-    let requests = calls
-        .iter()
-        .map(|o| (o.command, o.length, o.result_y, o.bytes_read))
-        .collect();
-    Picture {
-        bitmap,
-        message,
-        requests,
+    if message.is_empty() {
+        let chunks = file.unwrap().chunks(2048);
+        assert_eq!(calls.len(), chunks.len() + 2);
+        for (call, chunk) in calls[1..].iter().zip(chunks) {
+            assert_eq!(call.bytes_read, Some(chunk.len() as u16));
+            assert_eq!(
+                call.result_y,
+                Some(if chunk.len() < 2048 { 0x88 } else { 1 })
+            );
+        }
     }
+    Picture { bitmap, message }
 }
 
 #[atari_test::case]
 fn viewer_decodes_raw_and_both_rle_orders() {
-    check_viewer_decodes_raw_and_both_rle_orders(false);
-}
-
-#[atari_test::case]
-fn viewer_decodes_raw_and_both_rle_orders_mir6502_standalone() {
-    check_viewer_decodes_raw_and_both_rle_orders(true);
-}
-
-fn check_viewer_decodes_raw_and_both_rle_orders(mir_standalone: bool) {
     // Place the two bytes of a long count on opposite sides of the first
     // refill. Include both short forms and a repeat spanning several columns.
     let mut packets = vec![0x80, 0x07, 0xe0];
@@ -198,7 +191,11 @@ fn check_viewer_decodes_raw_and_both_rle_orders(mir_standalone: bool) {
             vertical[y * 40 + x] = expanded[x * 192 + (y % 2) * 96 + y / 2];
         }
     }
-    for (mode, runtime, options) in io_modes::cases(mir_standalone) {
+    for (mode, runtime, options) in io_modes::cases(true).into_iter().chain(
+        io_modes::cases(false)
+            .into_iter()
+            .filter(|(mode, _, _)| *mode == CompileMode::Mir6502),
+    ) {
         let program = viewer(&options);
         let case = format!("{mode:?} {runtime:?}");
         for (method, payload, expected) in [
