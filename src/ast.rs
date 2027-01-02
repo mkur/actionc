@@ -11,6 +11,9 @@ pub struct Program {
     /// Optional source-selected placement for the emitted program segment.
     /// This is program metadata, not an executable top-level item.
     pub origin: Option<OrgDirective>,
+    /// Pipelines are ordinary calls after parsing. Keep the first use for
+    /// the semantic profile diagnostic, including in unused declarations.
+    pub first_pipeline: Option<Span>,
 }
 
 impl Program {
@@ -22,6 +25,7 @@ impl Program {
         Self {
             modules,
             source_kind: SourceUnitKind::Legacy,
+            first_pipeline: None,
             origin,
         }
     }

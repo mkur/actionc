@@ -32,6 +32,7 @@ impl Materializer<'_> {
                 })
                 .collect(),
             source_kind: program.source_kind.clone(),
+            first_pipeline: program.first_pipeline,
             origin: program.origin.clone().map(|mut origin| {
                 self.expr(global_scope, &mut origin.address);
                 origin

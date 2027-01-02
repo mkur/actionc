@@ -763,12 +763,13 @@ impl<'a> SourceLoader<'a> {
     ) -> Result<Program, Vec<Diagnostic>> {
         let mut diagnostics = Vec::new();
         let mut modules = Vec::new();
+        let mut first_pipeline = program.first_pipeline;
         let source_kind = program.source_kind;
         let origin = program.origin;
 
         for module in program.modules {
             let mut items = Vec::new();
-            self.expand_items(module.items, owner, active, &mut items, &mut diagnostics);
+            self.expand_items(module.items, owner, active, &mut items, &mut diagnostics, &mut first_pipeline);
             modules.push(Module { items });
         }
 
@@ -776,6 +777,7 @@ impl<'a> SourceLoader<'a> {
             Ok(Program {
                 modules,
                 source_kind,
+                first_pipeline,
                 origin,
             })
         } else {
@@ -790,6 +792,7 @@ impl<'a> SourceLoader<'a> {
         active: &mut Vec<SourceOrigin>,
         output: &mut Vec<Item>,
         diagnostics: &mut Vec<Diagnostic>,
+        first_pipeline: &mut Option<Span>,
     ) {
         for item in source_items {
             match item {
@@ -803,6 +806,7 @@ impl<'a> SourceLoader<'a> {
                     };
                     match self.load_file(include_origin.clone(), active) {
                         Ok(program) => {
+                            *first_pipeline = first_pipeline.or(program.first_pipeline);
                             for module in program.modules {
                                 output.extend(module.items);
                             }

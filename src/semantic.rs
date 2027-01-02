@@ -986,7 +986,14 @@ impl Analyzer {
         self.routines_by_symbol.insert(symbol_id, signature);
     }
 
+    fn validate_pipeline_profile(&mut self, program: &Program) {
+        if !self.options.let_bindings && let Some(span) = program.first_pipeline {
+            self.diagnostics.push(Diagnostic::new(span, "|> requires the modern profile"));
+        }
+    }
+
     fn analyze_program(&mut self, program: &Program) {
+        self.validate_pipeline_profile(program);
         self.predeclare_aggregate_types(self.global_scope,
             program.modules.iter().flat_map(|module| &module.items).filter_map(|item| {
                 if let Item::Declaration(decl) = item { Some(decl) } else { None }
@@ -1417,6 +1424,7 @@ impl Analyzer {
             let SourceUnitKind::Named(declaration) = &loaded.program.source_kind else {
                 continue;
             };
+            self.validate_pipeline_profile(&loaded.program);
             for use_decl in &declaration.uses {
                 let Some(target_id) = module_ids.get(&use_decl.path.canonical_name()).copied()
                 else {

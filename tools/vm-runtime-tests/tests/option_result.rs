@@ -351,3 +351,41 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
 
 #[path = "support/option_result_cost.rs"]
 mod cost;
+
+#[atari_test::case]
+fn pipelines_preserve_effect_order_and_early_returns() {
+    let source = support::Source::new(
+        "MODULE PIPES
+USE RESULTS AS R
+BYTE seed=$6FF,answer=$600,order=$601,early=$602
+PROC Done=$7F0()
+BYTE FUNC Mark(BYTE n)
+  order==*10 order==+n
+RETURN(n)
+R.Result<BYTE,BYTE> FUNC Read()
+  LET n=Mark(1)
+  IF seed=0 THEN RETURN(R.Result<BYTE,BYTE>.ERROR(42)) FI
+RETURN(R.Result<BYTE,BYTE>.OK(n))
+R.Result<BYTE,BYTE> FUNC Next(BYTE n)
+RETURN(R.Result<BYTE,BYTE>.OK(n+Mark(2)))
+CARD FUNC Points(BYTE n)
+RETURN(CARD(n)+Mark(3))
+BYTE FUNC Add(BYTE a,b)
+RETURN(a+b)
+BYTE FUNC EarlyCheck()
+  ON BYTE(reason) RETURN(reason)
+RETURN(Read()? |> Add(Mark(2)))
+PROC Main()
+  order=0
+  early=EarlyCheck()
+  order=0
+  answer=BYTE(Read() |> R.AndThen(Next) |> R.Map(Points) |> R.UnwrapOr(CARD(Mark(4))))
+  Done()
+RETURN ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 0, 3).0, [4, 14, 42]);
+        assert_eq!(execute(&program, 1, 3).0, [6, 210, 3]); // 1234 modulo 256
+    }
+}

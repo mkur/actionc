@@ -308,6 +308,7 @@ impl SemIrAstLowerer<'_> {
         Program {
             modules,
             source_kind: SourceUnitKind::Legacy,
+            first_pipeline: None,
             origin: program.origin.as_ref().map(|origin| OrgDirective {
                 address: Expr {
                     kind: ExprKind::Number(NumberLiteral {

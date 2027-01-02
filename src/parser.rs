@@ -13,7 +13,8 @@ mod data;
 
 pub fn parse(tokens: &[Token]) -> Result<Program, Vec<Diagnostic>> {
     let mut parser = Parser::new(tokens);
-    let program = parser.parse_program();
+    let mut program = parser.parse_program();
+    program.first_pipeline = tokens.iter().find(|t| t.kind == TokenKind::Pipeline).map(|t| t.span);
 
     if parser.diagnostics.is_empty() {
         Ok(program)
@@ -325,6 +326,7 @@ impl<'a> Parser<'a> {
 
         Program {
             modules: vec![Module { items }],
+            first_pipeline: None,
             source_kind: SourceUnitKind::Named(NamedModuleDecl {
                 path,
                 uses,
@@ -3067,6 +3069,11 @@ fn build_expr_checked(tokens: Vec<Token>, span: Span) -> (Expr, Vec<Diagnostic>)
         .map(|expr| expr.kind)
         .unwrap_or(ExprKind::Raw);
 
+    if matches!(kind, ExprKind::Raw) && parser.diagnostics.is_empty()
+        && tokens.iter().any(|t| t.kind == TokenKind::Pipeline)
+    {
+        parser.diagnostics.push(Diagnostic::new(span, "malformed pipeline expression"));
+    }
     if matches!(kind, ExprKind::Raw)
         && tokens.windows(3).any(|w| matches!((&w[0].kind, &w[1].kind, &w[2].kind),
             (TokenKind::Colon, TokenKind::Colon, TokenKind::Lt)))
@@ -3384,7 +3391,29 @@ impl<'a> ExprParser<'a> {
             left = binary_expr(op, left, right);
         }
 
-        Some(left)
+        if min_prec == 0 { self.pipeline_tail(left) } else { Some(left) }
+    }
+
+    fn pipeline_tail(&mut self, mut input: Expr) -> Option<Expr> {
+        while self.eat(TokenKind::Pipeline) {
+            let operator = self.tokens[self.pos - 1].span;
+            let stage = self.parse_prefix();
+            let Some(Expr { kind: ExprKind::Call { callee, mut args }, span, .. }) = stage else {
+                self.diagnostics.push(Diagnostic::new(operator,
+                    "expected a named call after |>; use F() for a unary stage or (x |> F())? to check its result"));
+                return None;
+            };
+            if qualified_name_from_expr_kind(&callee.kind).is_none()
+                && !matches!(callee.kind, ExprKind::RoutineInstance { .. })
+            {
+                self.diagnostics.push(Diagnostic::new(callee.span, "expected a named pipeline stage"));
+                return None;
+            }
+            let span = Span::new(input.span.start, span.end);
+            args.insert(0, input);
+            input = Expr { kind: ExprKind::Call { callee, args }, text: String::new(), span };
+        }
+        Some(input)
     }
 
     fn parse_expr_after_left(
@@ -3402,7 +3431,7 @@ impl<'a> ExprParser<'a> {
             left = binary_expr(op, left, right);
         }
 
-        Some(left)
+        self.pipeline_tail(left)
     }
 
     // The opening parenthesis belongs to the caller.
@@ -3819,6 +3848,7 @@ fn token_text(token: &Token) -> String {
         TokenKind::At => "@".to_string(),
         TokenKind::Caret => "^".to_string(),
         TokenKind::Question => "?".to_string(),
+        TokenKind::Pipeline => "|>".to_string(),
         TokenKind::Dot => ".".to_string(),
         TokenKind::Colon => ":".to_string(),
         TokenKind::Comma => ",".to_string(),

@@ -164,3 +164,24 @@ RETURN ENDMODULE"
         "IsSome",
     );
 }
+
+#[atari_test::case]
+fn pipelines_call_the_named_stage_and_require_unambiguous_checks() {
+    for expr in [
+        "input |> R.Map(Points)",
+        "input |> R.Map::<BYTE,BYTE,CARD>(Points)",
+    ] {
+        assert_eq!(checked_bodies(&score_client(expr)).unwrap(), 1);
+    }
+    reject(&score_client("input |> R.Map"), "named call");
+    reject(&score_client("input |> R.Map(Points)?"), "check its result");
+    let source = "BYTE FUNC Id(BYTE n) RETURN(n) PROC Main() IF 1+2 |> Id() THEN RETURN FI RETURN";
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+    assert!(
+        actionc::semantic::analyze(&ast)
+            .unwrap_err()
+            .iter()
+            .any(|d| d.message.contains("modern profile"))
+    );
+    actionc::semantic::analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
+}
