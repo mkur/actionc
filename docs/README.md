@@ -147,6 +147,9 @@ crowding the active reference set.
     console I/O; the AmigaOS 3.1 smoke run passed in vAmiga.
 - [AMIGA.md](AMIGA.md)
   - experimental Amiga CLI, supported calls, examples and reproducible vAmiga smoke procedure.
+- [MIR68K_AMIGA_KEFRENS_BARS_DESIGN.md](MIR68K_AMIGA_KEFRENS_BARS_DESIGN.md)
+  - proposed 320 × 256 PAL demo in Action! with pixel-precise motion, Copper
+    reflection, AmigaOS restoration and a frame timing budget.
 - [MIR68K_INTEGER_COMPLETION_PLAN.md](MIR68K_INTEGER_COMPLETION_PLAN.md)
   - multiplication, division/remainder, native faults and portable benchmark acceptance.
 - [MIR68K_CODE_QUALITY_PLAN.md](MIR68K_CODE_QUALITY_PLAN.md)
