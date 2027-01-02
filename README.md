@@ -2,7 +2,7 @@
 
 Write games, graphics demos and applications for Atari 8-bit computers.
 Compile with **actionc** on Windows, macOS or Linux. Run your program on
-a real Atari or in an emulator. **No Action! cartridge required.**
+a real Atari or in an emulator.
 
 **[Download](#download) · [Run a demo](#run-a-demo) · [Read the manual](#programmers-manual)**
 
@@ -38,9 +38,10 @@ Try a demo without installing the compiler. On your XL/XE or in an emulator,
 disable BASIC and load an Atari executable (`.xex`). For **TOMS Navigator**,
 boot the disk image (`.atr`) as drive `D1:`. It includes MyDOS.
 
-Start with **Kefrens Bars** on a standard machine. Spheres and Unlimited Bobs
-for VBXE require [VBXE FX 1.2x](samples/vbxe/README.md). Enable a second
-POKEY at `$D210` for sound in Unlimited Bobs for VBXE.
+Start with **Kefrens Bars** on a standard machine. For **Mr. Robot**, use a
+64 KB PAL XL/XE. Spheres and Unlimited Bobs for VBXE require
+[VBXE FX 1.2x](samples/vbxe/README.md). Enable a second POKEY at `$D210`
+for sound in Unlimited Bobs for VBXE.
 
 <!-- demos:start -->
 
@@ -48,19 +49,19 @@ POKEY at `$D210` for sound in Unlimited Bobs for VBXE.
 
 ### Atari XL/XE
 
-| Demo | What you’ll see | Download |
+| Demo | Description | Download |
 |---|---|---|
-| [Mr. Robot](samples/mr-robot/README.md) | All 22 original rooms on a 64 KB PAL XL/XE. Pick a room with the joystick and press fire. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) |
-| [Kefrens Bars](samples/demoscene/kefrens.act) | Waving bars built from one row of pixels | [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
-| [TOMS Navigator](samples/tn/README.md) | A two-panel file manager. The bootable ATR sets up a RAM disk on a 130XE. | [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
-| [Plasma](samples/demoscene/plasma.act) | Waves of color in GTIA mode 9 | [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
+| [Mr. Robot](samples/mr-robot/README.md) | A remake of Mr. Robot’s game engine in Action! with all 22 original rooms. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) |
+| [Kefrens Bars](samples/demoscene/kefrens.act) | A raster demo that animates a wave of bars by reusing a single row of pixels. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
+| [TOMS Navigator](samples/tn/README.md) | A two-panel file manager for MyDOS with RAM disk support on the 130XE. | [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
+| [Plasma](samples/demoscene/plasma.act) | A GTIA mode 9 demo that combines two sine waves to create a plasma effect. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
 
 ### VBXE FX 1.2x
 
-| Demo | What you’ll see | Download |
+| Demo | Description | Download |
 |---|---|---|
-| [Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) | Fifteen animations with optional stereo POKEY sound | [XEX](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex) |
-| [Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) | Reflections on two spheres, refined in successive passes | [XEX](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex) |
+| [Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) | A demo that uses the VBXE blitter to draw trails of shaded balls in 15 patterns. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex) |
+| [Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) | A progressive ray tracer based on a ten-line Atari BASIC program. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex) |
 
 <!-- demos:end -->
 

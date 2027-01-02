@@ -73,7 +73,7 @@ def render_readme(text: str, demos: list[Demo]) -> str:
     for hardware, group in groups.items():
         lines.extend([
             "", f"### {hardware}", "",
-            "| Demo | What you’ll see | Download |", "|---|---|---|",
+            "| Demo | Description | Download |", "|---|---|---|",
         ])
         for demo in group:
             lines.append(f"| {demo_link(demo)} | {demo.description} | {download_links(demo)} |")
