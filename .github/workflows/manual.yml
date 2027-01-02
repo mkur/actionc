@@ -4,11 +4,15 @@ on:
   push:
     branches: [main]
     paths:
+      - "README.md"
+      - "docs/images/**"
       - "manual/**"
       - "samples/long-integers/long-integers.act"
       - ".github/workflows/manual.yml"
   pull_request:
     paths:
+      - "README.md"
+      - "docs/images/**"
       - "manual/**"
       - "samples/long-integers/long-integers.act"
       - ".github/workflows/manual.yml"

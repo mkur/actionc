@@ -1,8 +1,4 @@
-#let paper = rgb("#f7f3e7")
-#let ink = rgb("#1d1b19")
-#let blue = rgb("#073a84")
-#let stone = rgb("#eae5d8")
-#let spectrum = ("#8d429b", "#624cb0", "#3e5fb6", "#197fb6", "#099baf", "#24a481", "#60a94a").map(rgb)
+#import "/templates/colors.typ": *
 #let sans = sys.inputs.sans
 #let serif = sys.inputs.serif
 #let display(body, size: 25pt) = text(font: sans, weight: 900, tracking: -0.02em, size: size, body)

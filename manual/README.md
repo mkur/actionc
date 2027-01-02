@@ -56,6 +56,7 @@ font installation or separate typesetting installation.
 | `python manual/build.py html` | Write `build/manual/actionc-manual.html` |
 | `python manual/build.py pdf` | Write `build/manual/actionc-manual.pdf` |
 | `python manual/build.py all` | Validate and write both files |
+| `python manual/build.py banner` | Typeset the repository banner in `build/manual/modern-action.png` |
 | `python -B -m unittest discover -s manual` | Test links, fonts, embedded assets, line endings and the Chapter 6 arithmetic |
 
 The [manual workflow](../.github/workflows/manual.yml) builds both files
@@ -64,6 +65,10 @@ commit the source changes first so the book links to the correct revision.
 Run `python manual/build.py all`, review the results, then copy
 `actionc-manual.pdf` and `actionc-manual.html` from `build/manual/` into
 `manual/` and commit both together.
+
+To refresh the [repository banner](../docs/images/modern-action.png), run
+`python manual/build.py banner` and copy the PNG into `docs/images/`.
+The banner and PDF cover share the same type settings and color palette.
 
 ## Design and type
 

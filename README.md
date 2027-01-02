@@ -1,14 +1,18 @@
-# actionc · Modern Action! for Atari 8-bit computers
+# ![Modern Action! for Atari 8-bit computers · actionc](docs/images/modern-action.png)
 
-Use **actionc** to compile Action! games, graphics demos and applications on
-Windows, macOS or Linux. Run them on a real Atari or in an emulator.
-**No Action! cartridge required.**
+Write games, graphics demos and applications for Atari 8-bit computers.
+Compile with **actionc** on Windows, macOS or Linux. Run your program on
+a real Atari or in an emulator. **No Action! cartridge required.**
 
-[Download](#download) · [Run a demo](#run-a-demo) · [Your first program](#your-first-program) · [Programmer’s Manual](#programmers-manual) · [Examples](#examples) · [View on GitHub](https://github.com/mkur/actionc#readme)
+**[Download](#download) · [Run a demo](#run-a-demo) · [Read the manual](#programmers-manual)**
 
-| [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | [Mr. Robot](samples/mr-robot/README.md) | [VBXE ray tracer](samples/vbxe/README.md) |
+<!-- showcase:start -->
+
+| [![Platforms and ladders in the first room](docs/images/mr-robot.png)<br>Mr. Robot](samples/mr-robot/README.md) | [![Blue balls tracing a spiral](docs/images/unlimited-bobs.png)<br>Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | [![Two file panels on the Atari desktop](docs/images/toms-navigator.png)<br>TOMS Navigator](samples/tn/README.md) |
 |:---:|:---:|:---:|
-| [![Blue sprites tracing a spiral](docs/images/unlimited-bobs.png)](samples/demoscene/unlimited-bobs.act) | [![Mr. Robot on the first room’s platforms and ladders](docs/images/mr-robot.png)](samples/mr-robot/README.md) | [![Ray-traced Atari Fuji reflected in a checkerboard floor](docs/images/vbxe-fuji.png)](samples/vbxe/raytracer/fuji/fuji_raytracer.act) |
+| **[![Interference patterns in rainbow bands](docs/images/plasma.png)<br>Plasma](samples/demoscene/plasma.act)** | **[![Yellow and pink balls tracing butterfly wings](docs/images/bobs-vbxe.png)<br>Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act)** | **[![Two spheres reflecting a checkerboard floor](docs/images/spheres.png)<br>Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act)** |
+
+<!-- showcase:end -->
 
 ## Download
 
@@ -18,9 +22,10 @@ Choose the [nightly build](https://github.com/mkur/actionc/releases/tag/nightly)
 |:---:|:---:|:---:|
 | [x86-64 · ZIP][win] | [Apple silicon][mac-arm] · [Intel][mac-intel] | [x86-64 · tar.gz][linux] |
 
-Extract the archive and open a terminal in the folder containing `actionc`.
-The Windows and macOS builds are unsigned, so you may see a system warning.
-You can also [build the tools from source](docs/DEVELOPMENT.md).
+Extract the archive, open a terminal in the extracted folder and
+[compile your first program](#your-first-program). Windows and macOS may
+display a warning because the builds are unsigned.
+You can also [build from source](docs/DEVELOPMENT.md).
 
 [win]: https://github.com/mkur/actionc/releases/download/nightly/actionc-nightly-x86_64-pc-windows-msvc.zip
 [mac-arm]: https://github.com/mkur/actionc/releases/download/nightly/actionc-nightly-aarch64-apple-darwin.tar.gz
@@ -29,10 +34,11 @@ You can also [build the tools from source](docs/DEVELOPMENT.md).
 
 ## Run a demo
 
-Download an XEX and load it on your Atari or in an emulator with BASIC
-disabled. You can try these demos without installing the compiler.
-[Enable VBXE](samples/vbxe/README.md) for Spheres and the VBXE edition of
-Unlimited Bobs. For stereo sound, enable a second POKEY at `$D210`.
+Try a demo without installing the compiler. Download an Atari executable
+(`.xex`) and load it on your XL/XE or in an emulator with BASIC disabled.
+Start with **Unlimited Bobs** on a standard machine. The two VBXE demos
+require [VBXE FX 1.2x](samples/vbxe/README.md). For stereo sound in
+Unlimited Bobs for VBXE, enable a second POKEY at `$D210`.
 
 <!-- demos:start -->
 
@@ -51,40 +57,47 @@ Unlimited Bobs. For stereo sound, enable a second POKEY at `$D210`.
 
 ## Your first program
 
-Save this as **`hello.act`** in the extracted folder using a plain text editor.
+In a plain text editor, save [this program](samples/hello-world.act) as `hello.act`
+in the extracted folder. The line below the program shows its output.
 
 ```action
 PROC Main()
-  PrintE("Hello, Atari!")
+  PrintE("Hello, world!")
 RETURN
 ```
 
-Run the command for your terminal from the folder where you saved the file.
+```output
+Hello, world!
+```
 
-| Terminal | Compile | Compile and run in an emulator |
-|---|---|---|
-| Windows PowerShell | `.\actionc.exe --wait-for-key hello.act` | `.\actionc-run.exe --wait-for-key hello.act` |
-| macOS or Linux | `./actionc --wait-for-key hello.act` | `./actionc-run --wait-for-key hello.act` |
-| Tools on your `PATH` | `actionc --wait-for-key hello.act` | `actionc-run --wait-for-key hello.act` |
+Open a terminal in the same folder and run the command for your system.
 
-**Compile** writes `hello.xex` in the current folder. Load this executable on
-your Atari. The compiler prints a GPL runtime warning because it includes
-the code for `PrintE` in the executable.
+**Windows PowerShell**
 
-**Compile and run** needs [Atari800](https://atari800.github.io/) or, on
-Windows, [Altirra](https://www.virtualdub.org/altirra.html).
+```powershell
+.\actionc.exe --wait-for-key hello.act
+```
 
-You should see **Hello, Atari!** on the Atari screen. `--wait-for-key` keeps
-the greeting visible after the program finishes. Press SPACE to return to
-DOS. Try changing the greeting and running the command again.
+**macOS and Linux**
 
-See the [emulator guide](docs/ACTIONC_RUN.md) if the runner can’t find your
-emulator or you want to make a bootable disk image.
+```sh
+./actionc --wait-for-key hello.act
+```
+
+Load `hello.xex` on your Atari to see the greeting. `--wait-for-key` keeps
+it on screen until you press a key. Press SPACE to return to DOS.
+The compiler’s [GPL notice](USAGE.md#runtimes) appears because the program
+includes the runtime code for `PrintE`.
+
+**Using an emulator?** Replace `actionc` with `actionc-run` in the command
+above to compile and launch in one step. Install [Atari800](https://atari800.github.io/)
+or, on Windows, [Altirra](https://www.virtualdub.org/altirra.html).
+The [emulator guide](docs/ACTIONC_RUN.md) also explains how to make a bootable disk.
 
 ## Modern Action!
 
-Suppose your game awards 50 bonus points from level 3 onwards and 10 before
-that. Save this as `bonus.act` and run it the same way as `hello.act`.
+Award 50 bonus points from level 3 onwards and 10 on earlier levels.
+Save this as `bonus.act` and run it just like `hello.act`.
 
 ```action
 MODULE ARCADE
@@ -100,31 +113,34 @@ RETURN
 ENDMODULE
 ```
 
-`LET` names a value, `IF` chooses the bonus and `USE SYS` brings in the system
-library. Change `level` to 2 and run it again.
-**BONUS 50** becomes **BONUS 10**.
+```output
+BONUS 50
+```
 
-For larger projects, split code into [modules](docs/tutorials/MODULES.md),
-organize game data with [records](manual/chapters/11-records.md) and
-[variants](docs/tutorials/VARIANTS.md), or calculate with
-[32-bit integers](samples/long-integers/long-integers.act) and
-[floating-point numbers](docs/tutorials/REAL.md). You can also access Atari
-hardware directly and mix [6502 assembly](samples/inline-asm-fine-scroll.act)
-with Action!.
+`LET` names a value, `IF` chooses the bonus and `USE SYS` brings in the
+system library. Change `level` to 2 and the program prints `BONUS 10`.
+
+| Language feature | Try it in a program |
+|---|---|
+| [Modules and interfaces](manual/chapters/19-modules.md) | Share a score printer between games. |
+| [Records and enumerations](manual/chapters/11-records.md) and [variants](manual/chapters/16-variants.md) | Keep the right data for each game state. |
+| [Generics and constant parameters](manual/chapters/17-generics.md) | Reuse a search routine or choose a buffer size at compile time. |
+| [Generators](manual/chapters/09-arrays.md#building-an-antic-display-list) | Build an ANTIC display list while compiling. |
+| [Typed error propagation](manual/chapters/18-errors.md) | Handle a failed file read where you can recover. |
+| [32-bit integers](samples/long-integers/long-integers.act), [fixed-point and real numbers](manual/chapters/13-numbers.md) | Track large scores or move a ship half a pixel per frame. |
+| [Hardware modules](samples/demoscene/kefrens.act) and [inline assembly](manual/chapters/27-machine-code.md) | Change the display while the Atari draws it. |
 
 ## Programmer’s Manual
 
-<a href="manual/actionc-manual.pdf"><img align="right" width="116" src="docs/images/manual-cover.png" alt="Modern Action! — Programmer’s Manual (PDF)"></a>
+<a href="manual/actionc-manual.pdf"><img align="right" width="116" src="docs/images/manual-cover.png" alt="Modern Action! Programmer’s Manual cover"></a>
 
-**[Read the PDF](manual/actionc-manual.pdf)** · [Offline HTML](manual/actionc-manual.html)
+**[Read the PDF](manual/actionc-manual.pdf) · [Offline HTML](manual/actionc-manual.html)**
 
-Both editions are in the `manual/` folder. On GitHub, choose
-**Download raw file** on the HTML page, then open the saved file in a browser.
-
-Start with [the first program](manual/guide.md) in **Modern Action!**.
+Start with [the greeting on the cover](manual/guide.md) and
+[read a name from the keyboard](manual/contents.md#3-reading-a-name-from-the-keyboard).
 [Part II](manual/contents.md#part-ii-the-core-language) covers the core language.
-[Part III](manual/advanced.md) covers advanced types, generic routines,
-error handling and modules.
+[Part III](manual/advanced.md) covers advanced types, generics, error handling
+and modules. The manual is a preview edition.
 
 [Command reference](USAGE.md) · [Tutorials and documentation](docs/README.md)
 
@@ -132,38 +148,29 @@ error handling and modules.
 
 ## Examples
 
-| [ACS Logo](samples/logo.act) | [Kalscope](samples/toolkit/modern/KALSCOPE.DEM) | [TOMS Navigator](samples/tn/modern/TN.ACT) |
-|:---:|:---:|:---:|
-| ![Rainbow stripes forming the ACS logo](docs/images/acs-logo.png) | ![Kalscope drawing a symmetrical pattern](docs/images/kalscope.png) | ![TOMS Navigator’s two file panels](docs/images/toms-navigator.png) |
+Browse the [sample collection](https://github.com/mkur/actionc/tree/main/samples) or start with a project.
 
-Browse the [sample collection on GitHub](https://github.com/mkur/actionc/tree/main/samples)
-or pick a project to explore.
-
-| Program | What to look for |
+| Topic | Programs |
 |---|---|
-| [Hello World](samples/hello-world.act) | A minimal text program |
-| [Atari Fuji](samples/atari-fuji-logo.act) | Drawing a logo with lines |
-| [Rainbow](samples/rainbow.act) | Changing colors as the screen is drawn |
-| [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) | Building animated trails with three screen buffers |
-| [Unlimited Bobs for VBXE](samples/vbxe/README.md#unlimited-bobs) | Drawing 15 patterns with the hardware blitter and playing stereo music |
-| [Mr. Robot](samples/mr-robot/README.md) | Joystick controls, collision detection and sound |
-| [TOMS Navigator](samples/tn/README.md) | A full two-panel file manager |
-| [VBXE ray tracers](samples/vbxe/README.md) | Lighting and reflections on a VBXE-equipped Atari or emulator |
+| Drawing and color | [Atari Fuji](samples/atari-fuji-logo.act) draws with lines. [Rainbow](samples/rainbow.act) changes colors as the screen is drawn. |
+| Animation | [Unlimited Bobs](samples/demoscene/unlimited-bobs.act) leaves trails across three screens. [Plasma](samples/demoscene/plasma.act) bends bands of color using sine tables. |
+| Games | [Mr. Robot](samples/mr-robot/README.md) combines joystick controls, collision detection and sound. |
+| Applications | [TOMS Navigator](samples/tn/README.md) manages files in two panels. |
+| VBXE graphics | [Unlimited Bobs for VBXE](samples/vbxe/README.md#unlimited-bobs) uses the hardware blitter. The [ray tracers](samples/vbxe/README.md#other-samples) calculate lighting and reflections. |
 
-## Compiling original Action! programs
+## Using original Action! sources
 
-For older sources that rely on the original compiler’s conventions, try
-`actionc --mode compatibility program.act`. This still builds a standalone
-program. Add `--runtime cart` if you want to use the Action! cartridge’s
-resident routines. See [build modes](USAGE.md#build-modes) and
-[runtimes](USAGE.md#runtimes).
+Try `actionc --mode compatibility program.act` for programs that rely on
+the original compiler’s conventions. The result still runs standalone.
+Add `--runtime cart` to use the Action! cartridge’s resident routines.
+See [build modes](USAGE.md#build-modes) and [runtimes](USAGE.md#runtimes).
 
-## Other targets and development
+## Development
 
-Experimental targets include the [65816](docs/MIR65816_EMISSION_CONTRACT.md),
-[Motorola 68000](docs/MIR68K_CHECKPOINT.md) and [Amiga](docs/AMIGA.md).
 The [developer guide](docs/DEVELOPMENT.md) covers building, testing and
-inspecting compiler output.
+inspecting compiler output. Experimental targets include the
+[65816](docs/MIR65816_EMISSION_CONTRACT.md),
+[Motorola 68000](docs/MIR68K_CHECKPOINT.md) and [Amiga](docs/AMIGA.md).
 
 ## License
 

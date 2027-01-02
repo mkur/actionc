@@ -135,6 +135,10 @@ def render(document, edition):
     )
     if html:
         return result.encode("utf-8")
+    return typeset(result.encode("utf-8"))
+
+
+def typeset(source, **options):
     font_paths = [str(MANUAL / "fonts")]
     families = {"sans": "Jost*", "serif": "Arvo"}
     if sys.platform == "darwin" and MAC_FONTS.is_dir():
@@ -144,19 +148,27 @@ def render(document, edition):
             families["sans"] = "Futura"
         if (MAC_FONTS / "Rockwell.ttc").is_file():
             families["serif"] = "Rockwell"
-    pdf, warnings = typst.compile_with_warnings(
-        result.encode("utf-8"), root=str(MANUAL),
+    data, warnings = typst.compile_with_warnings(
+        source, root=str(MANUAL), **options,
         font_paths=font_paths, ignore_system_fonts=True, sys_inputs=families,
     )
     if warnings:
         raise ValueError("\n".join(str(warning) for warning in warnings))
-    return pdf
+    return data
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["check", "html", "pdf", "all"])
+    parser.add_argument("command", choices=["check", "html", "pdf", "all", "banner"])
     command = parser.parse_args().command
+    if command in ("banner", "check"):
+        data = typeset((MANUAL / "templates/banner.typ").read_bytes(), format="png", ppi=144)
+        if command == "banner":
+            OUTPUT.mkdir(parents=True, exist_ok=True)
+            path = OUTPUT / "modern-action.png"
+            path.write_bytes(data)
+            print(path)
+            return
     document = assemble(MANUAL, revision())
     for edition in ("html", "pdf") if command in ("check", "all") else (command,):
         data = render(document, edition)

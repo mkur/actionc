@@ -1,11 +1,15 @@
 """Exercise the manual publisher with the same Pandoc reader used for the book."""
 
 import base64
+from html.parser import HTMLParser
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote, urlsplit
+
+import pypandoc
 
 import build
 
@@ -37,6 +41,35 @@ class ManualTests(unittest.TestCase):
         }
         for name, source in files.items():
             (self.root / name).write_bytes(source.replace("\n", eol).encode())
+
+    def test_landing_page_links_and_images(self):
+        # Check the rendered markup so reference links and the HTML cover count too.
+        links = []
+
+        class Reader(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                if tag in ("a", "img"):
+                    links.append(dict(attrs)["href" if tag == "a" else "src"])
+
+        source = build.ROOT / "README.md"
+        page = Reader()
+        page.feed(pypandoc.convert_file(
+            str(source), "html", format="gfm", extra_args=["--no-highlight"]
+        ))
+        page.close()
+        self.assertIn("docs/images/modern-action.png", links)
+        headings = {}
+        for link in links:
+            url = urlsplit(link)
+            if url.scheme:
+                continue
+            with self.subTest(link=link):
+                target = build.ROOT / unquote(url.path) if url.path else source
+                self.assertTrue(target.is_file(), link)
+                if url.fragment:
+                    if target not in headings:
+                        _, headings[target] = build.read_source(target, set())
+                    self.assertIn(unquote(url.fragment), headings[target])
 
     def test_links_and_listings_survive_both_host_line_endings(self):
         for eol in ("\n", "\r\n"):
