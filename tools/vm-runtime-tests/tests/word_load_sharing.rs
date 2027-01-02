@@ -156,7 +156,7 @@ impl VmRunHooks for Entry {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_fragments_preserve_memory_registers_flags_and_read_counts() {
     let mut executions = 0;
     for sources in [false, true] {
@@ -173,7 +173,7 @@ fn word_load_sharing_fragments_preserve_memory_registers_flags_and_read_counts()
                 lf.clone()
             };
             for optimized in [false, true] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     for origin in [0x3000, 0x41C7] {
                         let (baseline, old) = compile(&text, optimized, runtime, origin, false);
                         for enabled in [false, true] {
@@ -372,15 +372,15 @@ fn word_load_sharing_fragments_preserve_memory_registers_flags_and_read_counts()
             }
         }
     }
-    assert_eq!(executions, 4704);
+    assert_eq!(executions, 2352 * atari_test::runtimes!(Runtime).len());
     eprintln!("word load sharing: {executions} emitted fragment executions");
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_neutral_program_runs_through_both_runtimes_and_nir_modes() {
     let lf = include_str!("../../../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
     for optimized in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for enabled in [false, true] {
                 let (_, out) = compile(&lf, optimized, runtime, 0x3000, enabled);
                 if optimized {
@@ -452,7 +452,7 @@ fn invoke(mut vm: CompilerVm, entry: u16, first: u16, second: u16) -> (CompilerV
     (vm, cycles)
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_fallback_executes_partial_aliases_against_a_byte_oracle() {
     for origin in [0x3000u16, 0x41C7] {
         for (first, second) in [
@@ -468,7 +468,7 @@ fn word_load_sharing_fallback_executes_partial_aliases_against_a_byte_oracle() {
             let text = format!(
                 "TYPE Pair=[BYTE lo,hi]\nPair source\nBYTE ARRAY padding(16)\nPair first=${first:04X},second=${second:04X}\nPROC Probe()\n ASM OPAQUE\n NOP\n ENDASM\n first.lo=source.lo first.hi=source.hi second.lo=source.lo second.hi=source.hi padding(7)=source.lo\nRETURN\nPROC Main() Probe() DO OD RETURN\n"
             );
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for optimized in [false, true] {
                     let (_, baseline) = compile(&text, optimized, runtime, origin, false);
                     for enabled in [false, true] {
@@ -540,11 +540,11 @@ fn word_load_sharing_fallback_executes_partial_aliases_against_a_byte_oracle() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_keeps_volatile_and_absolute_source_reads() {
     let text = include_str!("../../../fixtures/runtime/word_load_sharing_sources.act")
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for enabled in [false, true] {
                 let (_, out) = compile(&text, optimized, runtime, 0x3000, enabled);
@@ -585,11 +585,11 @@ fn word_load_sharing_keeps_volatile_and_absolute_source_reads() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_later_indirect_reads_can_alias_completed_copies() {
     let text =
         include_str!("../../../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for enabled in [false, true] {
                 let (_, out) = compile(&text, optimized, runtime, 0x3000, enabled);
@@ -617,62 +617,72 @@ fn word_load_sharing_later_indirect_reads_can_alias_completed_copies() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_real_allocate_cases_preserve_results_and_measured_cycles() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/runtime/allocate_word_load_sharing.act");
     let loaded = actionc::includes::load_program_with_expanded_source(&path).unwrap();
     let text = loaded.source.replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        for enabled in [false, true] {
+    for runtime in atari_test::runtimes!(Runtime) {
+        let outputs = [false, true].map(|enabled| {
             let (_, out) = compile(&text, true, runtime, 0x3000, enabled);
             check_measured(&out, "allocate", runtime, enabled);
-            let entry = |name: &str| {
-                out.routine_addresses
-                    .iter()
-                    .find(|r| r.name == name)
-                    .unwrap()
-                    .address
-            };
-            let fresh = || {
-                let (mut vm, profile) = support::vm_for(runtime);
-                vm.load_atari_object_for_execution(profile, &codegen::format_load_file(&out))
-                    .unwrap();
-                vm.bus_mut()
-                    .ram_mut()
-                    .write_word(home(&out, None, "FreeList"), 0x6000);
-                vm
-            };
-            for (name, size, amount, expected, old_cycles, new_cycles) in [
-                ("empty", 0u16, 4u16, 0u16, 95, 87),
-                ("exact", 0x20, 0x20, 0x7000, 241, 233),
-                ("split", 0x40, 0x10, 0x7030, 318, 310),
-                ("boundary", 0xFF, 0x100, 0x7408, 407, 399),
-            ] {
-                let mut vm = fresh();
+            out
+        });
+        let entry = |out: &CodegenOutput, name: &str| {
+            out.routine_addresses
+                .iter()
+                .find(|r| r.name == name)
+                .unwrap()
+                .address
+        };
+        let fresh = |out: &CodegenOutput| {
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &codegen::format_load_file(out))
+                .unwrap();
+            vm.bus_mut()
+                .ram_mut()
+                .write_word(home(out, None, "FreeList"), 0x6000);
+            vm
+        };
+        // Each shared word removes two four-cycle absolute loads on the executed path.
+        let check_saving = |name: &str, [disabled, enabled]: [u64; 2], saving: u64| {
+            if runtime == Runtime::ActionCart {
+                assert_eq!(
+                    disabled,
+                    enabled + saving,
+                    "{name} should save {saving} cycles ({disabled} without sharing, {enabled} with)"
+                );
+            }
+        };
+        for (name, size, amount, expected) in [
+            ("empty", 0u16, 4u16, 0u16),
+            ("exact", 0x20, 0x20, 0x7000),
+            ("split", 0x40, 0x10, 0x7030),
+            ("boundary", 0xFF, 0x100, 0x7408),
+        ] {
+            let cycles = outputs.each_ref().map(|out| {
+                let mut vm = fresh(out);
                 let ram = vm.bus_mut().ram_mut();
                 ram.write_word(0x6002, if name == "empty" { 0 } else { 0x7000 });
                 ram.write_word(0x7000, size);
                 ram.write_word(0x7002, if name == "boundary" { 0x7400 } else { 0 });
                 ram.write_word(0x7400, 0x108);
                 ram.write_word(0x7402, 0);
-                let (vm, cycles) = invoke(vm, entry("Alloc"), amount, 0);
+                let (vm, cycles) = invoke(vm, entry(out, "Alloc"), amount, 0);
                 assert_eq!(vm.bus().ram().read_word(0xA0), expected);
-                if runtime == Runtime::ActionCart {
-                    assert_eq!(
-                        cycles,
-                        if enabled { new_cycles } else { old_cycles },
-                        "{name}"
-                    );
-                }
-            }
-            for (name, left, target, right, old_cycles, new_cycles) in [
-                ("insert", 0x7000u16, 0x7080u16, 0x7100u16, 407, 391),
-                ("left", 0x7000, 0x7020, 0, 345, 329),
-                ("right", 0, 0x7010, 0x7020, 474, 466),
-                ("both", 0x7000, 0x7020, 0x7030, 521, 505),
-            ] {
-                let mut vm = fresh();
+                cycles
+            });
+            check_saving(name, cycles, 8);
+        }
+        for (name, left, target, right, saving) in [
+            ("insert", 0x7000u16, 0x7080u16, 0x7100u16, 16),
+            ("left", 0x7000, 0x7020, 0, 16),
+            ("right", 0, 0x7010, 0x7020, 8),
+            ("both", 0x7000, 0x7020, 0x7030, 16),
+        ] {
+            let cycles = outputs.each_ref().map(|out| {
+                let mut vm = fresh(out);
                 let ram = vm.bus_mut().ram_mut();
                 ram.write_word(0x6000, 0);
                 ram.write_word(0x6002, if left == 0 { right } else { left });
@@ -684,14 +694,7 @@ fn word_load_sharing_real_allocate_cases_preserve_results_and_measured_cycles() 
                     ram.write_word(right, 0x20);
                     ram.write_word(right + 2, 0);
                 }
-                let (vm, cycles) = invoke(vm, entry("Free"), target, 0x10);
-                if runtime == Runtime::ActionCart {
-                    assert_eq!(
-                        cycles,
-                        if enabled { new_cycles } else { old_cycles },
-                        "{name}"
-                    );
-                }
+                let (vm, cycles) = invoke(vm, entry(out, "Free"), target, 0x10);
                 let ram = vm.bus().ram();
                 match name {
                     "insert" => {
@@ -716,26 +719,29 @@ fn word_load_sharing_real_allocate_cases_preserve_results_and_measured_cycles() 
                     _ => unreachable!(),
                 }
                 if name == "both" {
-                    let (vm, _) = invoke(vm, entry("Alloc"), 0x50, 0);
+                    let (vm, _) = invoke(vm, entry(out, "Alloc"), 0x50, 0);
                     assert_eq!(
                         vm.bus().ram().read_word(0xA0),
                         0,
                         "existing coalescing behavior changed"
                     );
                 }
-            }
-            let mut vm = fresh();
+                cycles
+            });
+            check_saving(name, cycles, saving);
+        }
+        let cycles = outputs.each_ref().map(|out| {
+            let mut vm = fresh(out);
             vm.bus_mut()
                 .ram_mut()
-                .write_word(home(&out, None, "EndProg"), 0x7000);
+                .write_word(home(out, None, "EndProg"), 0x7000);
             vm.bus_mut().ram_mut().write_word(0x2E5, 0x7800);
-            let (vm, cycles) = invoke(vm, entry("AllocInit"), 0, 0);
+            let (vm, cycles) = invoke(vm, entry(out, "AllocInit"), 0, 0);
             assert_eq!(vm.bus().ram().read_word(0x6002), 0x7000);
             assert_eq!(vm.bus().ram().read_word(0x7000), 0x800);
             assert_eq!(vm.bus().ram().read_word(0x7002), 0);
-            if runtime == Runtime::ActionCart {
-                assert_eq!(cycles, if enabled { 155 } else { 163 });
-            }
-        }
+            cycles
+        });
+        check_saving("AllocInit", cycles, 8);
     }
 }

@@ -253,7 +253,6 @@ impl<'snapshot, 'routine> PreHomeRewriteContext<'snapshot, 'routine> {
         }
         let definitions = match self
             .snapshot
-            .reaching_definitions()
             .definitions_reaching_site(usage.site, lane)
         {
             Ok(definitions) => definitions,
@@ -293,7 +292,6 @@ impl<'snapshot, 'routine> PreHomeRewriteContext<'snapshot, 'routine> {
     ) -> MirProof<()> {
         match self
             .snapshot
-            .reaching_definitions()
             .definition_reaches_use(definition, usage)
         {
             Ok(true) => MirProof::Proven(()),
@@ -435,7 +433,6 @@ impl<'snapshot, 'routine> PreHomeRewriteContext<'snapshot, 'routine> {
         }
         let available = self
             .snapshot
-            .reaching_definitions()
             .value_available_at(definition, point.site);
         match available {
             Ok(true)
@@ -472,7 +469,6 @@ impl<'snapshot, 'routine> PreHomeRewriteContext<'snapshot, 'routine> {
         for usage in self.snapshot.use_def().uses_of_lane(definition.lane) {
             let reaches = self
                 .snapshot
-                .reaching_definitions()
                 .definition_reaches_use(definition, *usage);
             match reaches {
                 Ok(false) => continue,

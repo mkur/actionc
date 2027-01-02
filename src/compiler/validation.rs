@@ -243,6 +243,10 @@ fn collect_standalone_call_diagnostics(call: &SemCall, diagnostics: &mut Vec<Dia
 
 fn collect_standalone_expr_diagnostics(expr: &SemExpr, diagnostics: &mut Vec<Diagnostic>) {
     match &expr.kind {
+        SemExprKind::Prepared { statements: body, value } => {
+            collect_standalone_stmt_list_diagnostics(body, diagnostics);
+            collect_standalone_expr_diagnostics(value, diagnostics);
+        }
         SemExprKind::IfValue(selection) => {
             for expr in selection.expressions() {
                 collect_standalone_expr_diagnostics(expr, diagnostics);

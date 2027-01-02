@@ -2,8 +2,17 @@ use actionc::{
     compiler::Runtime,
     mir6502::{self, Mir6502Config},
 };
+#[atari_test::case]
+fn callee_entry_flags_baseline_matches_modes_and_origins_standalone() {
+    check_callee_entry_flags_baseline_matches_modes_and_origins(&[Runtime::Standalone]);
+}
+
 #[test]
-fn callee_entry_flags_baseline_matches_modes_runtimes_and_origins() {
+fn callee_entry_flags_baseline_matches_modes_and_origins_cartridge() {
+    check_callee_entry_flags_baseline_matches_modes_and_origins(&[Runtime::ActionCart]);
+}
+
+fn check_callee_entry_flags_baseline_matches_modes_and_origins(runtimes: &[Runtime]) {
     assert!(!Mir6502Config::default().enable_precise_callee_entry_flags);
     assert!(Mir6502Config::optimized().enable_precise_callee_entry_flags);
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -20,7 +29,7 @@ fn callee_entry_flags_baseline_matches_modes_runtimes_and_origins() {
     ));
     let opt = actionc::nir::optimize_program(&raw).unwrap();
     for (optimized, nir) in [(false, &raw), (true, &opt)] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for &rt in runtimes {
             for origin in [0x3000, 0x41C7] {
                 let config = Mir6502Config {
                     // Keep the store/reload in Forward so this measures flag-based forwarding.

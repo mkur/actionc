@@ -1,0 +1,3 @@
+case,goal,occupied_end,materializations,form_selection_passes,routines_lowered,prefix_hits,prefix_executions,selector_measurement_requests,selector_measurement_hits,selection_winner_reuses,winner_cost_reuses,emission_invocations,layout_solves,layout_iterations,relaxation_iterations,sizing_walks,byte_encodings,code_regions_visited,proof_replays,fallbacks
+tn-standalone,O2,23218,3,3,291,66,225,52,36,8,0,24,24,48,144,144,24,85680,22,0
+robot-full,O2,37806,10,10,1010,581,429,82,56,8,5,44,44,88,364,376,44,432669,31,0

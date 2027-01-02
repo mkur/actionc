@@ -12,9 +12,9 @@ fn lower(source: &str) -> actionc::nir::NirProgram {
     actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_copy_preserves_two_reads_and_wraps_before_the_base_addition() {
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for rt in atari_test::runtimes!(Runtime) {
         let cases = (-3i8..=3)
             .map(|steps| (OptimizationGoal::Size, steps))
             .chain([

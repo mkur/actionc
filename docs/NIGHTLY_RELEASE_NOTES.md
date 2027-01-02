@@ -3,6 +3,17 @@
 This is an automated development build from the latest tested commit on
 `main`. Nightly behavior and compiler output may change without notice.
 
+## Atari demos
+
+Load an individual `.xex` on your Atari or in an emulator, or download
+`actionc-demos.zip` for the whole collection. These are standalone builds.
+Disable BASIC and enable VBXE FX 1.2x for Spheres. The
+[demo table](https://github.com/mkur/actionc/blob/nightly/README.md#run-a-demo)
+links each download to its source. The [nightly source tree](https://github.com/mkur/actionc/tree/nightly)
+includes the demos, build tools and Action! runtime sources.
+
+## Compiler downloads
+
 The release provides separate archives for:
 
 - Linux x86-64;

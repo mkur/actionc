@@ -13,8 +13,13 @@ use std::{collections::BTreeMap, ops::Range};
 
 /// Residence can analyze the direct lanes of this operation. Its pointee
 /// still requires the independent physical proof at selection and emission.
-pub(super) fn writes_home_pointee(op: &MirOp) -> bool {
-    writes_ordinary_pointee(op) || is_subtraction(op)
+pub(super) fn writes_home_pointee(routine: &MirRoutine, op: &MirOp) -> bool {
+    writes_ordinary_pointee(op)
+        || is_subtraction(op)
+        || matches!(op,
+            MirOp::Store {
+                dst: MirAddr::AbsoluteIndexedX { base } | MirAddr::AbsoluteIndexedY { base }, ..
+            } if physical::inline_array_base(routine, base))
 }
 
 fn is_subtraction(op: &MirOp) -> bool {

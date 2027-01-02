@@ -8,9 +8,10 @@ const INTERNAL_SYSLIB_MODULE: &str = "ACTION.RUNTIME.SYSLIB";
 
 pub(crate) fn generate_semir_standalone_profile_at_origin(
     semir: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
+    let origin = origin.into();
     let program_entry = semir
         .program_entry_routine()
         .map(|routine| routine.symbol.name.clone());
@@ -233,7 +234,7 @@ pub(crate) fn has_cart_runtime_extensions(
 
 pub(crate) fn generate_semir_cart_profile_at_origin(
     semir: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
     let program_entry = semir
@@ -762,7 +763,7 @@ fn rewrite_item_names(item: &mut Item, replacements: &BTreeMap<String, String>) 
             rewrite_stmt_list_names(&mut routine.body, replacements);
         }
         Item::Statement(stmt) => rewrite_stmt_names(stmt, replacements),
-        Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
+        Item::Generator(_) | Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
     }
 }
 
@@ -780,6 +781,7 @@ fn rewrite_decl_names(decl: &mut Decl, replacements: &BTreeMap<String, String>) 
                 TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                     for field in &mut alternative.fields { rewrite_var_names(field, replacements); }
                 },
+                TypeDefinition::Alias(_) => {},
                 TypeDefinition::Enum(members) => for member in members {
                     if let Some(value) = &mut member.value { rewrite_expr_names(value, replacements); }
                 },
@@ -812,6 +814,7 @@ fn rewrite_stmt_list_names(statements: &mut [Stmt], replacements: &BTreeMap<Stri
 
 fn rewrite_stmt_names(stmt: &mut Stmt, replacements: &BTreeMap<String, String>) {
     match stmt {
+        Stmt::Handler { body, .. } => rewrite_stmt_names(body, replacements),
         Stmt::Let { value, .. } => rewrite_expr_names(value, replacements),
         Stmt::Case { selector, arms, .. } => {
             rewrite_expr_names(selector, replacements);
@@ -841,7 +844,7 @@ fn rewrite_stmt_names(stmt: &mut Stmt, replacements: &BTreeMap<String, String>) 
             rewrite_expr_names(target, replacements);
             rewrite_expr_names(value, replacements);
         }
-        Stmt::Call { expr, .. } => rewrite_expr_names(expr, replacements),
+        Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => rewrite_expr_names(expr, replacements),
         Stmt::MachineBlock { items, .. } => rewrite_machine_items(items, replacements),
         Stmt::InlineAsm { program, .. } => {
             rewrite_machine_items(&mut program.items, replacements);
@@ -918,7 +921,7 @@ fn rewrite_expr_names(expr: &mut Expr, replacements: &BTreeMap<String, String>) 
                 }
             }
         }
-        ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
             rewrite_expr_names(expr, replacements)
         }
         ExprKind::Binary { left, right, .. } => {
@@ -939,7 +942,7 @@ fn rewrite_expr_names(expr: &mut Expr, replacements: &BTreeMap<String, String>) 
         ExprKind::Missing
         | ExprKind::Raw
         | ExprKind::CurrentLocation
-        | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -985,7 +988,7 @@ fn collect_item_names(item: &Item, candidates: &BTreeSet<String>, output: &mut B
             collect_stmt_list_names(&routine.body, candidates, output);
         }
         Item::Statement(stmt) => collect_stmt_names(stmt, candidates, output),
-        Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
+        Item::Generator(_) | Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
     }
 }
 
@@ -1003,6 +1006,7 @@ fn collect_decl_names(decl: &Decl, candidates: &BTreeSet<String>, output: &mut B
                 TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                     for field in &alternative.fields { collect_var_names(field, candidates, output); }
                 },
+                TypeDefinition::Alias(_) => {},
                 TypeDefinition::Enum(members) => for member in members {
                     if let Some(value) = &member.value { collect_expr_names(value, candidates, output); }
                 },
@@ -1039,6 +1043,7 @@ fn collect_stmt_list_names(
 
 fn collect_stmt_names(stmt: &Stmt, candidates: &BTreeSet<String>, output: &mut BTreeSet<String>) {
     match stmt {
+        Stmt::Handler { body, .. } => collect_stmt_names(body, candidates, output),
         Stmt::Let { value, .. } => collect_expr_names(value, candidates, output),
         Stmt::Case { selector, arms, .. } => {
             collect_expr_names(selector, candidates, output);
@@ -1068,7 +1073,7 @@ fn collect_stmt_names(stmt: &Stmt, candidates: &BTreeSet<String>, output: &mut B
             collect_expr_names(target, candidates, output);
             collect_expr_names(value, candidates, output);
         }
-        Stmt::Call { expr, .. } => collect_expr_names(expr, candidates, output),
+        Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => collect_expr_names(expr, candidates, output),
         Stmt::MachineBlock { items, .. } => collect_machine_names(items, candidates, output),
         Stmt::InlineAsm { program, .. } => {
             collect_machine_names(&program.items, candidates, output)
@@ -1137,7 +1142,7 @@ fn collect_expr_names(expr: &Expr, candidates: &BTreeSet<String>, output: &mut B
                 }
             }
         }
-        ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
             collect_expr_names(expr, candidates, output)
         }
         ExprKind::Binary { left, right, .. } => {
@@ -1158,7 +1163,7 @@ fn collect_expr_names(expr: &Expr, candidates: &BTreeSet<String>, output: &mut B
         ExprKind::Missing
         | ExprKind::Raw
         | ExprKind::CurrentLocation
-        | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)

@@ -1,7 +1,7 @@
 #[path = "support/variant_values.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn documented_union_sample_matches_printed_values_in_all_public_atari_lanes() {
     let capture = "CARD ARRAY captured=$600 BYTE count=$620\nPROC Capture(CARD value) captured(count)=value count==+1 RETURN\n";
     let source = include_str!("../../../samples/union-views.act")

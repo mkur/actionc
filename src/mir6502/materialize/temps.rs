@@ -1387,7 +1387,7 @@ pub(super) fn materialize_terminator(
         }
         MirCond::BoolValue(MirValue::Def(MirDef::VTemp(id))) => {
             if let Some((op_index, op)) = ops.iter().enumerate().next_back()
-                && let Some(flag_test) = compare_temp_flag_test(op, *id)
+                && let Some((flag_test, _)) = compare_temp_branch_plan(op, *id)
             {
                 return MirTerminator::Branch {
                     cond: MirCond::FusedCompare {
@@ -1472,7 +1472,9 @@ pub(super) fn materialize_fused_compare_dest(
     }
 }
 
-fn compare_temp_flag_test(op: &MirOp, expected: MirTempId) -> Option<MirFlagTest> {
+pub(super) fn compare_temp_branch_plan(
+    op: &MirOp, expected: MirTempId,
+) -> Option<(MirFlagTest, Option<(MirCompareOp, MirValue)>)> {
     match op {
         MirOp::Compare {
             dst: MirCondDest::Temp(actual),
@@ -1481,25 +1483,25 @@ fn compare_temp_flag_test(op: &MirOp, expected: MirTempId) -> Option<MirFlagTest
             width: MirWidth::Byte,
             signed: false,
             ..
-        } if *actual == expected => compare_branch_plan(*op, right).map(|(test, _)| test),
+        } if *actual == expected => compare_branch_plan(*op, right),
         MirOp::CompareIndirectBytes {
             dst: MirCondDest::Temp(actual),
             op,
             signed: false,
             ..
-        } if *actual == expected => indirect_compare_flag_test(*op),
+        } if *actual == expected => Some((indirect_compare_flag_test(*op)?, None)),
         MirOp::CompareDirectIndexedBytes {
             dst: MirCondDest::Temp(actual),
             op,
             signed: false,
             ..
-        } if *actual == expected => indirect_compare_flag_test(*op),
+        } if *actual == expected => Some((indirect_compare_flag_test(*op)?, None)),
         MirOp::CompareIndirectWords {
             dst: MirCondDest::Temp(actual),
             op,
             signed: false,
             ..
-        } if *actual == expected => indirect_word_compare_flag_test(*op),
+        } if *actual == expected => Some((indirect_word_compare_flag_test(*op)?, None)),
         _ => None,
     }
 }

@@ -5,7 +5,7 @@
 ; soft golden highlight.
 MODULE SPHERES_PALETTE
 
-USE ATARI.VBXE
+USE ATARI.VBXE.SR320 AS Display
 
 BYTE FUNC Blend(BYTE lo,hi,pos,span)
   CARD value
@@ -16,17 +16,10 @@ BYTE FUNC Blend(BYTE lo,hi,pos,span)
   value=value/span
 RETURN(lo+BYTE(value))
 
-PROC SetColor(BYTE index,red,green,blue)
-  VBXE.Write(VBXE.REG_CSEL,index)
-  VBXE.Write(VBXE.REG_CR,red)
-  VBXE.Write(VBXE.REG_CG,green)
-  VBXE.Write(VBXE.REG_CB,blue)
-RETURN
-
 PUBLIC PROC Install()
   BYTE color,pos,red,green,blue
 
-  VBXE.Write(VBXE.REG_PSEL,VBXE.PALETTE_1)
+  Display.SelectColor(0)
   color=0
   DO
     IF color<64 THEN
@@ -55,7 +48,7 @@ PUBLIC PROC Install()
       blue=Blend(54,174,pos,63)
     FI
 
-    SetColor(color,red,green,blue)
+    Display.RGB(red,green,blue)
     color==+1
   UNTIL color=0
   OD

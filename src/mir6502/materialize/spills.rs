@@ -9,8 +9,8 @@ use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::analysis::storage_ownership::{StorageOwnership, StorageRole};
 use crate::mir6502::ir::{
     MirAddr, MirBlock, MirBlockId, MirByteIndexedSource, MirCallTarget, MirDef, MirFixedZpSlot,
-    MirMem, MirOp, MirRegisterSet, MirRoutine, MirSpillId, MirTerminator, MirValue, MirZpSlot,
-    RoutineId,
+    MirMem, MirOp, MirRegisterSet, MirRoutine, MirSpillId, MirTerminator, MirValue, MirZpAllocation,
+    MirZpSlot, RoutineId,
 };
 use crate::mir6502::rewrite::context::{MirExitStateChange, PostHomeRewriteContext};
 use crate::mir6502::rewrite::plan::MirPostHomeRewritePlan;
@@ -1655,14 +1655,18 @@ fn op_may_write_fixed_pair(op: &MirOp, fixed_lo: MirFixedZpSlot) -> bool {
 pub(super) fn lower_block_local_byte_spills_to_zero_page(
     program: &mut MirProgram,
 ) -> BTreeMap<RoutineId, BTreeMap<MirSpillId, MirZpSlot>> {
-    lower_block_local_byte_spills_to_zero_page_traced(program, &crate::mir6502::trace::Trace::disabled())
+    let slots = source_zero_page_slots(program);
+    lower_block_local_byte_spills_to_zero_page_traced(
+        program, &slots, &Default::default(), &crate::mir6502::trace::Trace::disabled(),
+    )
 }
 
 pub(super) fn lower_block_local_byte_spills_to_zero_page_traced(
     program: &mut MirProgram,
+    source_zero_page: &[MirFixedZpSlot],
+    reservations: &SpillReservations,
     trace: &crate::mir6502::trace::Trace,
 ) -> BTreeMap<RoutineId, BTreeMap<MirSpillId, MirZpSlot>> {
-    let source_zero_page = source_zero_page_slots(program);
     let ownership = std::cell::LazyCell::new(|| StorageOwnership::new(program));
     let candidates: Vec<_> = program
         .routines
@@ -1681,17 +1685,7 @@ pub(super) fn lower_block_local_byte_spills_to_zero_page_traced(
         .collect();
     let mut remaps = BTreeMap::new();
     for (routine, mut intervals) in program.routines.iter_mut().zip(candidates) {
-        let mut used = [false; 256];
-        for fixed in &source_zero_page {
-            used[fixed.0 as usize] = true;
-        }
-        for fixed in &routine.frame.fixed_zero_page {
-            used[fixed.0 as usize] = true;
-        }
-        for allocation in &routine.frame.zero_page_allocations {
-            mark_zp_range(&mut used, allocation.start.0, allocation.size);
-        }
-
+        let mut available = reservations.available(routine, source_zero_page);
         let mut next_virtual_slot = routine
             .frame
             .virtual_zero_page
@@ -1715,13 +1709,17 @@ pub(super) fn lower_block_local_byte_spills_to_zero_page_traced(
             {
                 continue;
             }
-            let Some(start) = find_zp_range(&used, 0xE0, 0xEF, 1) else {
-                break;
-            };
-            mark_zp_range(&mut used, start, 1);
+            let Some(start) = available.next() else { break };
             let slot = MirZpSlot(next_virtual_slot);
             next_virtual_slot = next_virtual_slot.saturating_add(1);
             routine.frame.virtual_zero_page.push(slot);
+            // Bind the exact byte now. A previously occupied lower byte may
+            // have become free since the scheduler published this routine.
+            routine.frame.zero_page_allocations.push(MirZpAllocation {
+                slot,
+                start: MirFixedZpSlot(start),
+                size: 1,
+            });
             remap.insert(interval.spill, slot);
         }
 

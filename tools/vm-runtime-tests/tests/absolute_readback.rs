@@ -36,9 +36,9 @@ const SOURCE: &str = "BYTE FUNC Probe()\n\
 PROC Main()\n\
  Probe()\n";
 
-#[test]
+#[atari_test::case]
 fn absolute_write_probes_read_back_ram_and_rom_through_actual_emission() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for readonly in [false, true] {
             let address = if readonly { 0xBFFA } else { 0x6000 };
             for origin in [0x3000, 0x41C7] {

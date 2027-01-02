@@ -43,10 +43,10 @@ fn assert_parameter(listing: &str, label: &str, directive: &str, name: &str) {
     assert!(lines[at + 1].ends_with(&format!(" {name}")), "{listing}");
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_descriptors_and_parameter_storage_are_typed_and_named() {
     for mode in MODES {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let compiled = compile_file(
                     fixture(),
@@ -98,7 +98,7 @@ fn sargs_descriptors_and_parameter_storage_are_typed_and_named() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn long_parameter_labels_keep_payload_comments_aligned_with_lf_and_crlf() {
     let temp = TestDir::new();
     let source = std::fs::read_to_string(fixture())
@@ -134,7 +134,7 @@ fn long_parameter_labels_keep_payload_comments_aligned_with_lf_and_crlf() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_overrides_are_recognized_by_binding_instead_of_implementation_name() {
     let temp = TestDir::new();
     let source = std::fs::read_to_string(fixture()).unwrap();
@@ -146,7 +146,7 @@ fn sargs_overrides_are_recognized_by_binding_instead_of_implementation_name() {
     let path = temp.0.join("overridden.act");
     std::fs::write(&path, format!("{helper}{source}")).unwrap();
     for mode in MODES {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let listing =
                 compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime))
                     .unwrap()
@@ -193,7 +193,7 @@ impl Drop for TestDir {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn modern_capture_keeps_inline_parameter_names_and_decodes_the_continuation() {
     let path = fixture().with_file_name("mads_generated_capture.act");
     for origin in [0x3000, 0x30fe, 0x41c7] {

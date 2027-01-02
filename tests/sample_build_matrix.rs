@@ -22,6 +22,7 @@ struct BuildCase {
     module_paths: Vec<&'static str>,
     required_segment_start: Option<u16>,
     forbidden_ranges: Vec<(u16, u16)>,
+    data_segments: &'static [(u16, u16)],
     program_range: Option<(u16, u16)>,
 }
 
@@ -52,6 +53,7 @@ fn release(mode: CompileMode, runtime: Runtime) -> BuildCase {
         module_paths: Vec::new(),
         required_segment_start: None,
         forbidden_ranges: Vec::new(),
+        data_segments: &[],
         program_range: None,
     }
 }
@@ -72,6 +74,11 @@ impl BuildCase {
 
     fn requiring_segment_start(mut self, address: u16) -> Self {
         self.required_segment_start = Some(address);
+        self
+    }
+
+    fn with_data(mut self, segments: &'static [(u16, u16)]) -> Self {
+        self.data_segments = segments;
         self
     }
 
@@ -154,14 +161,45 @@ fn sample_catalog() -> Vec<SampleSpec> {
     use CompileMode::{Compatibility, Optimized};
     use Runtime::{ActionCart, Standalone};
 
+    const PLASMA_DATA: &[(u16, u16)] = &[
+        (0x5000, 0x51E6),
+        (0x5400, 0x55E6),
+        (0x6000, 0x60FF),
+        (0x6100, 0x61FF),
+        (0x6200, 0x62FF),
+        (0x6400, 0x64FF),
+    ];
+    const BOBS_DATA: &[(u16, u16)] = &[
+        (0x7000, 0x70CC),
+        (0x7100, 0x727F),
+        (0x7400, 0x74CC),
+        (0x7800, 0x78CC),
+        (0x7C00, 0x7CFF),
+        (0x7D00, 0x7DFF),
+        (0x7E00, 0x7EFF),
+        (0x7F00, 0x7FFF),
+    ];
+
     vec![
+        executable(
+            "samples/graphics/koala/high-level.act",
+            vec![release(Optimized, ActionCart), release(Optimized, Standalone),
+                experimental(ActionCart), experimental(Standalone)],
+        ),
+        dependency(
+            "samples/graphics/koala/koala.act",
+            &["samples/graphics/koala/high-level.act"],
+        ),
+        executable(
+            "samples/graphics/koala/viewer.act",
+            vec![release(Optimized, ActionCart), release(Optimized, Standalone),
+                experimental(ActionCart), experimental(Standalone)],
+        ),
         executable(
             "samples/graphics/mandelbrot/mbfixed-vbxe.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -391,20 +429,62 @@ fn sample_catalog() -> Vec<SampleSpec> {
                     .avoiding(0x8000, 0x9FFF),
             ],
         ),
+        SampleSpec {
+            path: "samples/demoscene/kefrens.act",
+            role: SampleRole::Executable {
+                builds: vec![
+                    experimental(ActionCart).avoiding(0x5000, 0x5FFF)
+                        .with_data(&[(0x5000, 0x5125), (0x5500, 0x55FF), (0x5700, 0x57FF)]),
+                    experimental(Standalone).avoiding(0x5000, 0x5FFF)
+                        .with_data(&[(0x5000, 0x5125), (0x5500, 0x55FF), (0x5700, 0x57FF)]),
+                ],
+                mir6502_only_reason: Some(
+                    "The Action! raster loop must paint each stroke during the repeated scanline.",
+                ),
+            },
+        },
         executable(
             "samples/demoscene/plasma.act",
-            vec![release(Optimized, ActionCart), experimental(ActionCart)],
+            [
+                release(Optimized, ActionCart),
+                release(Optimized, Standalone),
+                experimental(ActionCart),
+                experimental(Standalone),
+            ]
+            .into_iter()
+            .map(|build| build.avoiding(0x5000, 0x64FF).with_data(PLASMA_DATA))
+            .collect(),
         ),
         executable(
             "samples/demoscene/unlimited-bobs.act",
+            [release(Optimized, Standalone), experimental(Standalone)]
+                .into_iter()
+                .map(|build| {
+                    build
+                        .requiring_segment_start(0x8000)
+                        .fitting_in(0x7000, 0xBFFF)
+                        .with_data(BOBS_DATA)
+                })
+                .collect(),
+        ),
+        executable(
+            "samples/demoscene/unlimited-bobs-vbxe.act",
             vec![
-                release(Optimized, Standalone)
-                    .requiring_segment_start(0x8000)
-                    .fitting_in(0x8000, 0xBFFF),
-                experimental(Standalone)
-                    .requiring_segment_start(0x8000)
-                    .fitting_in(0x8000, 0xBFFF),
+                release_with_module_path(Optimized, Standalone, "samples")
+                    .requiring_segment_start(0x2000)
+                    .fitting_in(0x2000, 0x9BFF),
+                experimental_with_module_path(Standalone, "samples")
+                    .requiring_segment_start(0x2000)
+                    .fitting_in(0x2000, 0x9BFF),
             ],
+        ),
+        dependency(
+            "samples/demoscene/unlimited-bobs-vbxe-tracks.inc",
+            &["samples/demoscene/unlimited-bobs-vbxe.act"],
+        ),
+        dependency(
+            "samples/music/spaceship505.act",
+            &["samples/demoscene/unlimited-bobs-vbxe.act"],
         ),
         executable(
             "samples/graphics/fedora.act",
@@ -484,6 +564,46 @@ fn sample_catalog() -> Vec<SampleSpec> {
                 experimental(ActionCart),
                 experimental(Standalone),
             ],
+        ),
+        SampleSpec {
+            path: "samples/option-result/main.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "The generic option operations require modern Atari MIR6502.",
+                ),
+            },
+        },
+        SampleSpec {
+            path: "samples/option-result/score.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "Option propagation and generic callbacks require modern Atari MIR6502.",
+                ),
+            },
+        },
+        SampleSpec {
+            path: "samples/option-result/stack.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "The generic stack and option operations require modern Atari MIR6502.",
+                ),
+            },
+        },
+        SampleSpec {
+            path: "samples/generic-routines/game.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "Generic routines and constant parameters require modern Atari MIR6502.",
+                ),
+            },
+        },
+        dependency(
+            "samples/generic-routines/stacks.act",
+            &["samples/generic-routines/game.act"],
         ),
         executable(
             "samples/generic-types.act",
@@ -688,9 +808,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/gradient.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -700,9 +819,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/raytracer/fuji/fuji_raytracer.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -723,9 +841,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/raytracer/neon/neon_raytracer.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -746,9 +863,8 @@ fn sample_catalog() -> Vec<SampleSpec> {
         executable(
             "samples/vbxe/raytracer/spheres/spheres_raytracer.act",
             vec![
-                release_with_module_path(Optimized, Standalone, "samples/vbxe")
-                    .avoiding(0xA000, 0xBFFF),
-                experimental_with_module_path(Standalone, "samples/vbxe").avoiding(0xA000, 0xBFFF),
+                release(Optimized, Standalone).avoiding(0xA000, 0xBFFF),
+                experimental(Standalone).avoiding(0xA000, 0xBFFF),
             ],
         ),
         dependency(
@@ -766,16 +882,6 @@ fn sample_catalog() -> Vec<SampleSpec> {
         amiga("samples/amiga/integer-array.act"),
         amiga("samples/amiga/insertsort.act"),
         amiga("samples/amiga/division-zero.act"),
-        dependency(
-            "samples/vbxe/shared/screen.act",
-            &[
-                "samples/vbxe/gradient.act",
-                "samples/graphics/mandelbrot/mbfixed-vbxe.act",
-                "samples/vbxe/raytracer/fuji/fuji_raytracer.act",
-                "samples/vbxe/raytracer/neon/neon_raytracer.act",
-                "samples/vbxe/raytracer/spheres/spheres_raytracer.act",
-            ],
-        ),
     ]
 }
 
@@ -987,12 +1093,12 @@ fn amiga_sample_builds_produce_relocatable_executables() {
     assert_eq!(count, 4);
 }
 
-#[test]
+#[atari_test::case]
 fn release_sample_builds_produce_valid_load_files() {
     run_build_matrix(BuildTier::Release);
 }
 
-#[test]
+#[atari_test::case]
 fn advertised_mir6502_sample_builds_produce_valid_load_files() {
     run_build_matrix(BuildTier::Experimental);
 }
@@ -1006,6 +1112,9 @@ fn run_build_matrix(tier: BuildTier) {
             continue;
         };
         for build in builds.iter().filter(|build| build.tier == tier) {
+            if atari_test::standalone_only!() && build.runtime != Runtime::Standalone {
+                continue;
+            }
             let description = build_description(spec.path, build);
             let mut options = CompileOptions::for_mode(build.mode).with_runtime(build.runtime);
             if let Some(origin) = build.origin {
@@ -1102,10 +1211,17 @@ fn validate_compiled_program(compiled: &CompiledProgram, build: &BuildCase) -> R
             "no program segment starts at required address ${required_start:04X}"
         ));
     }
+    if !build.data_segments.is_empty() {
+        let extra = program_segments.iter().skip(1).map(|s| (s.start,s.end)).collect::<Vec<_>>();
+        if extra != build.data_segments {
+            return Err(format!("unexpected data load ranges {extra:04X?}"));
+        }
+    }
     for &(forbidden_start, forbidden_end) in &build.forbidden_ranges {
-        if let Some(segment) = program_segments
-            .iter()
-            .find(|segment| segment.overlaps(forbidden_start, forbidden_end))
+        if let Some((_, segment)) = program_segments
+            .iter().enumerate()
+            .find(|(i, segment)| segment.overlaps(forbidden_start, forbidden_end)
+                && (*i == 0 || !build.data_segments.contains(&(segment.start, segment.end))))
         {
             return Err(format!(
                 "segment ${:04X}-${:04X} overlaps forbidden range ${forbidden_start:04X}-${forbidden_end:04X}",

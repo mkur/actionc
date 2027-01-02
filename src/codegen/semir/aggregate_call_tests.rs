@@ -7,7 +7,7 @@ fn options() -> SemanticOptions {
     options
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_parameter_addresses_refer_to_mutable_callee_copies() {
     let source = r#"
 TYPE Pair=[BYTE x,y]
@@ -30,7 +30,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_calls_copy_parameters_and_return_independent_values() {
     let source = r#"
 TYPE Pair=[BYTE x CARD y]
@@ -61,7 +61,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_argument_capture_precedes_later_effects() {
     let source = r#"
 TYPE Pair=[BYTE x,y]
@@ -85,7 +85,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_variant_producers_ignored_results_and_case_consumers() {
     let source = r#"
 TYPE Event=VARIANT [NONE KEY [BYTE code]]
@@ -128,7 +128,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_assignment_captures_destination_before_result_call() {
     let source = r#"
 TYPE Buffer=[BYTE ARRAY data(8)]

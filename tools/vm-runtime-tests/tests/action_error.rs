@@ -63,11 +63,11 @@ fn check_cartridge_error(code: u8) {
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn nested_cio_preserves_a_word_across_success_and_returning_error() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (pointer, opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "opcode=$4C"),
             Runtime::Standalone => ("$000A", ""),
@@ -115,7 +115,7 @@ fn nested_cio_preserves_a_word_across_success_and_returning_error() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn nested_character_input_changes_the_result_only_when_called() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
 
@@ -129,7 +129,7 @@ fn nested_character_input_changes_the_result_only_when_called() {
          CARD FUNC Across(CARD keep) Forward() RETURN(keep+1)
          PROC Main() result=Across($1234) DO OD",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let image = compile_file(&source.0, &CompileOptions::for_mode(CompileMode::Mir6502)
             .with_runtime(runtime).with_origin(0x3000)).unwrap();
         assert!(image.source_listing().lines().any(|line| line.starts_with("param_Across_keep = $00")));
@@ -159,10 +159,10 @@ fn nested_character_input_changes_the_result_only_when_called() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_resumes_with_the_live_caller_value_after_a_custom_error() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (vector, install) = match runtime {
             Runtime::ActionCart => ("$04CC", "opcode=$4C errorVec=@Callback"),
             Runtime::Standalone => ("$000A", "errorVec=@Callback"),
@@ -206,10 +206,10 @@ fn mir6502_resumes_with_the_live_caller_value_after_a_custom_error() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_cio_output_preserves_a_live_value_across_returning_errors() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (pointer, install_opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "opcode=$4C"),
             Runtime::Standalone => ("$000A", ""),
@@ -318,12 +318,12 @@ fn reviewed_cio_output_preserves_a_live_value_across_returning_errors() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn record_output_preserves_a_live_value_across_returning_errors() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     use actionc_vm::{CIOV, IOCB_BUFFER_BASE, IOCB_COMMAND_BASE, IOCB_LENGTH_BASE};
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (vector, opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "jump=$4C"),
             Runtime::Standalone => ("$000A", ""),
@@ -401,12 +401,12 @@ fn record_output_preserves_a_live_value_across_returning_errors() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn inputc_parses_after_the_callback_and_preserves_a_live_word() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     use actionc_vm::{CIOV, IOCB_BUFFER_BASE, IOCB_COMMAND_BASE, IOCB_LENGTH_BASE};
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (vector, opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "jump=$4C"),
             Runtime::Standalone => ("$000A", ""),

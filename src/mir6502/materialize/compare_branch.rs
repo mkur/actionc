@@ -4178,13 +4178,16 @@ pub(super) fn fold_posthome_word_relations(
     layout: &MaterializeLayout,
     known_callees: Option<&MirKnownCalleeSummaries>,
     enable_peepholes: bool,
-) -> Result<(usize, usize, usize), ()> {
+) -> Result<(usize, usize, usize, usize), ()> {
+    // The pass with callee summaries runs after initial reload cleanup.
+    // Only then does liveness see counters carried in A into the body.
+    let after_reload_cleanup = known_callees.is_some();
     let empty_summaries = MirKnownCalleeSummaries::default();
     let known_callees = known_callees.unwrap_or(&empty_summaries);
     let mut direct_relations = 0usize;
     let mut overflow_corrections = 0usize;
 
-    let compares = loop {
+    let (compares, reversals) = loop {
         let snapshot = PostHomeAnalysisSnapshot::new_with_known_callees(
             routine,
             MirRoutineGeneration::initial(),
@@ -4198,9 +4201,16 @@ pub(super) fn fold_posthome_word_relations(
             // Use this final snapshot. Earlier selection can see conservative
             // flag clobbers where the chosen instructions now define V.
             break if enable_peepholes {
-                carry_branch_compares(routine, &context)
+                (
+                    carry_branch_compares(routine, &context),
+                    if after_reload_cleanup {
+                        spilled_limit_reversals(routine, &context, layout)
+                    } else {
+                        Vec::new()
+                    },
+                )
             } else {
-                Vec::new()
+                (Vec::new(), Vec::new())
             };
         };
 
@@ -4215,7 +4225,98 @@ pub(super) fn fold_posthome_word_relations(
     for (index, compare) in compares {
         *routine.blocks[index].ops.last_mut().unwrap() = compare;
     }
-    Ok((direct_relations, overflow_corrections, count))
+    for &index in &reversals {
+        let block = &mut routine.blocks[index];
+        let [
+            MirOp::Load {
+                src: MirAddr::Direct(left),
+                ..
+            },
+            MirOp::Compare {
+                op,
+                right: MirValue::PointerCell(right),
+                ..
+            },
+        ] = block.ops.as_mut_slice()
+        else {
+            unreachable!()
+        };
+        std::mem::swap(left, right);
+        *op = MirCompareOp::Ge;
+        let MirTerminator::Branch { cond, .. } = &mut block.terminator else {
+            unreachable!()
+        };
+        *cond = MirCond::FlagTest(MirFlagTest::CSet);
+    }
+    Ok((
+        direct_relations,
+        overflow_corrections,
+        count,
+        reversals.len(),
+    ))
+}
+
+/// Once a saved byte has a spill home, `counter <= saved` can test
+/// `saved >= counter` with carry alone. Keep the original load when
+/// either successor uses A or the order-dependent N or C flags.
+fn spilled_limit_reversals(
+    routine: &MirRoutine,
+    context: &PostHomeRewriteContext<'_, '_>,
+    layout: &MaterializeLayout,
+) -> Vec<usize> {
+    routine.blocks.iter().enumerate().filter_map(|(index, block)| {
+        reversible_spilled_limit(block, context, layout).map(|_| index)
+    }).collect()
+}
+
+pub(super) fn reversible_spilled_limit<'a>(
+    block: &'a MirBlock,
+    context: &PostHomeRewriteContext<'_, '_>,
+    layout: &MaterializeLayout,
+) -> Option<(&'a MirMem, crate::mir6502::ir::MirSpillId)> {
+    let MirTerminator::Branch {
+        cond: MirCond::AnyFlagTest([MirFlagTest::CClear, MirFlagTest::ZSet]),
+        then_edge,
+        else_edge,
+    } = &block.terminator
+    else {
+        return None;
+    };
+    let [
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(counter),
+            width: MirWidth::Byte,
+        },
+        MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Le,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::PointerCell(MirMem::Spill { id, offset: 0 }),
+            width: MirWidth::Byte,
+            signed: false,
+        },
+    ] = block.ops.as_slice()
+    else {
+        return None;
+    };
+    if !matches!(
+        counter,
+        MirMem::Param { offset: 0, .. }
+            | MirMem::Local { offset: 0, .. }
+            | MirMem::Global { offset: 0, .. }
+            | MirMem::Absolute(_)
+    ) || !layout.mem_allows_compare_operand_reordering(counter)
+        || !then_edge.args.is_empty()
+        || !else_edge.args.is_empty()
+    {
+        return None;
+    }
+    let exit = context.point(MirSite::Terminator { block: block.id });
+    let changed = MirFlagSet { n: true, c: true, ..Default::default() };
+    (context.register_dead_after(MirReg::A, exit).is_proven()
+        && context.flags_dead_after(changed, exit).is_proven())
+        .then_some((counter, *id))
 }
 
 /// In binary mode CMP and SEC/SBC agree on C, N and Z. CMP leaves A and

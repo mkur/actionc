@@ -3,7 +3,7 @@ mod unions;
 #[path = "support/variant_values.rs"]
 mod values;
 
-#[test]
+#[atari_test::case]
 fn generic_union_variants_capture_payloads_before_guard_mutation() {
     let source = r#"
 TYPE Overlay<T,U>=UNION [T first U second]
@@ -44,7 +44,7 @@ RETURN
     unions::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn module_only_generic_unions_preserve_identity_through_aliases_and_public_callbacks() {
     use actionc::includes::{ModuleLoadOptions, load_compilation_from_provider};
     use actionc::source::{InMemorySourceProvider, SourceOrigin};
@@ -98,7 +98,7 @@ ENDMODULE
     );
 }
 
-#[test]
+#[atari_test::case]
 fn union_payload_does_not_remove_the_outer_variant_error_check() {
     let source = r#"
 TYPE View=UNION [CARD word]

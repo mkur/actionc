@@ -67,6 +67,62 @@ struct NirTempFacts<'a> {
 }
 
 impl NirVerifier {
+    fn verify_fixed_array(
+        &mut self,
+        global: &NirGlobal,
+        array: &NirArrayGlobalFact,
+        placed: &mut Vec<std::ops::Range<u64>>,
+    ) {
+        if !array.owns_image {
+            // Fixed views can initialize the base cell, never elements.
+            if let Some(address) = array.address_initializer
+                && array.pointer_backed
+                && let Some(init) = &global.init
+            {
+                let valid = matches!(init, NirGlobalInit::Bytes { image, .. }
+                    if image.fragments.is_empty()
+                        && (self.target_layout.target != crate::target::TargetId::Atari6502
+                            || image.bytes.starts_with(&(address.value as u16).to_le_bytes())));
+                if !valid {
+                    self.diagnostics.push(NirDiagnostic::program(format!(
+                        "fixed array view {} cannot have an element image", global.name)));
+                }
+            }
+            return;
+        }
+
+        let extent = array.length.and_then(|n| n.checked_mul(array.elem_size.get()));
+        let valid_type = global.ty.as_ref().is_some_and(|ty| {
+            ty.width == Some(array.elem_size)
+                && matches!(ty.kind, NirTypeKind::Integer(integer)
+                    if u32::from(integer.bits) == array.elem_size.get().saturating_mul(8))
+        });
+        let valid_image = matches!(&global.init, Some(NirGlobalInit::Bytes { image, zero_fill, .. })
+            if zero_fill.is_zero() && u32::try_from(image.bytes.len()).ok() == extent);
+        let valid_storage = if array.pointer_backed {
+            global.storage_size.get() == 4 && global.backing == NirGlobalBacking::Ordinary
+        } else {
+            // The common direct-array check also compares absolute addresses.
+            Some(global.storage_size.get()) == extent
+        };
+        if let (Some(base), Some(len @ 1..=65535)) = (array.address_initializer, extent)
+            && self.target_layout.target == crate::target::TargetId::Atari6502
+            && matches!(array.elem_size.get(), 1 | 2)
+            && valid_type && valid_image && valid_storage
+            && base.value <= 65536 - u64::from(len)
+        {
+            let range = base.value..base.value + u64::from(len);
+            if placed.iter().any(|other| other.start < range.end && range.start < other.end) {
+                self.diagnostics.push(NirDiagnostic::program(format!(
+                    "placed image for {} overlaps another owned range", global.name)));
+            }
+            placed.push(range);
+        } else {
+            self.diagnostics.push(NirDiagnostic::program(format!(
+                "invalid placed array image, address or extent for {}", global.name)));
+        }
+    }
+
     fn program(&mut self, program: &NirProgram) {
         self.static_ids.extend(program.statics.iter().map(|data| data.id));
         self.target_layout = program.target_layout;
@@ -171,8 +227,17 @@ impl NirVerifier {
         self.global_ids = program.globals.iter().map(|global| global.id).collect();
         let mut globals = BTreeSet::new();
         let mut global_ids = BTreeSet::new();
+        let mut placed = Vec::new();
         for global in &program.globals {
+            if matches!(global.backing, NirGlobalBacking::Absolute(_))
+                && global.init.is_some()
+                && !global.array.as_ref().is_some_and(|a| a.owns_image)
+            {
+                self.diagnostics.push(NirDiagnostic::program(format!(
+                    "absolute storage {} cannot carry an unowned image", global.name)));
+            }
             if let Some(array) = &global.array {
+                self.verify_fixed_array(global, array, &mut placed);
                 if array.elem_size == ByteSize::ONE && !array.pointer_backed
                     && !matches!(global.init, Some(NirGlobalInit::Descriptor { .. }))
                 {
@@ -1086,7 +1151,8 @@ impl NirVerifier {
                     )));
                 }
                 self.data_image(&format!("global `{}`", global.name), image, None);
-                if self.data_extent(&format!("global `{}`", global.name), image, *zero_fill)
+                if !global.array.as_ref().is_some_and(|a| a.owns_image)
+                    && self.data_extent(&format!("global `{}`", global.name), image, *zero_fill)
                     != Some(usize::from(global.storage_size))
                 {
                     self.diagnostics.push(NirDiagnostic::program(format!(

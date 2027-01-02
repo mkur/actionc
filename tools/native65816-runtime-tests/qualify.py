@@ -67,7 +67,10 @@ def input_hashes():
               + list((ROOT / 'runtime/65816').glob('*'))
               + list((HERE / 'tests').rglob('*'))
               + list((ROOT / 'fixtures/o65').glob('*'))
-              + [ROOT / 'tools/inspect_o65.py',
+              + [ROOT / 'fixtures/runtime/for_limits.act',
+                 ROOT / 'fixtures/runtime/generated_sine.act',
+                 ROOT / 'fixtures/runtime/generated_words.act',
+                 ROOT / 'tools/inspect_o65.py',
                  ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', HERE / 'Cargo.toml',
                  HERE / 'Cargo.lock', Path(__file__), ROOT / 'tools/disassemble65816.py'])
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()

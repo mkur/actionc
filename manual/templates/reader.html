@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title$ · $subtitle$</title>
+<link rel="stylesheet" href="templates/reader.css">
+</head>
+<body>
+<a class="skip" href="#reading">Skip to text</a>
+<div class="book">
+<nav id="contents" aria-label="Contents">
+  <a class="brand" href="#cover">$title$</a>
+  <div class="label">Contents</div>
+  $table-of-contents$
+</nav>
+<main>
+<header id="cover">
+  <h1>$title$</h1>
+  <div class="rainbow" aria-hidden="true"><span>A</span><span>C</span><span>T</span><span>I</span><span>O</span><span>N</span><span>C</span></div>
+  <img src="images/hello-world.svg" width="840" height="406" alt="An Action! program prints Hello, world!">
+  <p class="subtitle">$subtitle$</p>
+  $if(tagline)$<p class="tagline">$tagline$</p>$endif$
+  <div class="edition"><strong>actionc</strong> $edition$ &nbsp; / &nbsp; <time>$date$</time> &nbsp; / &nbsp; $revision$</div>
+</header>
+<article id="reading">
+$body$
+</article>
+<footer>
+  <a href="#contents">Back to contents ↑</a>
+  <details>
+    <summary>Font credits and licenses</summary>
+    <p>The reader uses Futura and Rockwell when available. The embedded
+    alternatives, Jost* and Arvo, are distributed under the SIL Open Font License.</p>
+    $for(include-after)$<pre>$include-after$</pre>$endfor$
+  </details>
+</footer>
+</main>
+</div>
+</body>
+</html>

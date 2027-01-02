@@ -233,7 +233,7 @@ fn owned_word_division_bodies_match_oracles_and_scratch_contracts() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn retargeted_compound_places_do_not_reuse_indirect_memory_aliases() {
     let ast = parse(
         &tokenize(
@@ -247,7 +247,7 @@ fn retargeted_compound_places_do_not_reuse_indirect_memory_aliases() {
     let model = analyze(&ast).unwrap();
     let semir = crate::semantic::ir::lower_program(&ast, &model);
     for profile in [CodegenProfile::Compat, CodegenProfile::Modern] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = match runtime {
                 Runtime::ActionCart => generate_semir_profile_at_origin(&semir, 0x3000, profile),
                 Runtime::Standalone => {

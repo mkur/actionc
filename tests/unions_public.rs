@@ -25,10 +25,10 @@ impl Drop for Work {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn union_sample_is_modern_only_in_both_public_backends_and_runtimes() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/union-views.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         }
@@ -47,7 +47,7 @@ fn union_sample_is_modern_only_in_both_public_backends_and_runtimes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn public_classic_supports_wide_field_writes_and_narrow_views() {
     let work = Work::new();
     for declaration in [
@@ -59,7 +59,7 @@ fn public_classic_supports_wide_field_writes_and_narrow_views() {
                 "wide.act",
                 &format!("{declaration} View value PROC Main() {body} RETURN"),
             );
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 compile_file(
                     &path,
                     &CompileOptions::for_mode(CompileMode::Optimized).with_runtime(runtime),
@@ -79,12 +79,12 @@ fn public_classic_supports_wide_field_writes_and_narrow_views() {
     compile_file(&path, &CompileOptions::for_mode(CompileMode::Optimized)).unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn public_module_only_union_types_and_callbacks_compile_through_the_facade() {
     let work = Work::new();
     work.write("lib.act","MODULE Lib PUBLIC TYPE View<T>=UNION [T value BYTE ARRAY bytes(2)] PUBLIC View<CARD> FUNC Copy(View<CARD> input) RETURN(input) ENDMODULE");
     let path=work.write("main.act","MODULE App USE Lib AS A USE Lib AS B A.View<CARD> original B.View<CARD> FUNC POINTER callback(B.View<CARD> input) PROC Main() original.value=7 callback=A.Copy original=callback(original) RETURN ENDMODULE");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         }

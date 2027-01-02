@@ -53,13 +53,13 @@ impl VmRunHooks for Traffic {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn record_sequences_keep_fields_snapshots_and_mutable_source_cells() {
     let original =
         std::fs::read_to_string(root().join("surveys/tn/reproducers/record-base-reuse.act"))
             .unwrap()
             .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let path = std::env::temp_dir().join(format!(
                 "record-bases-{}-{runtime:?}-{crlf}.act",
@@ -294,14 +294,14 @@ fn record_sequences_keep_fields_snapshots_and_mutable_source_cells() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_field_windows_and_address_wrap_keep_original_byte_addresses() {
     for offset in [253u16, 254, 255, 256] {
         let source = format!(
             "TYPE Wide=[BYTE head BYTE ARRAY pad({}) CARD value BYTE tail]\nWide data\nBYTE guard\nCARD FUNC Read(Wide POINTER p) RETURN(p.value)\nPROC WriteKnown(CARD value) Wide POINTER p p=@data p.head=17 p.value=value p.tail=34 RETURN\nPROC Main() WriteKnown(0) guard=1 RETURN\n",
             offset - 1,
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for raw in [false, true] {
                 let ast =
                     actionc::parser::parse(&actionc::lexer::tokenize(&source).unwrap()).unwrap();

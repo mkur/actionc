@@ -22,11 +22,11 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn late_producers_preserve_bytes_public_writes_and_return_state() {
     let text =
         include_str!("../../../fixtures/runtime/late_producer_cleanup.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             let mut old_size = 0;
@@ -124,7 +124,7 @@ fn late_producers_preserve_bytes_public_writes_and_return_state() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn tn_directory_row_producers_preserve_conversion_writes_and_machine_state() {
     let loaded = actionc::includes::load_program_with_expanded_source(
         root().join("samples/tn/modern/TN.ACT"),
@@ -142,6 +142,9 @@ fn tn_directory_row_producers_preserve_conversion_writes_and_machine_state() {
     // The independent fixture covers the full runtime/origin/newline matrix;
     // execute the intact TN routine in each runtime at distinct origins here.
     for (runtime, origin) in [(Runtime::ActionCart, 0x2c00), (Runtime::Standalone, 0x41c7)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let mut reference = None;
         let mut old_size = 0;
         for enabled in [false, true] {

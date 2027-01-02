@@ -5,11 +5,11 @@ routine r0 Print
   result-abi void
 b0 bb0:
   store.b local l0+0, #$01
+  v1 =.b load static s0+0
   jump b1
 b1 bb1:
-  v0 =.b load local l0+0
-  v2 =.b load static s0+0
-  v3 = cmp.b v0 le v2
+  v2 =.b load local l0+0
+  v3 = cmp.b v2 le v1
   branch bool v3 ? b2 : b4
 b2 bb2:
   v4 =.b load local l1+0

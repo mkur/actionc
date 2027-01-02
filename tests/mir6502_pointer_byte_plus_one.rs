@@ -3,7 +3,7 @@ use actionc::{
     mir6502::{self, Mir6502Config},
 };
 
-#[test]
+#[atari_test::case]
 fn pointer_byte_plus_one_baseline_verifies_both_nir_modes_runtimes_and_origins() {
     assert!(!Mir6502Config::default().enable_pointer_byte_plus_one_fusion);
     assert!(Mir6502Config::optimized().enable_pointer_byte_plus_one_fusion);
@@ -21,7 +21,7 @@ fn pointer_byte_plus_one_baseline_verifies_both_nir_modes_runtimes_and_origins()
     ));
     let optimized = actionc::nir::optimize_program(&raw).unwrap();
     for nir in [&raw, &optimized] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mir = mir6502::materialize_program_with_origin_and_runtime(
                     mir6502::lower_program(nir).unwrap(),

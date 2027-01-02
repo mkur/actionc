@@ -210,10 +210,10 @@ actionc --profile modern --backend classic --runtime standalone program.act
 actionc --profile modern --backend mir6502 --runtime cart program.act
 ```
 
-`--runtime cart` is the compatibility default. It uses the Action! cartridge's
-resident helper and library entry points. `--runtime standalone` selectively
-links implemented routines from the embedded GPL source and does not fall back
-to a cartridge address. Both classic and MIR6502 honor the selection.
+`--runtime standalone` is the default in every Atari mode. It selectively
+links routines from the embedded GPL source and never falls back to a
+cartridge address. Use `--runtime cart` for the Action! cartridge's resident
+helper and library entry points.
 
 The standalone runtime covers the complete audited `SYS` interface. It also
 provides the Action ABI helpers `SArgs`, shifts, multiplication, division, and
@@ -280,16 +280,17 @@ hidden cartridge dependency. The complete compact example is
 `actionc-run` treats compilation and mounted media as one choice:
 
 ```sh
-# Cart runtime and bundled cartridge (default)
+# Standalone runtime and no cartridge (default)
 actionc-run program.act
+
+# Cart runtime and bundled cartridge
+actionc-run --runtime cart program.act
 
 # Cart runtime and a selected cartridge image
 actionc-run --cart roms/action.rom program.act
 
-# Standalone runtime and no cartridge
+# Explicit forms of the standalone default
 actionc-run --runtime standalone program.act
-
-# Equivalent runner convenience
 actionc-run --no-cart program.act
 ```
 

@@ -27,13 +27,13 @@ impl actionc_vm::VmRunHooks for Hooks {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_mask_capture_survives_indirect_set_clear_and_branches() {
     let source = std::fs::read_to_string(root().join("surveys/tn/reproducers/indexed-mask.act"))
         .unwrap()
         .replace("\r\n", "\n");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 let file = Source(std::env::temp_dir().join(format!(
                     "actionc-indexed-mask-{}-{mode:?}-{runtime:?}-{crlf}.act",

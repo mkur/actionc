@@ -2,11 +2,11 @@ use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
 use std::path::Path;
 use std::process::Command;
 
-#[test]
+#[atari_test::case]
 fn enum_public_api_and_cli_use_semantics_in_every_modern_route() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let path = root.join("fixtures/runtime/enum_types.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         }

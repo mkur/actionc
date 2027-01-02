@@ -433,6 +433,56 @@ pub(in crate::mir6502) fn loses_store_elision(
         && !select(&mut before.clone(), config).kept.is_empty()
 }
 
+/// A guarded copy freezes the routines it rewrote. A scalar edit to one of
+/// those routines cannot be applied on top, even if all reads remain named.
+pub(in crate::mir6502) fn competes_with_copy(
+    before: &MirProgram,
+    after: &MirProgram,
+    config: &Mir6502Config,
+) -> bool {
+    before.routines.iter().zip(&after.routines).any(|(old, new)| {
+        old.frame.locals.iter().any(|slot| enabled(slot, config)) && old != new
+    }) || loses_store_elision(before, after, config)
+}
+
+// A forwarded load can still cost a load. Require a disappearing operation
+// and private allocation. Exclude layouts that need a physical alias witness.
+pub(in crate::mir6502) fn plan(p: &mut MirProgram, cfg: &Mir6502Config, origin: u16) -> usize {
+    if origin < 0x100
+        || p.globals.iter().any(|g| !matches!(g.backing, MirGlobalBacking::Ordinary { .. }))
+        || p.routines.iter().any(|r| {
+            r.frame.locals.iter().chain(&r.frame.params).any(|s| {
+                matches!(s.base, MirStorageBase::Absolute(_) | MirStorageBase::LocalAlias { .. })
+            }) || r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+                let m = classify_op(op).memory;
+                m.direct_reads.iter().chain(&m.direct_writes).any(|x| matches!(x.base, MirMem::Absolute(_)))
+            })
+        })
+    {
+        return 0;
+    }
+    let before = p.routines.iter().enumerate()
+        .filter(|(_,r)| r.frame.locals.iter().any(|s| enabled(s,cfg)))
+        .map(|(i,r)| (i,r.clone())).collect::<Vec<_>>();
+    if before.is_empty() {
+        return 0;
+    }
+    let selection = select(p, cfg);
+    let ops = |r: &MirRoutine| r.blocks.iter().map(|b| b.ops.len()).sum::<usize>();
+    let mut changed = 0;
+    for (i, old) in before {
+        if selection.removed.contains_key(&old.id)
+            && !selection.kept.contains_key(&old.id)
+            && ops(&p.routines[i]) < ops(&old)
+        {
+            changed += 1;
+        } else {
+            p.routines[i] = old;
+        }
+    }
+    changed
+}
+
 fn select(program: &mut MirProgram, config: &Mir6502Config) -> Selection {
     let mut selection = Selection {
         forwarded: forward_loads(program, config),
@@ -806,6 +856,18 @@ mod tests {
         }
     }
 
+    #[atari_test::case]
+    fn standalone_structural_scalar_requires_a_private_shrink() {
+        let cfg = Mir6502Config::default();
+        let mut p = lower(BINDING, false);
+        assert_eq!(plan(&mut p, &cfg, 0x3000), 1, "{p:#?}");
+        crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
+        let mut exposed = lower(ARGUMENTS, false);
+        let before = exposed.clone();
+        assert_eq!(plan(&mut exposed, &cfg, 0x3000), 0);
+        assert_eq!(exposed, before);
+    }
+
     #[test]
     fn scalar_captures_promote_matched_scalar_bindings() {
         for optimized in [false, true] {
@@ -819,15 +881,35 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
+    fn guarded_copy_and_pattern_binding_compete_without_a_retry() {
+        use crate::mir6502::{materialize_program_with_origin_and_runtime_traced, trace::Mir6502Trace};
+        use crate::runtime::Runtime;
+
+        let session = Mir6502Trace::default();
+        let output = materialize_program_with_origin_and_runtime_traced(
+            lower(BINDING, false),
+            &Mir6502Config::default(),
+            0x3000,
+            Runtime::Standalone,
+            &session.context(),
+        )
+        .unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(work["copy_scalar_competitions"], 1);
+        assert_eq!(work["materializations"], 3);
+        assert!(work["selection_stale_witness"].is_null());
+        assert!(output.routines[0].frame.locals.iter().all(|slot|
+            slot.purpose != MirStoragePurpose::PatternBinding
+        ));
+    }
+
+    #[atari_test::case]
     fn scalar_captures_final_cost_never_grows() {
         for source in [ARGUMENTS, BINDING] {
             for optimized in [false, true] {
                 let program = lower(source, optimized);
-                for runtime in [
-                    crate::runtime::Runtime::ActionCart,
-                    crate::runtime::Runtime::Standalone,
-                ] {
+                for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                     let mut off = Mir6502Config::default();
                     off.enable_argument_capture_forwarding = false;
                     off.enable_pattern_binding_forwarding = false;

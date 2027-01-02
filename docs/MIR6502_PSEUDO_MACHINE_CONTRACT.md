@@ -275,8 +275,7 @@ The initial limits are two byte parameters, four blocks and twelve operations.
 
 `Prefer` candidates retain the same legality checks but admit up to eight
 acyclic blocks and 128 operations. Requested candidates sort before automatic
-candidates, with deterministic routine-ID ties. Each policy has 16 trials
-(including requested helper placement alternatives) and eight sites per group.
+candidates, with deterministic routine-ID ties. Each policy has 16 trial slots and eight sites per group.
 Requested growth limits are 192 bytes/site, 512/caller and 1024/program.
 Automatic groups use 32/128/256 bytes for balanced and size, and
 192/512/1024 for speed. Automatic eligibility stays the same.
@@ -296,11 +295,8 @@ close estimates and explicit `INLINE` requests retain the full trial.
 An estimated decline consumes a trial slot and charges no growth. It cannot
 approve an expansion. Reports distinguish it from measured growth.
 
-Helper placement alternatives are confined to the wholly structured routine
-prefix, ending before the first machine-block routine. Opaque machine code can
-fall through or use literal relative branches across routine boundaries;
-routine IDs alone do not permit inserting a helper between those entries.
-Uncertain placement retains ordinary calls instead of splitting that layout.
+Each group gets one linked comparison. Inlining preserves routine order,
+including raw branches and fall-through across machine blocks.
 
 Existing optimization reports count requested/applied/declined outcomes.
 Site reports include caller, source callee, stable block/site, preference,
@@ -359,9 +355,9 @@ explicit block parameters and return continuations. Profitability can still
 decline a legal expansion, including parameter-prologue costs it cannot bound.
 
 Selection retains the winning source, prepared program and image together.
-Only accepted trials advance them. The winner carries its helper order
-and any checkpoint invalidation through to the next stage. Diagnostic
-replay uses the same selected source and applies helper moves once.
+Only accepted trials advance them. The winner carries any checkpoint
+invalidation through to the next stage. Diagnostic replay uses the same
+selected source.
 
 The backend materializes and emits the baseline and each full trial in
 memory at the same origin and runtime. Final instruction
@@ -393,26 +389,35 @@ public return stores remain executable; straight-line helper wrappers bind
 caller results by reading those completed public homes.
 
 Final-code path summaries carry ordered helper events. Only equivalent work
-cancels, with retained bodies charged to image growth. Helper relocation is
-checked against the compiler-owned kernel bytes and fault target. A bounded
-control graph tracks emitted X counters and zero flags to bound page-crossing
-penalties across loop iterations; unproved cycles/control retain the call.
-No data-dependent helper is assigned a zero or fixed execution cost. Opaque
-callees that transitively reach a wide helper can cancel only if its relocation
-has no positive timing penalty; an unknown invocation count is not guessed.
+cancels, with retained bodies charged to image growth. Check typed declarations,
+kernel bytes, nested wide helper identities and division fault targets
+in both images. Unknown helper correspondence rejects the proposal.
+No data-dependent helper is assigned a fixed execution cost.
 
 Generated comparison/continuation blocks are included until the next original
-caller boundary. An unchanged region may retain its path estimates after
-bijective renumbering of block-local virtual zero-page bytes, only when those
-bytes have no incoming/outgoing value or exposed address and control remains
-identical. Helper relocation is still checked for unchanged regions.
+caller boundary. For an unaffected region with variable path costs, pair
+only its reachable blocks and instructions. Require a bijection of generated
+successors, matching typed operands, no live A/X/Y or flags at entry,
+and identical linked operations and transfers up to relocation. Compare
+routine and original exit IDs, including ordered calls and helper identity.
+Block-local virtual zero-page bytes may be renumbered only without an
+incoming or outgoing value or exposed address. A successful match credits
+zero per exit. Ambiguity or budget exhaustion keeps the independent bound.
+Equal ranges alone cannot establish equal timing for the same execution.
 
-A requested trial may move a retained compiler-owned wide helper to an existing
-routine boundary after its caller within the structured prefix described above.
-Alternatives consume the same trial budget;
-normal emission, growth limits and path costs must all pass. Helper instructions,
-ABI, effects and typed routine references are unchanged. This is MIR6502 layout
-strategy; emission supplies final addresses and interprets no source modifier.
+For a changed region, a matching nonvolatile global byte load, immediate
+mask and zero test can prove one common decision. Confirm identical linked
+inputs, flag provenance and branch direction. Compare each arm separately
+from its first unshared instruction, retaining private stores and result
+transport. Require matching exits and ordered calls within each arm and
+use the minimum signed saving per exit. Reuse the two walks' suffix costs.
+The shared budget is 1,024 instruction pairs per linked comparison.
+
+Price linked relative branches at two cycles untaken and three taken.
+Use the actual linked control flow at each origin, including relaxed
+branches, extra jumps, register transfers and spills. Indexed reads keep
+their maximum cost. Measure branch page crossings separately in execution
+profiles. They do not affect inline selection or trigger layout retries.
 
 ### Optimization goals and final address sharing
 
@@ -469,14 +474,24 @@ the original continuation. The moved call cannot prove another site's
 stack capacity.
 
 The [program-wide goal](MIR6502_OPTIMIZATION_GOALS_DESIGN.md) changes
-profitability after the selector proves legality. Balanced retains the
-four-cycle per-site threshold. Other goals check every corresponding
-region, including unchanged regions and helper relocations. A negative
-lower bound gives uncertain timing. A failed walk always declines.
-Speed requires a nonnegative bound in each region and a positive saving
-for equal or greater image size. Size requires a strict image saving or
-a faster tie, and a checked nonincreasing allocation end. The charge is
-the larger of positive caller and image growth. Only committed charges
+profitability after the selector proves legality. First check every exit locally.
+Balanced requires four cycles saved per site. Unaffected regions must
+break even. A positive lower bound at every site and no local loss give
+a speed win. All goals require complete correspondence.
+
+After a local miss, a single-entry acyclic region graph of at most
+4,096 edges may carry signed savings to a return or proved tail transfer.
+Reuse the linked exit costs. In topological order, keep the minimum actual
+saving and the minimum balance after any balanced charge separately for
+paths with and without a site. Every terminal balance must be nonnegative.
+A speed win needs a reachable site and a positive saving on all site paths.
+Loops, disconnected regions, unknown successors and exhausted bounds
+retain the local decision. A missed threshold is uncertain. An unmatched
+walk always declines. Size requires a strict image saving or
+a faster tie, and a checked nonincreasing allocation end. Compare extent and bytes
+at this selector's linked images. Later parameter placement can change
+the relative sizes, as in the [standalone size measurements](benchmarks/6502-inline-profitability/README.md#final-images-and-execution).
+The charge is the larger of positive caller and image growth. Only committed charges
 consume the separate and combined budgets. Shrinks never refund growth.
 
 After placement and product selection, optimized size builds with
@@ -1254,8 +1269,13 @@ masks establish neither incidental output flag values nor a weaker ABI
 preservation contract.
 
 Selected unsigned byte CMP/CPX/CPY comparisons establish C/N/Z and preserve V.
-The supported direct-memory and indirect comparisons use the same rule. For
-A equality/inequality with zero, emission may reuse existing N/Z instead of
+A flags-only comparison of X against a direct byte uses CPX. It reads X and
+the byte once, preserving A, X and Y. Both fixed zero-page and absolute
+addresses are supported. Output-relative references retain the full
+relocatable operand. Comparing Y against direct memory still transfers
+Y to A first. Immediate CPX and CPY preserve A.
+
+For A equality/inequality with zero, emission may reuse existing N/Z instead of
 executing CMP: N/Z have the comparison postcondition, but C is only possibly
 changed. Folded Boolean compares establish A and N/Z, without guaranteeing C.
 Unselected word recipes do not promise physical definitions; their selected
@@ -1561,13 +1581,25 @@ must preserve the count and order even when a captured lane is dead.
 Caller summaries use the operand's exact read footprint and the actual stores
 that materialization introduces to capture live values.
 
-A volatile byte store to source-fixed zero-page RAM lowers to an ordered
-`volatile-store.b` from A. Each execution issues one store to the resolved byte.
-Private ZP home analysis uses that exact write, including through native calls.
-General value and memory rewrites still treat the store as an ordering and
-invalidation boundary. This preserves polling of interrupt-shared memory across
-the store. Indexed, indirect, wider, and other volatile stores retain the
+A direct volatile byte store to a source-fixed address lowers to
+`volatile-store.b destination, a`. Each execution issues exactly one
+ordered store. Fixed zero-page RAM requires A and retains the exact
+write footprint for private home analysis through native calls.
+An absolute address above zero page permits X or Y after home assignment
+when the selected register contains the requested byte. The absolute
+forms encode as one three-byte instruction taking four cycles. They read
+the selected register and preserve all CPU registers and flags.
+Indexed, indirect, wider and unresolved volatile stores retain their
 opaque ordering barriers.
+
+All ordered stores invalidate memory-derived values and prevent memory
+motion. An already captured byte can survive in a register. A subsequent
+read of its source must still see any change. The [counted loop selector](../src/mir6502/materialize/cfg/table_indices.rs)
+can change the input register with a proof bound to the current routine,
+operation window, replacement and placed homes. It checks each write
+against the original value at that point. Other rewrites must preserve
+the ordered accesses unchanged. A known CPU effect at an absolute store
+does not establish an entry contract for calls to that routine.
 
 The pre-home demand analysis may forward a uniquely defined, uniquely used byte
 `Load` directly through A to an immediate store, compare, unary operation, or
@@ -1907,6 +1939,18 @@ Rules:
   storage may select `AbsoluteIndexedX` or `AbsoluteIndexedY`. The storage ID
   remains authoritative until emission resolves its address. Pointer- and
   descriptor-backed arrays must retain an indirect address strategy.
+- A byte `Load` into X may use `AbsoluteIndexedY` (`LDX abs,Y`, `$BE`).
+  A byte load into Y may use `AbsoluteIndexedX` (`LDY abs,X`, `$BC`).
+  Both read the index and one data byte, define the destination and N/Z,
+  and preserve A, the index, C and V. Both encode a full 16-bit base with
+  the original relocation, even below $0100. Each costs three bytes and
+  four cycles plus one for a page crossing. Same-register indexed loads
+  are invalid.
+- [Static byte copies and masked updates](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
+  require an ordinary RAM span for every possible byte index and
+  incidental bus read. Address selection keeps the original read/write
+  order. Register reuse additionally requires that no intervening store
+  can change the value being reused.
 - Fused byte-value and byte-arithmetic stores may use Y alone for the index
   only when MIR proves that index is byte-sized. A byte element size does not
   prove a byte index: word indexes must contribute both lanes to the effective

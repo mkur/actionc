@@ -127,11 +127,11 @@ fn check(source: &str, runtime: Runtime, origin: u16, enabled: bool) {
         }
     }
 }
-#[test]
+#[atari_test::case]
 fn branch_targets_receive_both_words_and_the_original_return_address() {
     let lf =
         include_str!("../../../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             check(&lf, runtime, 0x3000, enabled);
             check(&lf.replace('\n', "\r\n"), runtime, 0x41c7, enabled);
@@ -244,10 +244,10 @@ fn sort_boundaries(mut vm: CompilerVm, entry: u16, strings: bool) -> CompilerVm 
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn mixed_sort_calls_the_signed_and_unsigned_entries() {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let image = compile_file(
             root().join("fixtures/runtime/mixed_sort_entries.act"),
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),

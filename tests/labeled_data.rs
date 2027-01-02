@@ -60,10 +60,10 @@ fn program(target: TargetId) -> nir::NirProgram {
     nir::optimize_program(&nir::lower_program(&semantic(target))).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn labeled_data_classic_projection_keeps_exact_inline_bytes() {
     let sem = semantic(TargetId::Atari6502);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = actionc::codegen::generate_semir_profile_at_origin_with_runtime(
             &sem,
             0x3000,
@@ -118,12 +118,12 @@ fn check(
     assert_eq!(read(bytes, payload.len()), payload);
 }
 
-#[test]
+#[atari_test::case]
 fn labeled_data_6502_emits_exact_payload_and_relocated_addresses() {
     use actionc::codegen::CodegenRelocationKind::{High8, Low8, Word16};
 
     let n = program(TargetId::Atari6502);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(
             &n,
             0x3000,

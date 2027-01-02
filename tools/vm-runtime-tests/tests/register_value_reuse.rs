@@ -24,9 +24,9 @@ fn compile(
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn swap_and_marking_preserve_memory_and_stack() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for enabled in [false, true] {
             let config = Mir6502Config {
                 enable_register_value_reuse: enabled,
@@ -93,7 +93,7 @@ fn swap_and_marking_preserve_memory_and_stack() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn indirect_write_to_the_index_changes_the_following_addition() {
     // At k=$80, marks(k) aliases k.low. Reusing the old Y would give $281.
     let source = "
@@ -106,7 +106,7 @@ fn indirect_write_to_the_index_changes_the_following_addition() {
         k==+stepW
       OD
     RETURN";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_register_value_reuse: true,
             ..Mir6502Config::optimized()
@@ -134,12 +134,12 @@ fn indirect_write_to_the_index_changes_the_following_addition() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn compound_update_preserves_flags_and_the_conditional_high_write() {
     // Execute the selected update in isolation to cover wrap and zero
     // addends which the loop would exclude or run indefinitely.
     let tail = [0x18, 0x6d, 0, 6, 0x85, 0xe2, 0x90, 2, 0xe6, 0xe3];
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |enabled| {
             let config = Mir6502Config {
                 enable_register_value_reuse: enabled,
@@ -185,13 +185,13 @@ fn compound_update_preserves_flags_and_the_conditional_high_write() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn displaced_byte_index_wraps_before_base_addition() {
     let config = Mir6502Config {
         optimization_goal: actionc::compiler::OptimizationGoal::Size,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for (expr, delta, mut code, home) in [
             ("i+1", 1u8, vec![0xac, 0, 6, 0xc8], Some(0x600)),
             ("i-1", 255, vec![0xac, 0, 6, 0x88], Some(0x600)),

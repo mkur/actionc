@@ -42,7 +42,7 @@ fn selected(p: MirProgram) -> MirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn finalized_staging_cost_matches_linked_images() {
     let old = baseline();
     let new = selected(old.clone());
@@ -50,6 +50,9 @@ fn finalized_staging_cost_matches_linked_images() {
         (crate::runtime::Runtime::ActionCart, 0x3000),
         (crate::runtime::Runtime::Standalone, 0x41c7),
     ] {
+        if atari_test::standalone_only!() && runtime != crate::runtime::Runtime::Standalone {
+            continue;
+        }
         for p in [&old, &new] {
             let cost = address_values::Cost::measure(p, origin).unwrap();
             assert_eq!(Some(crate::codegen::load_file_len(cost.bytes)), image_size(p, origin, runtime));
@@ -57,7 +60,7 @@ fn finalized_staging_cost_matches_linked_images() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_staging_keeps_all_stores_homes_source_reads_and_calls() {
     let old = baseline();
     let new = selected(old.clone());
@@ -171,7 +174,7 @@ fn restoring_staged_routines_discards_the_trial_layout_and_keeps_the_baseline() 
     assert_eq!(counts.borrow()["emission_invocations"], 5);
 }
 
-#[test]
+#[atari_test::case]
 fn argument_staging_unknown_emission_cost_retains_the_complete_fallback() {
     let mut old = baseline();
     let control = old
@@ -423,7 +426,7 @@ fn argument_staging_posthome_plans_cannot_reuse_a_stale_generation() {
     assert!(matches!(result, Err(MirRewriteError::StalePlan { .. })));
 }
 
-#[test]
+#[atari_test::case]
 fn argument_staging_emitted_fragments_cover_every_first_word() {
     let old = baseline();
     let new = selected(old.clone());

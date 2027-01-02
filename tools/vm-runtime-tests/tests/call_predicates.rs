@@ -46,12 +46,12 @@ fn words(values: &[u16], tail: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-#[test]
+#[atari_test::case]
 fn argument_snapshots_and_effect_order_survive_later_predicates() {
     snapshot_cases(false);
 }
 
-#[test]
+#[atari_test::case]
 fn aliased_parameter_snapshot_survives_later_argument_call() {
     snapshot_cases(true);
 }
@@ -62,7 +62,7 @@ fn snapshot_cases(alias_regression_only: bool) {
             .unwrap()
             .replace("\r\n", "\n");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 let path = Source(std::env::temp_dir().join(format!(
                     "actionc-call-snapshots-{}-{alias_regression_only}-{mode:?}-{runtime:?}-{crlf}.act",
@@ -152,9 +152,9 @@ fn snapshot_cases(alias_regression_only: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn frozen_set_tagged_normalizes_and_preserves_bounds_and_counts() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             for crlf in [false, true] {
                 let file = Source(std::env::temp_dir().join(format!(

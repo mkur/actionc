@@ -1,0 +1,9 @@
+case,stage,reference,matching,ms,requests,changed,changed_ms,full_layout,full_layout_ms
+tn-standalone,trials,previous,94,18.005,201163,42,15.645,0,0.0
+tn-standalone,trials,initial,94,18.005,201163,42,15.645,0,0.0
+tn-standalone,binding,previous,42,1.294,19114,1,0.054,0,0.0
+tn-standalone,binding,initial,42,1.294,19114,1,0.054,0,0.0
+robot-full,trials,previous,275,108.557,1268379,154,86.137,99,42.895
+robot-full,trials,initial,338,142.129,1672182,198,112.344,200,86.701
+robot-full,binding,previous,17,0.89,10386,0,0.0,0,0.0
+robot-full,binding,initial,17,0.89,10386,0,0.0,0,0.0

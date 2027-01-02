@@ -53,9 +53,9 @@ fn program(text: &str, rt: Runtime) -> MirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn discovery_only_counts_word_index_byte_reads() {
-    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+    for rt in atari_test::runtimes!(Runtime).into_iter().rev() {
         let p = program(PROBES, rt);
         let sites = p
             .routines
@@ -112,9 +112,9 @@ PROC Main() out=view(row,col) SetView() RETURN"
     }
 }
 
-#[test]
+#[atari_test::case]
 fn selects_a_complete_pair_without_replacing_the_helper() {
-    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+    for rt in atari_test::runtimes!(Runtime).into_iter().rev() {
         let old = program(PROBES, rt);
         let config = Mir6502Config {
             enable_row_address: true,
@@ -149,7 +149,7 @@ fn selects_a_complete_pair_without_replacing_the_helper() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn rejects_stale_metadata_and_live_output_state() {
     let old = program(PROBES, Runtime::Standalone);
     let config = Mir6502Config {
@@ -222,9 +222,9 @@ fn scratch_result(p: &MirProgram, helper: MirRuntimeHelper) -> Result<(), &'stat
         .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn arithmetic_arguments_need_an_independent_definition() {
-    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+    for rt in atari_test::runtimes!(Runtime).into_iter().rev() {
         let p = program(PROBES, rt);
         for h in [MirRuntimeHelper::MulByte, MirRuntimeHelper::Mul] {
             assert_eq!(scratch_result(&p, h), Ok(()));
@@ -294,9 +294,9 @@ fn products(p: &MirProgram, helper: MirRuntimeHelper) -> usize {
         .count()
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_products_use_the_whole_word_and_leave_open_rows_alone() {
-    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+    for rt in atari_test::runtimes!(Runtime).into_iter().rev() {
         let p = program(PROBES, rt);
         let t = super::super::trace::Mir6502Trace::default();
         let out = select(
@@ -320,7 +320,7 @@ fn guarded_products_use_the_whole_word_and_leave_open_rows_alone() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn signed_input_needs_both_guards_and_a_supported_factor() {
     for (guard, stride, remaining) in [
         ("row<0 OR row>=20", 24, 0),
@@ -374,9 +374,9 @@ BYTE FUNC Second(INT row)
 PROC Main() x=First(7)+Second(8) RETURN"
     )
 }
-#[test]
+#[atari_test::case]
 fn shared_prefix_is_relocated_and_rechecked_as_part_of_the_decision() {
-    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+    for rt in atari_test::runtimes!(Runtime).into_iter().rev() {
         let p = program(&shared_source(11), rt);
         for origin in [0x3000, 0x41c7] {
             let config = table_config();
@@ -425,7 +425,7 @@ fn shared_prefix_is_relocated_and_rechecked_as_part_of_the_decision() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn an_unprofitable_prefix_cannot_survive_as_unused_data() {
     let p = program(&shared_source(90), Runtime::Standalone);
     let out = select(
@@ -438,7 +438,7 @@ fn an_unprofitable_prefix_cannot_survive_as_unused_data() {
     assert_eq!(products(out.program(), MirRuntimeHelper::Mul), 1);
 }
 
-#[test]
+#[atari_test::case]
 fn separate_strides_cannot_subsidize_each_others_tables() {
     let text = shared_source(11)
         .replace("cells(20,40)", "cells(20,40),tiles(20,24)")

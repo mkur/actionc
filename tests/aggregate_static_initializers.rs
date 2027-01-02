@@ -375,7 +375,7 @@ fn public_ast_codegen_builds_semantic_record_initializer_facts() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn compiler_api_accepts_global_record_arrays_in_every_mode() {
     let source = "TYPE Pair=[BYTE tag CARD word] \
                   Pair ARRAY pairs(2)=[1 $2345 2 $6789] \
@@ -386,7 +386,7 @@ fn compiler_api_accepts_global_record_arrays_in_every_mode() {
     ));
     std::fs::write(&path, source).expect("write aggregate initializer compiler fixture");
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [
             CompileMode::Compatibility,
             CompileMode::Optimized,

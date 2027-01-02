@@ -25,13 +25,13 @@ fn entry(out: &actionc::codegen::CodegenOutput, name: &str) -> u16 {
     out.routine_addresses.iter().find(|r| r.name == name).unwrap().address
 }
 
-#[test]
+#[atari_test::case]
 fn certified_assembly_leaf_homes_preserve_caller_values_and_observations() {
     let source = include_str!("../../../fixtures/runtime/certified_assembly_leaf_homes.act")
         .replace("\r\n", "\n");
     let optimized = Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
     let off = Mir6502Config { enable_acyclic_call_homes: false, ..optimized.clone() };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let baseline = compile(&source, &off, runtime);
         let mut lf_image = None;
         for (config, crlf) in [(Mir6502Config::default(), false), (off.clone(), false),
@@ -66,7 +66,7 @@ fn certified_assembly_leaf_homes_preserve_caller_values_and_observations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callee_facts_pointer_parameters_return_bytes_and_words_without_losing_caller_state() {
     let source = "BYTE observedByte=$0680
         CARD observedWord=$0681
@@ -85,7 +85,7 @@ fn callee_facts_pointer_parameters_return_bytes_and_words_without_losing_caller_
         enable_small_leaf_inlining: false,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut lf_image = None;
         for (config, crlf) in [
             (Mir6502Config::default(), false),
@@ -124,7 +124,7 @@ fn callee_facts_pointer_parameters_return_bytes_and_words_without_losing_caller_
 }
 
 
-#[test]
+#[atari_test::case]
 fn callee_facts_global_state_reads_preserve_state_and_live_caller_values() {
     let optimized = Mir6502Config {
         enable_small_leaf_inlining: false,
@@ -143,7 +143,7 @@ fn callee_facts_global_state_reads_preserve_state_and_live_caller_values() {
              RETURN(keep+value)
              PROC Main() RETURN"
         ).replace("\r\n", "\n");
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut lf_image = None;
             for (config, crlf) in [
                 (Mir6502Config::default(), false),
@@ -212,10 +212,10 @@ fn callee_facts_machine_memory_keeps_indexed_reads_and_offset_stores() {
     assert_eq!(machine::bytes(&vm, 0xa0, 2), [0, 0x71]);
 }
 
-#[test]
+#[atari_test::case]
 fn callee_facts_directional_reader_preserves_caller_and_pointee() {
     let optimized = Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for config in [Mir6502Config::default(), optimized.clone()] {
             let out = compile(include_str!("../../../fixtures/runtime/callee_facts_readers.act"), &config, runtime);
             let mut vm = load(&out, runtime);
@@ -254,9 +254,9 @@ fn callee_facts_directional_reader_preserves_caller_and_pointee() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callee_facts_compare_entry_ignores_incoming_flags_and_preserves_caller() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for config in [Mir6502Config::default(), Mir6502Config {
             enable_small_leaf_inlining: false, ..Mir6502Config::optimized()
         }] {
@@ -287,9 +287,9 @@ fn callee_facts_compare_entry_ignores_incoming_flags_and_preserves_caller() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callee_facts_array_pointer_entry_preserves_caller_across_search() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for config in [Mir6502Config::default(), Mir6502Config {
             enable_small_leaf_inlining: false, ..Mir6502Config::optimized()
         }] {
@@ -314,11 +314,11 @@ fn callee_facts_array_pointer_entry_preserves_caller_across_search() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callee_facts_guaranteed_compare_definitions_match_emitted_carry_behavior() {
     let source = "BYTE input=$0680\nBYTE FUNC Rel()\nIF input>=40 THEN RETURN(1) FI RETURN(0)\nBYTE FUNC Zero()\nIF input=0 THEN RETURN(1) FI RETURN(0)\nPROC Main() RETURN\n";
     let optimized = Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut lf_image = None;
         for (config, crlf) in [(Mir6502Config::default(), false), (optimized.clone(), false), (optimized.clone(), true)] {
             // Both newline forms go through the real source loader.
@@ -376,7 +376,7 @@ fn callee_facts_guaranteed_compare_definitions_match_emitted_carry_behavior() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callee_facts_fixed_backing_writes_preserve_live_values_and_source_reservations() {
     let optimized = Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
     // $0600 holds the VM trampoline; use $0700 for the RAM control.
@@ -390,7 +390,7 @@ fn callee_facts_fixed_backing_writes_preserve_live_values_and_source_reservation
               Touch(newValue)
             RETURN(keep+before+state)
             PROC Main() RETURN").replace("\r\n", "\n");
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut lf_image = None;
             for (config, crlf) in [(Mir6502Config::default(), false),
                 (optimized.clone(), false), (optimized.clone(), true)] {
@@ -426,7 +426,7 @@ fn callee_facts_fixed_backing_writes_preserve_live_values_and_source_reservation
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callee_facts_directional_stores_keep_state_and_handle_aliasing() {
     let source = "CARD source=$0680
         PROC WriteByte(BYTE POINTER p BYTE value) p^=value RETURN
@@ -439,7 +439,7 @@ fn callee_facts_directional_stores_keep_state_and_handle_aliasing() {
         RETURN(keep)
         PROC Main() RETURN".replace("\r\n", "\n");
     let optimized = Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut lf_image = None;
         for (config, crlf) in [(Mir6502Config::default(), false), (optimized.clone(), false), (optimized.clone(), true)] {
             let text = if crlf { source.replace('\n', "\r\n") } else { source.clone() };
@@ -483,12 +483,21 @@ fn callee_facts_directional_stores_keep_state_and_handle_aliasing() {
     }
 }
 
+#[atari_test::case]
+fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse_standalone() {
+    check_leaf_loop_callers_recover_indices_and_keep_independent_result_reuse(&[Runtime::Standalone]);
+}
+
 #[test]
-fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse() {
+fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse_cartridge() {
+    check_leaf_loop_callers_recover_indices_and_keep_independent_result_reuse(&[Runtime::ActionCart]);
+}
+
+fn check_leaf_loop_callers_recover_indices_and_keep_independent_result_reuse(runtimes: &[Runtime]) {
     let source =
         include_str!("../../../fixtures/runtime/leaf_loop_callers.act").replace("\r\n", "\n");
     let values: Vec<_> = (0u8..=255).map(|i| i.wrapping_mul(17) ^ 0xa5).collect();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for zp in [false, true] {
             let config = Mir6502Config {
                 enable_small_leaf_inlining: false,
@@ -575,9 +584,9 @@ fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn inline_public_byte_survives_caller_returns_and_callee_entry_reads() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (next, expected) in [
             ("Tail() result=slot", None),
             ("Tail() Pass() result=slot", None),

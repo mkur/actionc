@@ -170,9 +170,9 @@ fn check(image: &[u8], runtime: Runtime, text: &[u8], input: bool, expected: Res
     }
 }
 
-#[test]
+#[atari_test::case]
 fn checked_decimal_parsers_cover_limits_syntax_and_returning_error_handlers() {
-    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
         for signed in [false, true] {
             let image = probe(mode, runtime, signed, false, false);
             for (text, expected) in [
@@ -228,9 +228,9 @@ fn checked_decimal_parsers_cover_limits_syntax_and_returning_error_handlers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn input_rejects_invalid_and_truncated_records_without_returning() {
-    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
         for signed in [false, true] {
             let image = probe(mode, runtime, signed, true, false);
             for text in [b"\x9B".as_slice(), b"12x\x9B", b"4294967296x\x9B"] {
@@ -247,9 +247,9 @@ fn input_rejects_invalid_and_truncated_records_without_returning() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn parser_function_pointers_keep_the_wide_result_abi() {
-    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
         for signed in [false, true] {
             let image = probe(mode, runtime, signed, false, true);
             let (text, expected) = if signed {

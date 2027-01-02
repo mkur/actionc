@@ -9,7 +9,7 @@ fn fixture() -> PathBuf {
         .join("fixtures/runtime/mixed_width_negative_comparisons.act")
 }
 
-#[test]
+#[atari_test::case]
 fn negative_literal_comparisons_match_in_classic_and_mir6502() {
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
         let compiled = compile_file(

@@ -433,7 +433,7 @@ fn static_string_literals_are_length_prefixed_for_call_abi() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn byte_multiply_into_word_store_keeps_runtime_high_result() {
     let (formatted, bytes) = compile_materialized_mir6502_fixture_with_runtime(
         "dynamic_byte_multiply_card_result.act",
@@ -463,7 +463,7 @@ fn cartridge_byte_multiply_keeps_resident_general_helper() {
     assert!(!formatted.contains("ACTION.RUNTIME.ACTIONC::MultB"));
 }
 
-#[test]
+#[atari_test::case]
 fn byte_multiply_subtract_into_word_store_keeps_runtime_high_result() {
     let (formatted, bytes) = compile_materialized_mir6502_fixture_with_runtime(
         "dynamic_byte_multiply_card_sub_result.act",
@@ -483,7 +483,7 @@ fn byte_multiply_subtract_into_word_store_keeps_runtime_high_result() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn byte_multiply_word_call_arg_keeps_runtime_high_result() {
     let (formatted, bytes) = compile_materialized_mir6502_fixture_with_runtime(
         "dynamic_byte_multiply_card_arg.act",
@@ -543,7 +543,8 @@ fn sargs_address_of_byte_param_uses_final_frame_address() {
     let (formatted, bytes) =
         compile_materialized_mir6502_fixture("sargs_address_of_byte_param.act");
 
-    assert_sargs_address_of_c(&formatted, &bytes, 0x06, 0x08);
+    // Noise saves its FOR limit at $3006, immediately before Caller's frame.
+    assert_sargs_address_of_c(&formatted, &bytes, 0x07, 0x09);
 }
 
 #[test]

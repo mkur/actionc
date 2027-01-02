@@ -208,14 +208,14 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn transitive_runtime_imports_include_addresses_and_callers_in_every_mode() {
         for mode in [
             CompileMode::Compatibility,
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for origin in [0x3000, 0x41C7] {
                     let output = compile(mode, runtime, origin);
                     let lines = dependency_lines(&output);

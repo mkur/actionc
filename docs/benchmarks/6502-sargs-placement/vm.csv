@@ -1,0 +1,10 @@
+case,mode,build,passed,panels,swap,copy,play,draw,peak,ladder
+tn-standalone,O2,base,True,639458,874/874,35791/234339,,,,
+tn-standalone,O2,control,True,639076,882/882,36156/235763,,,,
+tn-standalone,O2,candidate,True,638791,882/882,36161/235768,,,,
+robot-full,O2,base,True,,,,3669,9206,,250/256/427/147/132/79
+robot-full,O2,control,True,,,,3819,9214,,259/262/439/151/136/80
+robot-full,O2,candidate,True,,,,3819,9214,,259/262/439/151/136/80
+robot-standalone,O2,base,True,,,,175922/220937,119266/482875,6493/12203,
+robot-standalone,O2,control,True,,,,185330/230393,119266/482721,6637/12346,
+robot-standalone,O2,candidate,True,,,,185330/230393,119266/482641,6637/12346,

@@ -14,6 +14,8 @@ use super::ir::*;
 use super::verifier::{NirDiagnostic, verify_program};
 use crate::target::ByteSize;
 
+#[path = "optimizer_byte_loops.rs"]
+mod byte_loops;
 #[path = "optimizer_indexes.rs"]
 mod indexes;
 #[path = "static_arguments.rs"]
@@ -24,7 +26,11 @@ pub(super) fn optimize_program(program: &NirProgram) -> Result<NirProgram, Vec<N
 }
 
 pub(super) fn optimize_linked_program(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
-    optimize_values(program, true)
+    let mut optimized = optimize_values(program, true)?;
+    if byte_loops::simplify(&mut optimized) {
+        verify_program(&optimized)?;
+    }
+    Ok(optimized)
 }
 
 fn optimize_values(program: &NirProgram, linked_entry: bool) -> Result<NirProgram, Vec<NirDiagnostic>> {
@@ -432,7 +438,7 @@ fn pure_expression(op: &NirOp) -> Option<PureExpression> {
     }
 }
 
-fn remove_unreachable_blocks(routine: &mut NirRoutine) {
+pub(super) fn remove_unreachable_blocks(routine: &mut NirRoutine) {
     let cfg = NirCfg::from_routine(routine);
     let reachable = cfg.reachable().clone();
     routine.blocks.retain(|block| reachable.contains(&block.id));
@@ -828,7 +834,7 @@ fn simplify_constant_branches(routine: &mut NirRoutine) {
     remove_unreachable_blocks(routine);
 }
 
-fn eliminate_dead_pure_temps(routine: &mut NirRoutine) {
+pub(super) fn eliminate_dead_pure_temps(routine: &mut NirRoutine) {
     loop {
         let cfg = NirCfg::from_routine(routine);
         let use_def = NirUseDef::from_routine(routine);

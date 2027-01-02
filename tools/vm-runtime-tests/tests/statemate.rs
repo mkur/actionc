@@ -105,12 +105,12 @@ fn statemate_vectors_accept_lf_and_crlf_without_changing_state_bytes() {
     assert_eq!(vectors[0].expected[5], 1);
 }
 
-#[test]
+#[atari_test::case]
 fn statemate_nested_cases_match_complete_c_state_in_both_backends_and_runtimes() {
     let lf = VECTORS.replace("\r\n", "\n");
     let mut failures = Vec::new();
     for mode in [CompileMode::Mir6502, CompileMode::Optimized] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             // Exercise both newline forms through the actual VM vector path.
             let text = match runtime {
                 Runtime::ActionCart => lf.clone(),

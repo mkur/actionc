@@ -3,6 +3,7 @@ mod analysis;
 mod branch_sharing;
 mod byte_products;
 mod call_plan;
+mod checked_results;
 mod classify;
 mod diagnostics;
 mod emit;
@@ -99,6 +100,14 @@ pub fn lower_program(nir: &NirProgram) -> Result<MirProgram, Vec<MirDiagnostic>>
     }
 }
 
+/// Inspect the same logical input selected for configured emission.
+pub(crate) fn lower_configured(
+    nir: &NirProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    let selected = checked_results::select(nir, config, runtime, &trace::Trace::disabled())?;
+    lower_program(selected.as_ref().unwrap_or(nir))
+}
+
 pub fn lower_verified(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<MirDiagnostic>> {
     match crate::backend::lower_verified(&Mir6502Backend, input) {
         Ok(program) => Ok(program),
@@ -165,6 +174,7 @@ fn materialize_program_with_origin_and_runtime_traced(
     runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    let trace = &trace.for_runtime(runtime);
     byte_products::select(
         program, config, trace,
         |program, config, capture| {
@@ -206,16 +216,33 @@ fn materialize_program_with_origin_and_runtime_preserving(
     preservation: &mut late_cleanup::preservation::Preservation,
     selected_core: Option<&mut Option<preparation::SelectedCore>>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    let (baseline, staging) = select_materialized_core(
+        program, config, origin, runtime, trace, preservation, selected_core)?;
+    finish_materialization(baseline, config, origin, runtime, trace, preservation, &staging)
+}
+
+fn select_materialized_core(
+    program: MirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &crate::mir6502::trace::Trace,
+    preservation: &mut late_cleanup::preservation::Preservation,
+    selected_core: Option<&mut Option<preparation::SelectedCore>>,
+) -> Result<(MirProgram, BTreeSet<RoutineId>), Vec<MirDiagnostic>> {
     verify::verify_program(&program, MirPhase::PreMaterialization)
         .map_err(|diagnostics| phase_diagnostics("pre-materialization", diagnostics))?;
-    if config.enable_peepholes && config.enable_pointer_loop_retention {
-        preservation.counters = analysis::counted_loops::rotated::CounterHomes::collect(&program).for_runtime(runtime);
-    }
-    let staging_routines = if config.enable_peepholes && config.enable_argument_staging_reduction {
-        materialize::argument_staging::eligible_routines_traced(&program, trace)
-    } else {
-        BTreeSet::new()
+    let dependencies = |program: &MirProgram, preservation: &mut late_cleanup::preservation::Preservation| {
+        if config.enable_peepholes && config.enable_pointer_loop_retention {
+            preservation.counters = analysis::counted_loops::rotated::CounterHomes::collect(program).for_runtime(runtime);
+        }
+        if config.enable_peepholes && config.enable_argument_staging_reduction {
+            materialize::argument_staging::eligible_routines_traced(program, trace)
+        } else {
+            BTreeSet::new()
+        }
     };
+    let original = (!trace.ordered()).then(|| dependencies(&program, preservation));
     let mut program = program;
     let inline_census = (config.enable_peepholes && config.enable_small_leaf_inlining)
         .then(|| analysis::leaf_routines::analyze(&program));
@@ -264,13 +291,17 @@ fn materialize_program_with_origin_and_runtime_preserving(
             trace,
         )?
     };
+    // Structural edits can remove calls and change counted loop inputs.
+    let staging_routines = original.unwrap_or_else(|| {
+        dependencies(&baseline.choice.as_ref().unwrap().source, preservation)
+    });
     if let Some(selected_core) = selected_core {
         *selected_core = baseline.checkpoint().map(|checkpoint| preparation::SelectedCore {
             prefix: baseline.prefix.clone(),
             checkpoint, staging_routines: staging_routines.clone(), counters: preservation.counters.clone(),
         });
     }
-    finish_materialization(baseline.program, config, origin, runtime, trace, preservation, &staging_routines)
+    Ok((baseline.into_program(), staging_routines))
 }
 
 fn finish_materialization(
@@ -278,109 +309,155 @@ fn finish_materialization(
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
     staging_routines: &BTreeSet<RoutineId>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    let baseline = begin_materialization(
+        LateProgram::new(baseline, origin), config, runtime, trace, preservation, staging_routines,
+    )?;
+    finish_late_selectors(baseline, config, runtime, trace, preservation)
+}
+
+fn begin_materialization(
+    baseline: LateProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
+    staging_routines: &BTreeSet<RoutineId>,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    #[cfg(test)]
+    trace.early(|run| run.entries[usize::from(run.binding)][0] += 1);
+    trace.count("late_materialization_entries", 1);
     use late_cleanup::preservation::Family;
-    preservation.begin(&baseline);
-    let baseline = LateProgram::new(baseline, origin);
-    let baseline = if config.enable_peepholes && config.enable_record_base_reuse {
-        preservation.select(Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, trace))?
+    use selection::transaction::Edit;
+    if !trace.replaying_late() {
+        preservation.start_history(trace);
+        preservation.begin(baseline.program());
+    }
+    let baseline = if trace.may_try(Edit::Late(Family::RecordBases)) && config.enable_peepholes && config.enable_record_base_reuse {
+        preservation.select_late(config, trace, Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RecordBases))))?
     } else {
         trace.skipped("record-base-reuse", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_register_copy_forwarding {
-        preservation.select(Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, true, trace))?
+    let baseline = if trace.may_try(Edit::Late(Family::RegisterCopies)) && config.enable_peepholes && config.enable_register_copy_forwarding {
+        preservation.select_late(config, trace, Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RegisterCopies))))?
     } else {
         trace.skipped("register-copy-forwarding", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes
+    let baseline = if trace.may_try(Edit::Late(Family::PointerRetention)) && config.enable_peepholes
         && (config.enable_pointer_call_retention || config.enable_pointer_loop_retention)
     {
         let counters = preservation.counters.clone();
-        preservation.select(Family::PointerRetention, baseline, |baseline| {
-            materialize::pointer_retention::select_costed_traced(baseline, config, true, &counters, trace)
+        preservation.select_late(config, trace, Family::PointerRetention, baseline, |baseline| {
+            materialize::pointer_retention::select_costed_traced(baseline, config, true, &counters, &trace.for_edit(Edit::Late(Family::PointerRetention)))
         })?
     } else {
         trace.skipped("pointer-retention", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_pointer_promotion {
-        preservation.select(Family::PointerPromotion, baseline, |baseline| materialize::pointer_retention::select_promotion_costed_traced(
-            baseline, config, true, trace,
+    let baseline = if trace.may_try(Edit::Late(Family::PointerPromotion)) && config.enable_peepholes && config.enable_pointer_promotion {
+        preservation.select_late(config, trace, Family::PointerPromotion, baseline, |baseline| materialize::pointer_retention::select_promotion_costed_traced(
+            baseline, config, true, &trace.for_edit(Edit::Late(Family::PointerPromotion)),
         ))?
     } else {
         trace.skipped("pointer-promotion", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if !staging_routines.is_empty() {
-        preservation.select(Family::ArgumentStaging, baseline, |baseline| materialize::argument_staging::select_costed_traced(
+    let baseline = if trace.may_try(Edit::Late(Family::ArgumentStaging)) && !staging_routines.is_empty() {
+        preservation.select_late(config, trace, Family::ArgumentStaging, baseline, |baseline| materialize::argument_staging::select_costed_traced(
             baseline,
             config,
             runtime,
             &staging_routines,
-            trace,
+            &trace.for_edit(Edit::Late(Family::ArgumentStaging)),
         ))?
     } else {
         trace.skipped("argument-staging", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
-        preservation.select(Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
-            baseline, config, runtime, trace,
+    Ok(baseline)
+}
+
+fn pointer_followers(
+    baseline: LateProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    use late_cleanup::preservation::Family;
+    use selection::transaction::Edit;
+    let baseline = if trace.may_try(Edit::Late(Family::PointerBytePlusOne)) && config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
+        preservation.select_late(config, trace, Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerBytePlusOne)),
         ))?
     } else {
         trace.skipped("pointer-byte-plus-one", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_pointer_load_sharing {
-        preservation.select(Family::PointerLoadSharing, baseline, |baseline| materialize::pointer_load_sharing::select_costed_traced(
-            baseline, config, runtime, trace,
+    let baseline = if trace.may_try(Edit::Late(Family::PointerLoadSharing)) && config.enable_peepholes && config.enable_pointer_load_sharing {
+        preservation.select_late(config, trace, Family::PointerLoadSharing, baseline, |baseline| materialize::pointer_load_sharing::select_costed_traced(
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerLoadSharing)),
         ))?
     } else {
         trace.skipped("pointer-load-sharing", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_argument_x_forwarding {
-        preservation.select(Family::ArgumentXForwarding, baseline, |baseline| materialize::argument_staging::select_x_forwarding_costed_traced(
-            baseline, config, runtime, trace,
+    let baseline = if trace.may_try(Edit::Late(Family::ArgumentXForwarding)) && config.enable_peepholes && config.enable_argument_x_forwarding {
+        preservation.select_late(config, trace, Family::ArgumentXForwarding, baseline, |baseline| materialize::argument_staging::select_x_forwarding_costed_traced(
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::ArgumentXForwarding)),
         ))?
     } else {
         trace.skipped("argument-x-forwarding", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_word_load_sharing {
-        preservation.select(Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
-            baseline, config, runtime, trace,
+    let baseline = if trace.may_try(Edit::Late(Family::WordLoadSharing)) && config.enable_peepholes && config.enable_word_load_sharing {
+        preservation.select_late(config, trace, Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::WordLoadSharing)),
         ))?
     } else {
         trace.skipped("word-load-sharing", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_branchless_constant_selection
+    Ok(baseline)
+}
+
+fn finish_late_selectors(
+    baseline: LateProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    use late_cleanup::preservation::Family;
+    use selection::transaction::Edit;
+    let baseline = pointer_followers(baseline, config, runtime, trace, preservation)?;
+    #[cfg(test)]
+    if trace.in_pointer_trial() {
+        trace.inject_failure("pointer-last")?;
+    }
+    let baseline = if trace.may_try(Edit::Late(Family::ConstantSelection)) && config.enable_peepholes && config.enable_branchless_constant_selection
         && baseline.program().routines.iter().any(analysis::constant_selection::possible)
     {
-        preservation.select(Family::ConstantSelection, baseline, |baseline| {
-            materialize::constant_selection::select(baseline, config, trace)
+        preservation.settle_pointer(baseline.program(), config, baseline.origin(), trace)?;
+        preservation.select_late(config, trace, Family::ConstantSelection, baseline, |baseline| {
+            materialize::constant_selection::select(baseline, config, &trace.for_edit(Edit::Late(Family::ConstantSelection)))
         })
     } else {
         trace.skipped("constant-selection", "disabled-or-ineligible");
         Ok(baseline)
     }?;
-    let baseline = if config.enable_peepholes && config.enable_row_address
+    let baseline = if trace.may_try(Edit::Late(Family::RowAddress)) && config.enable_peepholes && config.enable_row_address
         && baseline.program().routines.iter().any(row_address::possible)
     {
+        preservation.settle_pointer(baseline.program(), config, baseline.origin(), trace)?;
         preservation.select_with_history(Family::RowAddress, baseline, |input, history| {
-            row_address::select_with_history(input, config, trace, history)
+            row_address::select_with_history(input, config, &trace.for_edit(Edit::Late(Family::RowAddress)), history)
         })
     } else {
         Ok(baseline)
     }?;
-    if config.enable_peepholes && config.enable_sargs_specialization
+    if trace.may_try(Edit::Late(Family::SArgs)) && config.enable_peepholes && config.enable_sargs_specialization
         && sargs::possible(baseline.program())
     {
-        preservation.select_with_history(Family::SArgs, baseline, |input, history| {
-            sargs::select(input, config, trace, history)
-        })
+        preservation.settle_pointer(baseline.program(), config, baseline.origin(), trace)?;
+        let t = trace.for_edit(Edit::Late(Family::SArgs));
+        let selected = preservation.select_with_history(Family::SArgs, baseline, |input, history| {
+            sargs::select(input, config, &t, history)
+        })?;
+        t.retain_measurement(selected.program());
+        Ok(selected)
     } else {
         Ok(baseline)
     }
@@ -468,8 +545,36 @@ fn prepare_program_for_emission(
     trace: &trace::Trace,
 ) -> Result<(MirProgram, Option<preparation::Resume>), Vec<MirDiagnostic>> {
     let prepared = prepare_emission_input(nir, lower_program(nir)?, origin, config, runtime, trace)?;
-    PreEmission::new(&prepared.0, origin).verify_prepared()?;
-    Ok((prepared.0, prepared.1))
+    prepared.0.view().verify_prepared()?;
+    Ok((prepared.0.into_program(), prepared.1))
+}
+
+// Keep the verified core and everything needed by its late continuation
+// together. Only the exact retained input can be used to change homes.
+struct EmissionCore {
+    program: MirProgram,
+    staging: BTreeSet<RoutineId>,
+    preservation: late_cleanup::preservation::Preservation,
+    core: Option<preparation::SelectedCore>,
+    range_source: Option<MirProgram>,
+}
+
+fn prepare_emission_core(
+    mir: MirProgram, origin: u16, config: &Mir6502Config,
+    runtime: crate::runtime::Runtime, trace: &trace::Trace,
+) -> Result<EmissionCore, Vec<MirDiagnostic>> {
+    trace.bind_routines(&mir);
+    trace.snapshot("lowered", &mir);
+    let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
+        && config.enable_checked_range_pointer_retention && !mir.machine_blocks.is_empty()).then(|| mir.clone());
+    let mut preservation = late_cleanup::preservation::Preservation::new(
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || branch_sharing::enabled(config)));
+    let mut core = None;
+    let (program, staging) = select_materialized_core(
+        mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
+    #[cfg(test)]
+    trace.early(|run| run.boundary(trace, &program, origin, config, core.as_ref()));
+    Ok(EmissionCore { program, staging, preservation, core, range_source })
 }
 
 fn prepare_emission_input(
@@ -479,18 +584,15 @@ fn prepare_emission_input(
     config: &Mir6502Config,
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
-) -> Result<(MirProgram, Option<preparation::Resume>, Option<std::sync::Arc<outline::Proof>>), Vec<MirDiagnostic>> {
-    trace.bind_routines(&mir);
-    trace.snapshot("lowered", &mir);
-    let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
-        && config.enable_checked_range_pointer_retention && !mir.machine_blocks.is_empty()).then(|| mir.clone());
-    let mut preservation = late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || branch_sharing::enabled(config)));
-    let mut core = None;
-    let mir = materialize_program_with_origin_and_runtime_preserving(
-        mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
+) -> Result<(LateProgram, Option<preparation::Resume>, Option<std::sync::Arc<outline::Proof>>), Vec<MirDiagnostic>> {
+    let EmissionCore { program, staging, mut preservation, core, range_source } =
+        prepare_emission_core(mir, origin, config, runtime, trace)?;
+    let mir = finish_materialization(program, config, origin, runtime, trace, &mut preservation, &staging)?;
     let mir = finish_emission_preparation(nir, mir, &range_source, config, runtime, trace, &mut preservation)?;
-    let proof = outline::Proof::retain(config, &mir, preservation, &range_source);
+    if core.is_some() {
+        trace.retain_late(mir.program(), &preservation);
+    }
+    let proof = outline::Proof::retain(config, mir.program(), preservation, &range_source);
     Ok((mir, core.map(|core| preparation::Resume { core, range_source }), proof))
 }
 
@@ -498,24 +600,30 @@ fn finish_emission_preparation(
     nir: &NirProgram, input: LateProgram, range_source: &Option<MirProgram>,
     config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    #[cfg(test)]
+    trace.early(|run| run.entries[usize::from(run.binding)][1] += 1);
+    trace.count("late_cleanup_entries", 1);
+    use selection::transaction::Edit;
     let mir = input.program();
     let address_ranges = range_source.as_ref().filter(|_| materialize::pointer_retention::checked_ranges::has_candidate(mir)).map(|source| {
         analysis::address_ranges::MirAddressRanges::project(nir, source, mir)
     }).transpose()?;
-    let selected = if let Some(ranges) = &address_ranges {
+    let checked = Edit::Late(late_cleanup::preservation::Family::CheckedRanges);
+    let selected = if let Some(ranges) = &address_ranges && trace.may_try(checked) {
+        preservation.settle_pointer(mir, config, input.origin(), trace)?;
         preservation.select(late_cleanup::preservation::Family::CheckedRanges, input, |program|
-            materialize::pointer_retention::checked_ranges::select_costed_traced(program, ranges, config, trace))?
+            materialize::pointer_retention::checked_ranges::select_costed_traced(program, ranges, config, &trace.for_edit(checked)))?
     } else { trace.skipped("checked-range-retention", "feature-gated-or-no-range-candidate"); input };
     let origin = selected.origin();
-    let mir = selected.into_program();
-    let mir = if config.enable_peepholes && config.enable_late_private_store_cleanup {
-        late_cleanup::select(mir, &preservation, address_ranges.as_ref(), config, origin, runtime, trace)?
+    let selected = if config.enable_peepholes && config.enable_late_private_store_cleanup && trace.may_try(Edit::Cleanup) {
+        late_cleanup::select_for_emission(selected, preservation, address_ranges.as_ref(), config, runtime, &trace.for_edit(Edit::Cleanup))?
     } else {
         trace.skipped("late-private-store-cleanup", "disabled");
-        mir
+        selected
     };
-    Ok(mir)
+    preservation.settle_pointer(selected.program(), config, origin, trace)?;
+    Ok(selected)
 }
 
 fn generate_output_impl(
@@ -525,6 +633,51 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let selected = checked_results::select(nir, config, runtime, trace)?;
+    let nir = selected.as_ref().unwrap_or(nir);
+    let selection = option_env!("ACTIONC_MIR6502_SELECTION");
+    let initial_zp = matches!(selection, None | Some("pool" | "timing" | "order" | "callee-first"))
+        && runtime == crate::runtime::Runtime::Standalone
+        && parameter_homes::initial::eligible(nir, config, selection == Some("callee-first"));
+    generate_request(nir, origin, config, runtime, &trace.output_request(runtime, initial_zp))
+}
+
+fn generate_request(
+    nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let result = run_request(nir, origin, config, runtime, trace);
+    if trace.initial_zp && let Err(errors) = &result {
+        trace.count("zp_fallbacks", 1);
+        trace.event("zp-fallback", || serde_json::json!({"reason": errors.first().map(|e| &e.message)}));
+        // Only accounting is shared. Recreate the transaction, form store,
+        // rewrite proofs and MIR from the caller's unchanged verified NIR.
+        let mut clean = trace.child("zp-fallback", "checked-request");
+        if trace.scheduled_size(config.optimization_goal) {
+            // A failed size request gets the full ordinary -Os search.
+            clean = clean.established();
+        } else {
+            clean.initial_zp = false;
+            clean.transaction = Some(Default::default());
+        }
+        return run_request(nir, origin, config, runtime, &clean);
+    }
+    result
+}
+
+fn run_request(
+    nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let _validation = late_cleanup::preservation::validation::Report(trace);
+    let _census = analysis::known_callees::census::observe(trace);
+    let study;
+    let config = if trace.policy.procedures() && option_env!("ACTIONC_PROCEDURE_MATRIX") == Some("1") {
+        let disabled = std::env::var("ACTIONC_PROCEDURE_DISABLE").unwrap_or_default();
+        study = selection::planning::study(config, &disabled);
+        trace.event("procedure-study", || serde_json::json!({"disabled":disabled}));
+        &study
+    } else { config };
     let selected = materialize::direct_aggregate::select(
         lower_program(nir)?, config, trace,
         |input, settings| linked_image(nir, origin, settings, runtime, trace, input),
@@ -533,9 +686,17 @@ fn generate_output_impl(
         trace.event("register-reuse-selection", || data);
     }
     let selected = selected.executable;
+    #[cfg(test)]
+    trace.early(|run| run.finish(&selected));
+    #[cfg(test)]
+    if let Some(tx) = &trace.transaction && let Some(run) = &mut *tx.validation.fixed.lock().unwrap() {
+        run.selected(&selected.program);
+    }
     row_address::inventory(&selected.program, trace);
     sargs::inventory(&selected.program, trace);
+    if let Some(tx) = &trace.transaction { tx.work.borrow().finish(&selected.program, trace); }
     trace.select_final_artifact(selected.trace_snapshot);
+    selected.output.validate_load_ranges().map_err(|message| vec![MirDiagnostic::routine("load ranges", message)])?;
     Ok(selected.output)
 }
 
@@ -553,17 +714,27 @@ fn linked_image(
     trace: &trace::Trace,
     input: MirProgram,
 ) -> Result<LinkedImage, Vec<MirDiagnostic>> {
-    let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input)?;
+    let initial = std::cell::OnceCell::new();
+    let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input, &initial)?;
+    // Sharing and rotation inspect patched instruction paths. Discarded
+    // placement and product trials have never needed those bytes.
+    #[cfg(test)]
+    let placement_id = selected.placement_id;
+    let selected = selected.encode(trace, "final-artifact")?;
+    // These three grouped edits only relink an already lowered program.
+    // Keep the original transaction for the final storage checks below.
+    let size = trace.scheduled_size(config.optimization_goal).then(|| trace.established());
+    let linked = size.as_ref().unwrap_or(trace);
     // Price loop rotations at the final helper and branch addresses.
-    let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
+    let (selected, outline) = outline::select(selected, nir, config, runtime, linked);
     let (selected, branches) = branch_sharing::select(
-        selected, outline.as_ref(), nir, config, runtime, trace,
+        selected, outline.as_ref(), nir, config, runtime, linked,
     );
     let register_reuse = config.enable_register_value_reuse
         .then(|| trace.register_reuse_selection(&selected.program)).flatten();
     let selected = if config.enable_peepholes && config.enable_loop_layout {
         loop_layout::select(
-            selected, config.optimization_goal, trace, outline.as_ref().map(|s| s.plan.as_ref()),
+            selected, config.optimization_goal, linked, outline.as_ref().map(|s| s.plan.as_ref()),
             branches.as_ref().map(|s| s.plan.as_ref()), |program, trial| {
                 let image = match (&branches, &outline) {
                     (Some(group), _) => group.final_image(outline.as_ref()),
@@ -576,6 +747,12 @@ fn linked_image(
     } else {
         selected
     };
+    #[cfg(test)]
+    let selected = preparation::Executable { placement_id, ..selected };
+    if let Some(frozen) = initial.get() {
+        frozen.validate(&selected, origin, trace)?;
+        trace.count("zp_verified_images", 1);
+    }
     Ok(LinkedImage { executable: selected, placed, register_reuse })
 }
 
@@ -587,7 +764,7 @@ fn select_image(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
-    select_lowered_image(nir, origin, config, runtime, trace, lower_program(nir)?).map(|p| p.0)
+    select_lowered_image(nir, origin, config, runtime, trace, lower_program(nir)?, &Default::default()).map(|p| p.0)
 }
 
 fn select_lowered_image(
@@ -597,13 +774,30 @@ fn select_lowered_image(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
     input: MirProgram,
+    initial: &std::cell::OnceCell<parameter_homes::initial::Frozen>,
 ) -> Result<(preparation::Executable, bool), Vec<MirDiagnostic>> {
     byte_products::select(
         input, config, trace,
         |mir, config, _| {
+            if trace.initial_zp {
+                let core = prepare_emission_core(mir, origin, config, runtime, trace)?;
+                return parameter_homes::initial::choose(nir, core, config, origin, runtime, trace, initial);
+            }
+            #[cfg(test)]
+            if trace.fixed_placement(true) {
+                let EmissionCore { core, range_source, .. } =
+                    prepare_emission_core(mir, origin, config, runtime, trace)?;
+                let resume = core.map(|core| preparation::Resume { core, range_source });
+                return selection::early::replay::placed(nir, resume, config, origin, runtime, trace);
+            }
             let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
-            let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
+            let mut baseline = finalize_owned_image(nir, mir, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
             baseline.outline_proof = proof;
+            #[cfg(test)]
+            if trace.fixed_placement(false) {
+                trace.early(|run| run.ordinary_plan = Some(selection::early::current_plan(trace, &baseline.program, origin)));
+                return selection::early::replay::placed(nir, resume, config, origin, runtime, trace);
+            }
             let (mut selected, input) = parameter_homes::select_output(
                 nir, baseline, resume.as_ref(), config, origin, runtime, trace,
             );
@@ -617,7 +811,7 @@ fn select_lowered_image(
             nir, resume, input, changed.unwrap_or(input), &control.0, config, origin, runtime, trace,
         ).map(|candidate| (candidate, true)),
         |(executable, _)| &executable.program,
-        |(executable, _)| Some(crate::codegen::format_load_file(&executable.output).len()),
+        |(executable, _)| Some(executable.image_len()),
         |(image, _), check| {
             let mut memory = image.memory.clone();
             memory.protect_execution_ranges(image.output.map.source_ranges.iter()
@@ -652,39 +846,54 @@ fn finalize_image(
     nir: &NirProgram, mir: MirProgram, origin: u16, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, image: FinalImage,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
-    let input = PreEmission::new(&mir, origin);
+    finalize_owned_image(nir, LateProgram::new(mir, origin), runtime, trace, image)
+}
+
+fn finalize_owned_image(
+    nir: &NirProgram, owner: LateProgram, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, image: FinalImage,
+) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    let origin = owner.origin();
+    let mir = owner.program();
+    #[cfg(test)]
+    trace.early(|run| run.entries[usize::from(run.binding)][2] += 1);
+    trace.count("final_image_entries", 1);
+    let defer = trace.planned && matches!(image, FinalImage::Prepared | FinalImage::SharingInput);
+    let input = owner.view();
     // Keep preparation diagnostics before the artifact snapshot.
     if matches!(image, FinalImage::Prepared | FinalImage::SharingInput) {
         input.verify_prepared()?;
     }
     let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let trace_snapshot = trace.snapshot("pre-emission", &mir);
+    let trace_snapshot = trace.snapshot("pre-emission", mir);
     let final_emission = trace.child("final-emission", "final-artifact")
         .with_artifact_snapshot(trace_snapshot);
     let mut summary = match image {
         FinalImage::Outlined(selection) => {
             let mut sources = selection.proof.references().expect("checked outline history");
-            sources.push(&mir);
+            sources.push(mir);
             emit::emit_sharing(&input, &mut emitter, &sources, &final_emission, Some(&selection.plan), None)?
         }
-        FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None, None)?,
+        FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[mir], &final_emission, None, None)?,
         FinalImage::Branches { plan, outline, mut references } => {
-            references.push(&mir);
+            references.push(mir);
             emit::emit_sharing(&input, &mut emitter, &references, &final_emission,
                 outline.map(|s| &s.plan), Some(plan))?
         }
-        _ => emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?,
+        _ => emit::emit_input(&input, &mut emitter, true, &[mir], &final_emission)?,
     };
-    let emission = emitter.finish_with_relocations().map_err(|diagnostics| {
-        diagnostics
-            .into_iter()
-            .map(|diagnostic| MirDiagnostic {
-                routine: None,
-                block: None,
-                message: diagnostic.message,
-            })
-            .collect::<Vec<_>>()
-    })?;
+    let mir = owner.into_program();
+    let (emission, pending) = if trace.planned {
+        let relocations = emitter.checked_relocations().map_err(emit::patch_errors)?;
+        let emission = crate::codegen::FinalizedEmission {
+            additional: emitter.take_ranges(),
+            bytes: Vec::new(),
+            relocations,
+        };
+        (emission, Some(std::sync::Arc::new(emitter)))
+    } else {
+        (emitter.finish_with_relocations().map_err(emit::patch_errors)?, None)
+    };
     let costs = emit::routine_costs(&mir, &summary);
     let layout = preparation::LinkedLayout::take(&mut summary);
     let memory = summary.physical_memory.clone();
@@ -707,7 +916,12 @@ fn finalize_image(
         }
         span.is_some()
     });
-    Ok(preparation::Executable { layout, output, costs, memory, program: mir, trace_snapshot, outline_proof: None })
+    let selected = preparation::Executable {
+        #[cfg(test)]
+        placement_id: None,
+        layout, output, pending, costs, memory, program: mir, trace_snapshot, outline_proof: None,
+    };
+    if defer { Ok(selected) } else { selected.encode(trace, "final-artifact") }
 }
 
 /// Diagnostic metadata only. Callable meaning comes from verified NIR by ID;
@@ -799,6 +1013,7 @@ fn codegen_output(
         proof_attempts: proof_attempts.clone(),
     };
     let mut output = crate::codegen::CodegenOutput {
+        additional: emission.additional,
         bytes: emission.bytes,
         origin,
         run_address,

@@ -22,7 +22,7 @@ impl VmRunHooks for Hooks {
     type Error = String;
 }
 
-#[test]
+#[atari_test::case]
 fn escaped_and_direct_record_addresses_preserve_words_and_guards() {
     for (fixture, stride, offset) in [
         ("escaping-record-address", 20u16, 38u16),
@@ -34,7 +34,7 @@ fn escaped_and_direct_record_addresses_preserve_words_and_guards() {
                 .replace("\r\n", "\n");
         println!("audit-reproducer,backend,runtime,crlf,routine,index,cycles_including_wrapper");
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for crlf in [false, true] {
                     let path = Source(std::env::temp_dir().join(format!(
                         "actionc-address-audit-{}-{mode:?}-{runtime:?}-{crlf}.act",
@@ -155,7 +155,7 @@ fn load(compiled: &actionc::compiler::CompiledProgram, runtime: Runtime) -> Comp
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pure_call_predicate_and_bounded_masks_preserve_results() {
     for fixture in ["captured-call-arguments", "bounded-bit-mask"] {
         let source =
@@ -163,7 +163,7 @@ fn pure_call_predicate_and_bounded_masks_preserve_results() {
                 .unwrap()
                 .replace("\r\n", "\n");
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for crlf in [false, true] {
                     let path = Source(std::env::temp_dir().join(format!(
                         "actionc-{fixture}-audit-{}-{mode:?}-{runtime:?}-{crlf}.act",

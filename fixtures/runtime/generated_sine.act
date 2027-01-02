@@ -1,0 +1,16 @@
+BYTE GENERATOR SineWave(BYTE stride,radius)
+  BYTE phase
+  phase=0
+  DO
+    YIELD(BYTE(INT(radius)+SIN256(phase,radius)))
+    phase==+stride
+  UNTIL phase=0
+  OD
+RETURN
+
+BYTE ARRAY height(32)=[SineWave(8,4)]
+BYTE ARRAY sine64(64)=[SineWave(4,48)]
+BYTE index,result
+PROC Main()
+  result=height(index)+sine64(index)
+RETURN

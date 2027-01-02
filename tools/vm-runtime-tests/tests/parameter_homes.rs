@@ -21,7 +21,7 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_alias_over_byte_locals_survives_home_selection() {
     let source = "BYTE out=$680, seed=$681, flag=$682, sum=$683
         PROC Main()
@@ -38,7 +38,7 @@ fn word_alias_over_byte_locals_survives_home_selection() {
     let model = actionc::semantic::analyze(&ast).unwrap();
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
         &actionc::semantic::ir::lower_program(&ast, &model))).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(
             &nir, 0x3000, &Mir6502Config::optimized(), runtime).unwrap();
         let home = |name| output.map.storage_symbols.iter().find(|s| s.name == name).unwrap().address;
@@ -58,10 +58,10 @@ fn word_alias_over_byte_locals_survives_home_selection() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn scalar_pointer_and_exposed_parameters_follow_the_action_abi() {
     let lf = include_str!("../../../fixtures/runtime/parameter_homes.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -149,11 +149,11 @@ fn scalar_pointer_and_exposed_parameters_follow_the_action_abi() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn register_bound_parameters_preserve_each_abi_lane() {
     let lf =
         include_str!("../../../fixtures/runtime/parameter_registers.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -211,10 +211,10 @@ fn register_bound_parameters_preserve_each_abi_lane() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn scalar_pairs_preserve_carries_loops_and_uncaptured_a3() {
     let lf = include_str!("../../../fixtures/runtime/parameter_scalars.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -286,7 +286,7 @@ fn scalar_pairs_preserve_carries_loops_and_uncaptured_a3() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn explicit_and_inferred_own_values_survive_repeated_calls() {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
     #[allow(dead_code)]
@@ -301,6 +301,9 @@ fn explicit_and_inferred_own_values_survive_repeated_calls() {
             (CompileMode::Mir6502, Runtime::ActionCart),
             (CompileMode::Mir6502, Runtime::Standalone),
         ] {
+            if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+                continue;
+            }
             let compiled = compile_file(
                 &file.0,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

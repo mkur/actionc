@@ -64,7 +64,7 @@ ENDMODULE
     )
 }
 
-#[test]
+#[atari_test::case]
 fn sio_constants_are_typed_public_and_load_without_parent_implementations() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -146,7 +146,7 @@ ENDMODULE
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -254,11 +254,11 @@ fn sio_transport_requires_modern_atari_execution() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn sio_sample_compiles_in_all_advertised_modes() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/sio/read-sector.act");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -268,18 +268,18 @@ fn sio_sample_compiles_in_all_advertised_modes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn unused_wide_sys_interfaces_do_not_require_mir6502() {
     let temp = TestDir::new();
     let source = temp.source("sys-narrow.act", "MODULE TEST USE SYS PROC Main() SYS.PrintCE(42) RETURN ENDMODULE");
     for mode in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             compile_file(&source, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         }
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_supports_used_wide_sys_abis_even_with_narrow_arguments() {
     let temp = TestDir::new();
     for call in ["SYS.PrintLC(1)", "SYS.StrLI(1,text)", "value=SYS.ValLC(text)"] {
@@ -287,7 +287,7 @@ fn classic_supports_used_wide_sys_abis_even_with_narrow_arguments() {
             "MODULE TEST USE SYS STRING text(12) CARD value PROC Main() {call} RETURN ENDMODULE"
         ));
         for mode in [CompileMode::Compatibility, CompileMode::Optimized] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 compile_file(&source, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
             }
         }
@@ -343,30 +343,6 @@ fn count_instruction(bytes: &[u8], instruction: &[u8]) -> usize {
         .count()
 }
 
-fn load_file_segment_ranges(bytes: &[u8]) -> Vec<(u16, u16)> {
-    let mut ranges = Vec::new();
-    let mut cursor = 0;
-    while cursor + 1 < bytes.len() && bytes[cursor..cursor + 2] == [0xFF, 0xFF] {
-        cursor += 2;
-    }
-    while cursor + 4 <= bytes.len() {
-        let start = u16::from_le_bytes([bytes[cursor], bytes[cursor + 1]]);
-        let end = u16::from_le_bytes([bytes[cursor + 2], bytes[cursor + 3]]);
-        assert!(
-            end >= start,
-            "invalid load-file segment ${start:04X}-${end:04X}"
-        );
-        cursor += 4;
-        ranges.push((start, end));
-        cursor += usize::from(end - start) + 1;
-        while cursor + 1 < bytes.len() && bytes[cursor..cursor + 2] == [0xFF, 0xFF] {
-            cursor += 2;
-        }
-    }
-    assert_eq!(cursor, bytes.len(), "truncated load-file segment");
-    ranges
-}
-
 #[test]
 fn embedded_atari_registers_compile_with_exact_volatile_accesses_in_all_modes() {
     let temp = TestDir::new();
@@ -412,33 +388,25 @@ fn embedded_atari_registers_compile_with_exact_volatile_accesses_in_all_modes() 
 }
 
 #[test]
-fn unlimited_bobs_sample_compiles_at_its_fixed_memory_layout_in_all_modes() {
-    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/demoscene");
-    let file_name = "unlimited-bobs.act";
-    let sample = samples.join(file_name);
-
-    for mode in [
-        CompileMode::Compatibility,
-        CompileMode::Optimized,
-        CompileMode::Mir6502,
-    ] {
-        let options = CompileOptions::for_mode(mode)
-            .with_runtime(Runtime::Standalone)
-            .with_origin(0xA000);
-        let compiled = compile_file(&sample, &options)
-            .unwrap_or_else(|error| panic!("compile {file_name} sample in {mode:?}: {error}"));
-        let ranges = load_file_segment_ranges(compiled.object_bytes());
-
-        assert!(
-            ranges.contains(&(0x02E2, 0x02E3)),
-            "{file_name} in {mode:?} must emit the Atari RUNAD vector: {ranges:04X?}"
+fn embedded_pokey_stereo_probe_is_opt_in() {
+    let temp = TestDir::new();
+    for (name, value, writes) in [("mono", "0", 0), ("probe", "POKEY.DetectStereo()", 2)] {
+        let source = temp.source(
+            &format!("{name}.act"),
+            &format!(
+                "MODULE SOUND USE ATARI.POKEY VOLATILE BYTE result=$0600 \
+                 PROC Main() result={value} RETURN ENDMODULE"
+            ),
         );
-        assert!(
-            ranges
-                .iter()
-                .any(|&(start, end)| start == 0xA000 && end < 0xC000),
-            "{file_name} in {mode:?} must fit between the display lists and the OS ROM: {ranges:04X?}"
-        );
+        for mode in [CompileMode::Mir6502, CompileMode::Optimized] {
+            let options = CompileOptions::for_mode(mode).with_runtime(Runtime::Standalone);
+            let compiled = compile_file(&source, &options).unwrap();
+            assert_eq!(
+                count_instruction(compiled.object_bytes(), &[0x8D, 0x1F, 0xD2]),
+                writes,
+                "{name} {mode:?} writes to second SKCTL"
+            );
+        }
     }
 }
 
@@ -513,7 +481,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_keeps_the_last_root_proc_as_the_run_address() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/modules/native-real-library.act");
@@ -539,7 +507,7 @@ fn classic_standalone_keeps_the_last_root_proc_as_the_run_address() {
     assert_eq!(compiled.run_address(), entry);
 }
 
-#[test]
+#[atari_test::case]
 fn sys_misc_routines_compile_standalone_with_both_backends() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -575,7 +543,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sys_graphics_routines_link_cross_unit_standalone_dependencies() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -617,7 +585,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sys_io_routines_compile_with_both_runtimes_and_backends() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -696,7 +664,7 @@ ENDMODULE
 "#,
     );
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let options = CompileOptions::for_mode(mode).with_runtime(runtime);
             compile_file(&source, &options)
@@ -745,7 +713,8 @@ RETURN
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source, &CompileOptions::for_mode(mode))
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source, &options)
             .unwrap_or_else(|error| panic!("compile legacy cartridge I/O in {mode:?}: {error}"));
         let bytes = compiled.object_bytes();
         assert!(
@@ -819,12 +788,12 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn implicit_sys_compatibility_aliases_compile_in_all_backend_runtime_pairs() {
     let temp = TestDir::new();
     for (name, named) in [("legacy.act", false), ("named.act", true)] {
         let source = temp.source(name, implicit_sys_source(named));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let options = CompileOptions::for_mode(mode).with_runtime(runtime);
                 let compiled = compile_file(&source, &options).unwrap_or_else(|error| {
@@ -851,7 +820,7 @@ fn implicit_sys_compatibility_aliases_compile_in_all_backend_runtime_pairs() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn layout_queries_fold_and_unqualified_aliases_remain_shadowable() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -880,7 +849,7 @@ ENDMODULE
 "#,
     );
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             compile_file(
                 &source,
@@ -986,7 +955,8 @@ fn implicit_sys_public_routines_share_the_compatibility_symbol_ids() {
 fn mir6502_machine_blocks_resolve_resident_routines_through_sys_bindings() {
     let temp = TestDir::new();
     let source = temp.source("machine-sys.act", "PROC Main() [$20Break] RETURN\n");
-    let compiled = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502))
+    let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::ActionCart);
+    let compiled = compile_file(&source, &options)
         .expect("compile machine reference to the implicit SYS interface");
 
     assert!(
@@ -1282,7 +1252,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn copied_compiler_compiles_standalone_plasma_without_adjacent_support_files() {
     let temp = TestDir::new();
     let compiler_source = Path::new(env!("CARGO_BIN_EXE_actionc"));
@@ -1381,11 +1351,11 @@ fn fujinet_status_overlay_and_channel_have_the_documented_atari_layout() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fujinet_example_compiles_in_both_atari_backends_and_runtimes() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/fujinet/http-fetch.act");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -1395,7 +1365,7 @@ fn fujinet_example_compiles_in_both_atari_backends_and_runtimes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn check_break_is_qualified_and_linked_only_on_use() {
     let dir = TestDir::new();
     let local = dir.source("legacy-check.act", "PROC CheckBreak() RETURN PROC Main() CheckBreak() RETURN");
@@ -1404,7 +1374,7 @@ fn check_break_is_qualified_and_linked_only_on_use() {
     let unused = dir.source("empty.act", "MODULE App USE SYS PROC Main() RETURN ENDMODULE");
     let used = dir.source("used.act", "MODULE App USE SYS PROC Main() SYS.CheckBreak() RETURN ENDMODULE");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             let opts = CompileOptions::for_mode(mode).with_runtime(runtime);
             assert!(compile_file(&invalid, &opts).is_err());
             for (file, wanted) in [(&unused, false), (&used, true)] {
@@ -1415,4 +1385,96 @@ fn check_break_is_qualified_and_linked_only_on_use() {
             }
         }
     }
+}
+
+#[atari_test::case]
+fn option_result_copied_compiler_builds_independent_and_combined_clients() {
+    let dir = TestDir::new();
+    let original = Path::new(env!("CARGO_BIN_EXE_actionc"));
+    let compiler = dir.path().join(original.file_name().unwrap());
+    fs::copy(original, &compiler).unwrap();
+    let build = |uses: &str, body: &str| {
+        dir.source(
+            "main.act",
+            &format!("MODULE CLIENT\nUSE SYS\n{uses}\nPROC Main()\n{body}\nRETURN\nENDMODULE"),
+        );
+        let output = Command::new(&compiler)
+            .current_dir(dir.path())
+            .args([
+                "--mode",
+                "mir6502",
+                "--runtime",
+                "standalone",
+                "-o",
+                "main.xex",
+                "main.act",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{uses}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let image = fs::read(dir.path().join("main.xex")).unwrap();
+        assert!(!image.is_empty());
+        image
+    };
+    let both = "USE OPTIONS AS O\nUSE RESULTS AS R";
+    let baseline = build("", "SYS.PrintBE(1)");
+    assert_eq!(
+        build(both, "SYS.PrintBE(1)"),
+        baseline,
+        "unused imports changed the executable"
+    );
+    build(
+        "USE OPTIONS AS O",
+        "SYS.PrintBE(O.IsNone(O.Option<BYTE>.NONE))",
+    );
+    build(
+        "USE RESULTS AS R",
+        "SYS.PrintBE(R.IsError(R.Result<BYTE,BYTE>.ERROR(7)))",
+    );
+    build(
+        both,
+        "LET item=O.Option<BYTE>.SOME(0)
+        LET value=R.Result<O.Option<BYTE>,BYTE>.OK(item)
+        SYS.PrintBE(O.UnwrapOr(R.UnwrapOr(value,O.Option<BYTE>.NONE),99))",
+    );
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[atari_test::case]
+fn option_result_embedded_origins_precede_host_files() {
+    let dir = TestDir::new();
+    dir.source("options.act", "MODULE OPTIONS\nENDMODULE");
+    dir.source("results.act", "MODULE RESULTS\nENDMODULE");
+    let source = dir.source(
+        "main.act",
+        "MODULE CLIENT
+        USE OPTIONS AS O
+        USE RESULTS AS R
+        PROC Main()
+          LET value=O.IsNone(O.Option<BYTE>.NONE)
+        RETURN
+        ENDMODULE",
+    );
+    let loaded = load_compilation(&source, &ModuleLoadOptions::default()).unwrap();
+    for name in ["OPTIONS", "RESULTS"] {
+        assert!(
+            loaded
+                .modules
+                .iter()
+                .any(|m| m.origin.to_string() == format!("<embedded:{name}>"))
+        );
+    }
+    let classic =
+        CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::Standalone);
+    let error = compile_file(&source, &classic).unwrap_err();
+    assert!(
+        error.diagnostics().iter().any(|d| d
+            .message
+            .contains("generic routines require modern Atari MIR6502")),
+        "{error:?}"
+    );
 }

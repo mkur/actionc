@@ -1,0 +1,13 @@
+case,goal,build,reverse,round,wall_s,cpu_s,rss_kib
+tn-standalone,O2,B,0,1,1.906455,1.90282,107152
+tn-standalone,O2,Shadow,0,1,1.928401125,1.925626,118768
+tn-standalone,O2,Shadow,0,2,1.929740333,1.927697,113952
+tn-standalone,O2,B,0,2,1.888351417,1.88593,99744
+tn-standalone,O2,B,0,3,1.89468475,1.890464,108512
+tn-standalone,O2,Shadow,0,3,1.928155625,1.925569,113024
+robot-full,O2,B,0,1,6.560849458,6.553517,254160
+robot-full,O2,Shadow,0,1,6.690883041,6.682922,271408
+robot-full,O2,Shadow,0,2,6.640010375,6.632567,267920
+robot-full,O2,B,0,2,6.546581166,6.538151,229472
+robot-full,O2,B,0,3,6.585166584,6.57046,244208
+robot-full,O2,Shadow,0,3,6.709623667,6.699947,271104

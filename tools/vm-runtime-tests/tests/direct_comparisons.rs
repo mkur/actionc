@@ -61,13 +61,13 @@ fn load(output: &CodegenOutput, runtime: Runtime) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn captured_byte_comparisons_match_unsigned_oracle_with_lf_and_crlf() {
     let text =
         include_str!("../../../fixtures/runtime/direct_comparisons.act").replace("\r\n", "\n");
     let values = [0, 1, 127, 128, 254, 255];
     for optimized_nir in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for enabled in [false, true] {
                 let lf = compile(&text, optimized_nir, runtime, enabled);
                 let crlf = compile(&text.replace('\n', "\r\n"), optimized_nir, runtime, enabled);
@@ -139,7 +139,7 @@ fn captured_byte_comparisons_match_unsigned_oracle_with_lf_and_crlf() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn captured_comparison_cycles_cover_both_outcomes_and_page_crossing() {
     let text = "MODULE\nBYTE comparisonIndex=$E0\nBYTE result=$0680\n\
         PROC PageAtMost(BYTE POINTER base)\n\
@@ -149,7 +149,7 @@ fn captured_comparison_cycles_cover_both_outcomes_and_page_crossing() {
           IF comparisonIndex > base(1) THEN result=17 ELSE result=29 FI\n\
         RETURN\nPROC Main()\nRETURN\n";
     for origin in [0x3000, 0x41C7] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut baseline = Vec::new();
             for enabled in [false, true] {
                 let output = compile_at(text, true, runtime, enabled, origin);
@@ -248,13 +248,13 @@ impl VmRunHooks for ChangingInput {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn captured_comparisons_keep_the_original_hardware_snapshot() {
     let source = "MODULE\nBYTE hardware=$D20F\nBYTE result=$0680\n\
         PROC Snapshot(BYTE POINTER base)\n\
           IF hardware <= base^ THEN result=17 ELSE result=29 FI\n\
         RETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized_nir in [false, true] {
             for enabled in [false, true] {
                 for crlf in [false, true] {
@@ -301,7 +301,7 @@ fn captured_comparisons_keep_the_original_hardware_snapshot() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn captured_comparisons_preserve_parameter_aliases_scratch_and_hardware_reads() {
     let source = "MODULE\nBYTE comparisonIndex=$E0\nBYTE comparisonResult=$0680\n\
         CARD parameterHome=$0684\n\
@@ -309,7 +309,7 @@ fn captured_comparisons_preserve_parameter_aliases_scratch_and_hardware_reads() 
           parameterHome=@base\n\
           IF comparisonIndex <= base^ THEN comparisonResult=17 ELSE comparisonResult=29 FI\n\
         RETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized_nir in [false, true] {
             for crlf in [false, true] {
                 let source = if crlf {
@@ -389,7 +389,7 @@ fn captured_comparisons_preserve_parameter_aliases_scratch_and_hardware_reads() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn unsigned_word_boundaries_preserve_observable_reads_and_branch_directions() {
     let source = "CARD x=$E4,y=$620 VOLATILE CARD z=$E8 \
                   BYTE a=$600,b=$601,c=$602,d=$603 PROC Main() \
@@ -397,7 +397,7 @@ fn unsigned_word_boundaries_preserve_observable_reads_and_branch_directions() {
                   IF $8000>x THEN b=1 ELSE b=0 FI \
                   IF y>$1FFF THEN c=1 ELSE c=0 FI \
                   IF z>=$8000 THEN d=1 ELSE d=0 FI DO OD RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(source, true, runtime, true);
         let mut vm = load(&output, runtime);
         for address in [0xE4, 0xE5, 0x620, 0x621, 0xE8, 0xE9] {

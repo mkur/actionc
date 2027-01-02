@@ -2,7 +2,7 @@ use super::{checked_nir, program};
 use crate::mir6502::{self, Mir6502Config, ir::*, runtime_contracts::error::ErrorVector};
 use crate::runtime::Runtime;
 
-const RUNTIMES: [Runtime; 2] = [Runtime::ActionCart, Runtime::Standalone];
+const RUNTIMES: &[Runtime] = &atari_test::runtimes!(Runtime);
 
 fn inherits(p: &MirProgram, runtime: Runtime) -> bool {
     ErrorVector::analyze(p, runtime, 0x3000, None).is_some_and(|proof| proof.handler.is_none())
@@ -29,9 +29,9 @@ fn terminal_error(source: &str, runtime: Runtime, initial: bool) -> bool {
         .any(|b| b.terminator == MirTerminator::Unreachable)
 }
 
-#[test]
+#[atari_test::case]
 fn color_byte_preserves_the_launch_handler_without_opening_page_two() {
-    for runtime in RUNTIMES {
+    for &runtime in RUNTIMES {
         let vector_hi = if runtime == Runtime::ActionCart {
             "$04CD"
         } else {
@@ -60,9 +60,9 @@ fn color_byte_preserves_the_launch_handler_without_opening_page_two() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn capture_requires_the_selected_helper_and_a_complete_disjoint_frame() {
-    for runtime in RUNTIMES {
+    for &runtime in RUNTIMES {
         let mut p = super::super::tests::program(
             "BYTE out=$680
             PROC Wide(CARD x,y,r,c) out=x RETURN
@@ -105,9 +105,9 @@ fn capture_requires_the_selected_helper_and_a_complete_disjoint_frame() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_calls_preserve_the_inherited_vector_only_with_their_operands() {
-    for runtime in RUNTIMES {
+    for &runtime in RUNTIMES {
         for (setup, safe) in [
             ("Graphics(8)", true),
             ("SetColor(4,0,0)", true),
@@ -138,9 +138,9 @@ fn reviewed_calls_preserve_the_inherited_vector_only_with_their_operands() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn review_depends_on_current_bindings_and_workspace_below_the_image() {
-    for runtime in RUNTIMES {
+    for &runtime in RUNTIMES {
         for setup in ["Graphics(8)", "SetColor(2,0,0)", "out=Rand(30)"] {
             let mut p = program(
                 &format!("BYTE out=$680 PROC Main() {setup} RETURN"),

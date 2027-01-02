@@ -1,0 +1,11 @@
+TYPE Item=VARIANT [DATA [BYTE b] END_OF_FILE]
+TYPE Result<T>=VARIANT [OK [T value] FAILED [BYTE status]]
+Result<Item> input
+BYTE output
+PROC Main()
+  ON BYTE(e) RETURN
+  CASE input? OF
+    WHEN Item.DATA(b) THEN output=b
+    WHEN Item.END_OF_FILE THEN output=0
+  ESAC
+RETURN

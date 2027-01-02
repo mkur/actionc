@@ -10,7 +10,7 @@ fn semir(source: &str) -> actionc::semantic::ir::SemProgram {
     actionc::semantic::ir::lower_program(&ast, &model)
 }
 
-#[test]
+#[atari_test::case]
 fn volatile_union_aliases_preserve_selected_widths_skipped_reads_and_compound_order() {
     let source = r#"
 TYPE View=UNION [CARD word BYTE low BYTE ARRAY bytes(3)]
@@ -65,7 +65,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn volatile_union_snapshots_and_copies_access_the_complete_extent_once() {
     let source = r#"
 TYPE View=UNION [CARD word BYTE ARRAY bytes(3)]
@@ -142,7 +142,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn absolute_union_aliases_and_static_member_addresses_are_storage_bindings() {
     let source = r#"
 TYPE View=UNION [CARD word BYTE ARRAY bytes(3)]

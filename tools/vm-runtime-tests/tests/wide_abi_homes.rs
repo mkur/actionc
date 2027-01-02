@@ -44,7 +44,7 @@ fn config() -> Mir6502Config {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn public_library_signatures_keep_wide_values_and_pointer_arguments() {
     let n = nir(
         "MODULE CLIENT USE SYS USE MATH.INTEGER AS I USE MATH.Q4_12 AS Q
@@ -119,12 +119,12 @@ RETURN ENDMODULE",
     }
     // Exercise selected providers as well as the public declarations. These
     // calls compile here; OS input/output is covered by the existing I/O target.
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config(), runtime).unwrap();
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_calls_and_sargs_preserve_live_caller_storage_and_all_result_bytes() {
     let n = nir("LONGCARD input=$700,first=$900,second=$904
 LONGCARD FUNC Echo(LONGCARD value) RETURN(value)
@@ -132,7 +132,7 @@ LONGINT FUNC Shifted(BYTE tag LONGINT value BYTE tail) RETURN(value+LONGINT(tag)
 PROC Work() first=Echo(input) second=LONGCARD(Shifted(3,LONGINT(input),5)) Echo(input) RETURN
 BYTE FUNC Hold(BYTE keep) Work() RETURN(keep+1)
 PROC Main() RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output =
             mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config(), runtime)
                 .unwrap();
@@ -178,7 +178,7 @@ PROC Main() RETURN");
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_split_pointer_and_long_cross_a_page_with_an_unused_leading_byte() {
     let n = nir("BYTE first=$0900,last=$0907
 CARD pointerValue=$0901
@@ -187,7 +187,7 @@ PROC Receive(BYTE unused,tag BYTE POINTER ptr LONGCARD value BYTE tail)
  first=tag pointerValue=ptr number=value last=tail
 RETURN
 PROC Main() Receive(1,2,$3456,$12345678,9) RETURN");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for origin in [0x3000, 0x30fe, 0x41c7] {
             for (enabled, direct, unroll) in [
                 (false, false, false), (true, false, false),

@@ -21,45 +21,26 @@
 MODULE UNKNOWN_PLEASURES_VBXE
 
 USE ATARI.OS
-USE ATARI.PIA
-USE ATARI.VBXE
+USE ATARI.VBXE.FRAMEBUFFER AS Video
+USE ATARI.VBXE.SR320 AS Display
 USE SYS
 
 
-CONST CARD PULSE_DATA_SIZE=24000,
-           SAMPLES_PER_TRACE=300,
-           SCREEN_WIDTH=320,
-           SCREEN_STRIDE=$0200,
-           SCREEN_FIXED_HEIGHT=768,
-           WINDOW_BASE=$A000,
-           WINDOW_SIZE=$2000
-
-CONST BYTE SCREEN_HEIGHT=192,
-           SOURCE_TRACE_COUNT=80,
+CONST BYTE SOURCE_TRACE_COUNT=80,
            VISIBLE_TRACE_COUNT=50,
            TRACE_SPACING=3,
            FIRST_BASELINE=181,
            LEFT_MARGIN=10,
            FIXED_SHIFT=2,
            FIXED_ONE=4,
-           PULSE_DATA_BIAS=16,
-           BAND_MASK=$0F,
-           XDL_BANK=$00,
-           FRAMEBUFFER_FIRST_BANK=$04,
-           MEMAC_CONTROL_VALUE=$A9,
-           BASIC_ROM_DISABLE=$02,
-           TOP_MARGIN_REPEAT=23,
-           DISPLAY_REPEAT=191,
-           BOTTOM_MARGIN_REPEAT=23,
-           NO_BANK=$FF
+           PULSE_DATA_BIAS=16
 
+CONST CARD PULSE_DATA_SIZE=24000,
+           SAMPLES_PER_TRACE=300,
+           SCREEN_FIXED_HEIGHT=CARD(Video.HEIGHT) LSH FIXED_SHIFT
 
-BYTE ARRAY Window(WINDOW_SIZE)=WINDOW_BASE,
-           horizon(SAMPLES_PER_TRACE),
+BYTE ARRAY horizon(SAMPLES_PER_TRACE),
            coverageShades(5)=[$00 $40 $80 $C0 $FF]
-
-BYTE currentBank,
-     savedPortB
 
 CARD currentSample,
      currentColumn
@@ -70,142 +51,17 @@ STRING keyText(0)="Press any key to continue."
 INCLUDE "unknown-pleasures-vbxe-data.inc"
 
 
-PROC MapLocal(BYTE bank)
-  ; MEMAC exposes one 8KB window of VBXE local memory at $A000-$BFFF.
-
-  IF currentBank=bank THEN
-    RETURN
-  FI
-  VBXE.Write(VBXE.REG_MEMAC_CONTROL,MEMAC_CONTROL_VALUE)
-  VBXE.Write(VBXE.REG_MEMAC_BANK_SEL,VBXE.MEMAC_BANK_ENABLE%bank)
-  currentBank=bank
-RETURN
-
-
-PROC Unmap()
-  VBXE.Write(VBXE.REG_MEMAC_BANK_SEL,0)
-  VBXE.Write(VBXE.REG_MEMAC_CONTROL,0)
-  currentBank=NO_BANK
-RETURN
-
-
-PROC MapBand(BYTE band)
-  BYTE localBank
-
-  ; Each 8KB bank holds sixteen 512-byte framebuffer rows. MEMAC bank numbers
-  ; advance in 4KB units, hence the two-bank step between display bands.
-
-  localBank=FRAMEBUFFER_FIRST_BANK+(band LSH 1)
-  MapLocal(localBank)
-RETURN
-
-
-CARD FUNC RowAddress(BYTE y)
-  BYTE band,row
-  CARD offset
-
-  band=y RSH 4
-  row=y&BAND_MASK
-  MapBand(band)
-  offset=row
-  offset=offset LSH 9
-RETURN(WINDOW_BASE+offset)
-
-
-PROC BuildXdl()
-  MapLocal(XDL_BANK)
-
-  ; Leave 24 scanlines above and below the 192-line overlay.
-  Window(0)=VBXE.XDLC_OVERLAY_OFF%VBXE.XDLC_REPEAT
-  Window(1)=0
-  Window(2)=TOP_MARGIN_REPEAT
-
-  ; Display 320 independent 8-bit pixels from each padded framebuffer row.
-  Window(3)=VBXE.XDLC_GRAPHICS%VBXE.XDLC_REPEAT%VBXE.XDLC_OVERLAY_ADDRESS
-  Window(4)=VBXE.XDLC_STANDARD_RES%VBXE.XDLC_OVERLAY_ATTRIBUTES
-  Window(5)=DISPLAY_REPEAT
-  Window(6)=0
-  Window(7)=$40
-  Window(8)=0
-  Window(9)=0
-  Window(10)=2
-  Window(11)=$11 ; overlay palette 1, normal width
-  Window(12)=VBXE.OVERLAY_PRIORITY_ALL
-
-  Window(13)=VBXE.XDLC_OVERLAY_OFF%VBXE.XDLC_REPEAT
-  Window(14)=VBXE.XDLC_END
-  Window(15)=BOTTOM_MARGIN_REPEAT
-RETURN
-
-
 PROC SetGrayscalePalette()
   BYTE color
 
-  ; Palette index is also coverage: black at 0 through white at 255.
-
-  VBXE.Write(VBXE.REG_PSEL,VBXE.PALETTE_1)
-  VBXE.Write(VBXE.REG_CSEL,0)
+  ; Palette index is also coverage, from black at 0 to white at 255.
+  Display.SelectColor(0)
   color=0
   DO
-    VBXE.Write(VBXE.REG_CR,color)
-    VBXE.Write(VBXE.REG_CG,color)
-    VBXE.Write(VBXE.REG_CB,color)
+    Display.RGB(color,color,color)
     color==+1
   UNTIL color=0
   OD
-RETURN
-
-
-PROC ClearScreen()
-  BYTE y
-  CARD x
-  BYTE POINTER row
-
-  ; Clear only the visible 320 bytes, leaving the stride padding untouched.
-
-  y=0
-  WHILE y<SCREEN_HEIGHT DO
-    row=RowAddress(y)
-    x=0
-    WHILE x<SCREEN_WIDTH DO
-      row(x)=0
-      x==+1
-    OD
-    y==+1
-  OD
-RETURN
-
-
-BYTE FUNC InitVideo()
-  currentBank=NO_BANK
-  IF VBXE.Detect()=VBXE.NO_VBXE THEN
-    RETURN(0)
-  FI
-  IF VBXE.Is20Family()=0 THEN
-    RETURN(0)
-  FI
-
-  ; BASIC has priority over MEMAC at $A000, so reveal RAM before mapping VBXE.
-  savedPortB=PIA.PORTB
-  PIA.PORTB=savedPortB%BASIC_ROM_DISABLE
-
-  VBXE.Write(VBXE.REG_VIDEO_CONTROL,0)
-  BuildXdl()
-  SetGrayscalePalette()
-  ClearScreen()
-
-  VBXE.Write(VBXE.REG_XDL_ADR0,0)
-  VBXE.Write(VBXE.REG_XDL_ADR1,0)
-  VBXE.Write(VBXE.REG_XDL_ADR2,0)
-  VBXE.Write(VBXE.REG_VIDEO_CONTROL,
-             VBXE.VIDEO_XDL_ENABLE%VBXE.VIDEO_NO_TRANSPARENCY)
-RETURN(1)
-
-
-PROC ShutdownVideo()
-  VBXE.Write(VBXE.REG_VIDEO_CONTROL,0)
-  Unmap()
-  PIA.PORTB=savedPortB
 RETURN
 
 
@@ -238,7 +94,7 @@ PROC DrawVisible(INT y1,y2)
   rowNumber=BYTE(coverTop RSH FIXED_SHIFT)
   limit=horizon(currentSample)
   IF rowNumber<limit THEN
-    pixel=RowAddress(rowNumber)
+    pixel=Video.RowAddress(rowNumber)
     pixel==+currentColumn
     rowStart=coverTop
     rowStart=(rowStart RSH FIXED_SHIFT) LSH FIXED_SHIFT
@@ -259,11 +115,12 @@ PROC DrawVisible(INT y1,y2)
       rowNumber=BYTE(rowStart RSH FIXED_SHIFT)
 
       IF rowStart<coverBottom AND rowNumber<limit THEN
-        IF (rowNumber&BAND_MASK)=0 THEN
-          pixel=RowAddress(rowNumber)
+        ; A pointer can advance by one stride until the next bank boundary.
+        IF (rowNumber&Video.BAND_MASK)=0 THEN
+          pixel=Video.RowAddress(rowNumber)
           pixel==+currentColumn
         ELSE
-          pixel==+SCREEN_STRIDE
+          pixel==+Video.STRIDE
         FI
       FI
     OD
@@ -278,7 +135,7 @@ PROC PrepareHorizon()
 
   sample=0
   WHILE sample<SAMPLES_PER_TRACE DO
-    horizon(sample)=SCREEN_HEIGHT
+    horizon(sample)=Video.HEIGHT
     sample==+1
   OD
 RETURN
@@ -343,18 +200,20 @@ RETURN
 
 PROC Main()
   SYS.Graphics(0)
-  IF InitVideo()=0 THEN
+  IF Video.Init()=0 THEN
     SYS.PrintE(missing)
     SYS.PrintE(keyText)
     WaitKey()
     RETURN
   FI
 
+  SetGrayscalePalette()
+  Video.Show()
   PrepareHorizon()
   DrawPulses()
   WaitKey()
 
-  ShutdownVideo()
+  Video.Shutdown()
   SYS.Graphics(0)
 RETURN
 

@@ -51,11 +51,30 @@ fn size(output: &actionc::codegen::CodegenOutput) -> usize {
 #[test]
 fn pointer_bindings_preserve_upstream_selections_and_search_counts() {
     let n = nir(
-        "BYTE result=$0680\nBYTE FUNC Pair(BYTE POINTER p,q)\n IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI\nPROC Main() result=Pair($7000,$7100) DO OD RETURN",
+        "BYTE index=$E0, result=$0680
+         PROC AtMost(BYTE POINTER base)
+           IF index<=base^ THEN result=17 ELSE result=29 FI
+         RETURN
+         BYTE FUNC Pair(BYTE POINTER p,q)
+           IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI
+         PROC Main()
+           AtMost($7200)
+           result=Pair($7000,$7100)
+           DO OD
+         RETURN",
     );
     let (old, off) = output(&n, false, Runtime::ActionCart, 0x3000);
     let (new, on) = output(&n, true, Runtime::ActionCart, 0x3000);
     let events = on.events();
+    // AtMost still reads its bound at the comparison, unlike a FOR limit.
+    let at_most = n.routines.iter().find(|r| r.name == "AtMost").unwrap();
+    for trace in [&off, &on] {
+        assert!(trace.events().iter().any(|e| {
+            e.kind == "selection"
+                && e.data["stage"] == "captured_comparisons"
+                && e.data["accepted_routines"][0] == at_most.id.0
+        }));
+    }
     assert!(
         size(&new) < size(&old),
         "{:?}",
@@ -98,12 +117,12 @@ fn pointer_bindings_preserve_upstream_selections_and_search_counts() {
         .unwrap()
     );
 }
-#[test]
+#[atari_test::case]
 fn actual_tn_uses_resident_pointer_pairs_and_saves_final_bytes() {
     let loaded =
         actionc::includes::load_program_with_expanded_source("samples/tn/modern/TN.ACT").unwrap();
     let n = nir(&loaded.source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let (old, off) = output(&n, false, runtime, origin);
             let (new, trace) = output(&n, true, runtime, origin);
@@ -127,13 +146,19 @@ fn actual_tn_uses_resident_pointer_pairs_and_saves_final_bytes() {
                 r.end - r.start
             };
             assert!(bytes(&new) < bytes(&old));
-            assert!(trace.events().iter().any(|e| {
-                e.kind == "selection"
-                    && e.data["stage"] == "captured_comparisons"
-                    && e.data["accepted_routines"]
-                        .as_array()
-                        .is_some_and(|a| !a.is_empty())
-            }));
+            // Print, Instr and PrintFname now read s(0) once on FOR entry.
+            // Only Fnamecmp's dual indirect comparison remains a candidate.
+            let cmp = n.routines.iter().find(|r| r.name == "Fnamecmp").unwrap();
+            for run in [&off, &trace] {
+                assert!(run.events().iter().any(|e| {
+                    e.kind == "selection"
+                        && e.data["stage"] == "captured_comparisons"
+                        && e.data["outcome"] == "rejected"
+                        && e.data["rejected_routines"]
+                            .as_array()
+                            .is_some_and(|a| a.len() == 1 && a[0] == cmp.id.0)
+                }));
+            }
             let homes: Vec<_> = new
                 .map
                 .storage_symbols
@@ -195,7 +220,7 @@ fn pointer_scratch_pairs_are_available_only_with_proved_lifetimes() {
         .collect();
     assert_eq!(homes, vec![(0xaa, 2), (0xae, 2)]);
 }
-#[test]
+#[atari_test::case]
 fn ordinary_pointee_write_uses_the_existing_object_storage_contract() {
     let n = nir("PROC Subject(BYTE POINTER p BYTE value) p^=value RETURN PROC Main() DO OD RETURN");
     let old = output(&n, false, Runtime::Standalone, 0x3000).0;
@@ -208,7 +233,7 @@ fn ordinary_pointee_write_uses_the_existing_object_storage_contract() {
     assert_eq!(new, prior);
 }
 
-#[test]
+#[atari_test::case]
 fn helper_and_machine_leaves_retain_exact_fallback() {
     for source in [
         "CARD FUNC Subject(CARD value,factor) RETURN(value*factor)",
@@ -249,10 +274,10 @@ fn data_dependent_pointer_adjustments_keep_the_existing_fused_strategy() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_local_sharing_costs_a_proved_ordinary_parameter_lane() {
     let n = nir(include_str!("../fixtures/runtime/fixed_local_sharing.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let config = Mir6502Config {
             enable_small_leaf_inlining: false,
             ..config(true)
@@ -300,13 +325,15 @@ fn fixed_local_sharing_costs_a_proved_ordinary_parameter_lane() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pinned_tn_sharing_checks_each_pointer_lane_in_both_runtimes() {
     let source =
         actionc::includes::load_program_with_expanded_source("samples/tn/modern/TN.ACT").unwrap();
     let n = nir(&source.source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let config = Mir6502Config {
+            // Fixed-local sharing uses the linked placement trials.
+            enable_placement_consolidation: runtime != Runtime::Standalone,
             initial_error_handler_exits: true,
             ..Mir6502Config::optimized()
         };

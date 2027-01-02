@@ -125,9 +125,13 @@ the resulting member value and the implicit increment are then checked.
 
 ### Names and scopes
 
-Members are qualified: `RunState.Idle`, not bare `Idle`. They are not inserted
-into the surrounding ordinary symbol namespace. Two enums can both have an
+Use `RunState.Idle` for a fully qualified member. Enum members stay
+out of the ordinary symbol namespace, so two enums can both have an
 `Idle` member without a collision.
+
+The [contextual member syntax](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#contextual-member-syntax)
+allows `mode=.Idle` and `WHEN .Idle THEN` when the expected type is
+`RunState`. The leading dot keeps lookup within that enum.
 
 The enum type itself occupies the existing ordinary namespace, with existing
 case-insensitive duplicate and shadowing rules. Consequently, `RunState mode`

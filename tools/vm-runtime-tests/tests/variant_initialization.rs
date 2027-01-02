@@ -150,7 +150,7 @@ fn check(source: &str, expected: &[u8], size: usize) {
     let raw = nir::lower_program(&semir);
     nir::verify_program(&raw).unwrap();
     let optimized = nir::optimize_program(&raw).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = codegen::generate_semir_profile_at_origin_with_runtime(
             &semir,
             0x3000,
@@ -211,7 +211,7 @@ fn check(source: &str, expected: &[u8], size: usize) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn constructors_define_each_active_byte_and_commit_the_tag_last() {
     for (definition, constructor, expected, size) in [
         (
@@ -256,7 +256,7 @@ fn constructors_define_each_active_byte_and_commit_the_tag_last() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn short_alternatives_with_poisoned_page_crossing_storage() {
     for constructor in ["Value.SMALL(42)", "Value.EMPTY"] {
         let source = format!(
@@ -274,7 +274,7 @@ fn short_alternatives_with_poisoned_page_crossing_storage() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn short_payloads_preserve_the_tag_and_complete_active_extent() {
     for bytes in [2, 8, 9] {
         for short in [false, true] {
@@ -300,7 +300,7 @@ fn short_payloads_preserve_the_tag_and_complete_active_extent() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn copied_union_payload_keeps_its_complete_byte_image() {
     check(
         "TYPE View=UNION [CARD word BYTE ARRAY bytes(3)] TYPE Value=VARIANT [NONE DATA [View view]] View original Value current BYTE done=$600 PROC Main() original.word=$1234 original.bytes(2)=$A5 current=Value.DATA(original) done=$A5 DO OD RETURN",
@@ -309,7 +309,7 @@ fn copied_union_payload_keeps_its_complete_byte_image() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn nested_runtime_inputs_and_short_alternatives_preserve_the_old_tail() {
     check(
         "TYPE Inner=VARIANT [NONE SOME [CARD n]] \

@@ -67,6 +67,19 @@ that an earlier field will overwrite. Capture that read before storing.
 
 ### Construction versus copying
 
+Apply the [shared validity rule](VARIANT_STORAGE_CONTRACT.md#variant-validity)
+to both direct and staged construction. Once the active fields are valid
+and the final tag is written, the new value is valid. An exact typed copy
+can carry that fact to the destination. For a replacement, establish the
+validity of any uncertain input before the first destination store. A
+failed check must leave the previous destination observable.
+
+Validity and the safety of writing directly are independent. For example,
+a function may always return a valid variant while a callback can still
+observe the caller's old destination. Reusing the result's validity can
+remove a check. Writing into the destination during the call still needs
+a separate lifetime, alias and ordering proof.
+
 SemIR can omit writes to constructor gaps because it knows which fields
 are active. A captured constant or scalar result is sufficient for a
 direct store. Do not allocate a contiguous snapshot just to rediscover
@@ -139,8 +152,8 @@ cases distinct.
 
 Use the existing typed operations. The classic backend and NIR consumers
 share the SemIR decision. No new syntax, NIR operation, aggregate layout,
-calling convention or backend lookup into SemIR is needed. Retain checked
-self-copy validation, invalid-tag and partial-overlap faults, and snapshot
+calling convention or backend lookup into SemIR is needed. Retain required
+checks on uncertain self-copies, invalid-tag and partial-overlap faults, and snapshot
 semantics for overlapping ordinary copies. Neither construction nor
 copying promises atomicity or interrupt isolation.
 

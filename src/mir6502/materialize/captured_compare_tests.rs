@@ -275,7 +275,7 @@ fn captured_compare_rejects_stale_transactions() {
     ));
 }
 
-#[test]
+#[atari_test::case]
 fn captured_compare_emitted_predicates_match_all_unsigned_byte_pairs() {
     let source =
         include_str!("../../../fixtures/runtime/direct_comparisons.act").replace("\r\n", "\n");

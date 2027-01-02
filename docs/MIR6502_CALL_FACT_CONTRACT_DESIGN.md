@@ -827,12 +827,32 @@ frozen baseline summary while modifying a private candidate under this protocol:
    Its local facts follow the current candidate routine; its external callee
    assumptions remain the explicitly frozen contract. Do not expose a partially
    modified program as a new authoritative summary context.
-3. Before publishing the batch, analyze the complete candidate afresh with the
-   same policy. Do not seed this validation with the baseline's answers. Verify
-   that the published guarantees survive, and run any required placement replay.
+3. Before publishing the batch, establish the complete candidate's facts
+   under the same policy. Use a fresh solve except for the bounded case below.
+   Never seed the fixed point with baseline answers. Verify that the published
+   guarantees survive and run any required placement replay.
 4. On success, use the candidate and its fresh facts together. On failure,
    restore the complete baseline of the affected batch, including dependent
    caller rewrites. Returning Unknown at the next query is not recovery.
+
+For standalone procedure trials, [plain rewrite analysis](../src/mir6502/analysis/known_callees/incremental.rs)
+can independently justify an exit by induction on the candidate's acyclic
+call graph. Reconstruct the direct call inventory, machine summaries,
+scalar entry set and storage evidence. Check both graphs for recursion.
+In callee-first order, an identical typed body including its bindings and
+frame, with identical shared inputs and every direct callee exit equal,
+has the same transfer result. This includes unknown answers and calls
+behind a blocker. Every other native transfer runs against candidate facts.
+An equal exit stops propagation even if the body changed. Retiring a call
+still changes the inventory used for observability. Copied instructions
+belong to the materialized caller and keep their separate source dependency
+during inline planning.
+
+Use a full solve for missing coverage, cycles on either side, changed
+shared inputs or a different publication policy. Precise entry queries,
+residence, source homes, handler discovery and indexed writes retain their
+own analyses. Validate all earlier obligations on the complete candidate,
+including when a more precise fact invalidates a prior decision.
 
 The first guard should conservatively check all guarantees exposed by the
 existing bundle, using the existing direct-call observability policy. Avoid a

@@ -13,7 +13,8 @@ mod data;
 
 pub fn parse(tokens: &[Token]) -> Result<Program, Vec<Diagnostic>> {
     let mut parser = Parser::new(tokens);
-    let program = parser.parse_program();
+    let mut program = parser.parse_program();
+    program.first_pipeline = tokens.iter().find(|t| t.kind == TokenKind::Pipeline).map(|t| t.span);
 
     if parser.diagnostics.is_empty() {
         Ok(program)
@@ -262,6 +263,9 @@ impl<'a> Parser<'a> {
                 let mut decl = self.parse_const_decl();
                 decl.visibility = visibility;
                 items.push(Item::Declaration(Decl::Const(decl)));
+            } else if self.is_generator_start() {
+                self.reject_external_on_non_routine(external_span, "a generator");
+                items.push(self.parse_generator(visibility, &mut pending_annotations));
             } else if self.is_var_decl_start() {
                 pending_annotations.clear();
                 self.reject_external_on_non_routine(external_span, "a variable declaration");
@@ -322,6 +326,7 @@ impl<'a> Parser<'a> {
 
         Program {
             modules: vec![Module { items }],
+            first_pipeline: None,
             source_kind: SourceUnitKind::Named(NamedModuleDecl {
                 path,
                 uses,
@@ -341,6 +346,11 @@ impl<'a> Parser<'a> {
         let start = self.peek().span.start;
         self.eat_contextual("USE");
         let all = self.eat_contextual("ALL");
+        let selected_type = if !all && self.is_contextual_at(self.pos + 1, "FROM") {
+            let name = self.expect_ident();
+            self.eat_contextual("FROM");
+            name
+        } else { None };
         if all && !self.eat_contextual("FROM") {
             self.diagnostics.push(Diagnostic::new(
                 self.peek().span,
@@ -384,7 +394,10 @@ impl<'a> Parser<'a> {
                 "USE ALL FROM cannot use AS",
             ));
         }
-        let alias = if all {
+        if selected_type.is_some() && explicit_alias.is_some() {
+            self.diagnostics.push(Diagnostic::new(path.span, "selective type imports cannot use AS"));
+        }
+        let alias = if all || selected_type.is_some() {
             None
         } else {
             explicit_alias.or_else(|| path.components.last().cloned())
@@ -393,6 +406,7 @@ impl<'a> Parser<'a> {
         UseDecl {
             path,
             alias,
+            selected_type,
             all,
             span: Span::new(start, self.previous_end()),
         }
@@ -545,6 +559,8 @@ impl<'a> Parser<'a> {
                         "INLINE must precede PROC or a typed FUNC declaration",
                     ));
                 }
+            } else if self.is_generator_start() {
+                items.push(self.parse_generator(Visibility::Private, &mut pending_annotations));
             } else if self.is_var_decl_start() {
                 pending_annotations.clear();
                 items.push(Item::Declaration(Decl::Var(self.parse_var_decl())));
@@ -711,6 +727,16 @@ impl<'a> Parser<'a> {
         let is_enum = self.is_contextual_at(self.pos, "ENUM");
         let is_variant = self.is_contextual_at(self.pos, "VARIANT");
         let is_union = self.is_contextual_at(self.pos, "UNION");
+        if !is_enum && !is_variant && !is_union && !self.check(TokenKind::LBracket) {
+            let target = self.parse_result_type_ref().unwrap_or(TypeRef {
+                base: TypeBase::Fund(FundType::Byte), pointer: false,
+            });
+            return TypeDecl {
+                visibility: Visibility::Private, name, parameters,
+                definition: TypeDefinition::Alias(target),
+                span: Span::new(start, self.previous_end()),
+            };
+        }
         if is_union { self.bump(); }
         if is_variant { self.bump(); }
         if is_enum {
@@ -843,6 +869,49 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn is_generator_start(&self) -> bool {
+        self.is_fund_type_start_at(self.pos)
+            && self.is_contextual_at(self.pos + 1, "GENERATOR")
+            && matches!(self.tokens.get(self.pos + 2).map(|t| &t.kind), Some(TokenKind::Ident(_)))
+            && matches!(self.tokens.get(self.pos + 3).map(|t| &t.kind), Some(TokenKind::LParen))
+    }
+
+    // In a local declaration section, `BYTE generator PrintE()` already
+    // means a scalar declaration followed by a call. A typed parameter
+    // starts a new generator. After the routine body even () is unambiguous.
+    fn generator_is_local_before_call(&self) -> bool {
+        let first = self.pos + 4;
+        self.is_generator_start() && (!self.is_var_decl_start_at(first)
+            || (self.is_fund_type_start_at(first)
+                && self.tokens.get(first + 1).is_some_and(|t| t.kind == TokenKind::LParen)))
+    }
+
+    fn parse_generator(&mut self, visibility: Visibility, annotations: &mut Vec<ActioncAnnotation>) -> Item {
+        let start = self.peek().span.start;
+        if !annotations.is_empty() {
+            self.diagnostics.push(Diagnostic::new(self.peek().span, "routine annotations cannot qualify a GENERATOR"));
+            annotations.clear();
+        }
+        let result = self.parse_fund_type().expect("generator result type");
+        self.bump(); // contextual GENERATOR
+        let name = self.expect_ident().unwrap_or_default();
+        let params = self.parse_param_list();
+        let mut locals = Vec::new();
+        while self.is_decl_start() && (!self.is_routine_boundary() || self.generator_is_local_before_call()) {
+            locals.push(self.parse_decl());
+        }
+        // Keep YIELD as structured call syntax until the generator body is
+        // bound, so an ordinary routine named Yield remains legal elsewhere.
+        let body = self.parse_statement_list_until(&[]);
+        if !matches!(body.last(), Some(Stmt::Return { .. })) {
+            self.diagnostics.push(Diagnostic::new(self.peek().span, "GENERATOR must end with RETURN"));
+        }
+        Item::Generator(Generator {
+            visibility, result, name, params, locals, body,
+            span: Span::new(start, self.previous_end()),
+        })
+    }
+
     fn parse_routine(&mut self, annotations: Vec<ActioncAnnotation>, is_external: bool) -> Routine {
         let start = self.peek().span.start;
         let kind = if self.eat_keyword(Keyword::Proc) {
@@ -866,6 +935,7 @@ impl<'a> Parser<'a> {
             .expect_ident()
             .unwrap_or_else(|| "<missing routine name>".to_string());
 
+        let parameters = self.parse_type_parameters();
         let system_address = if self.eat(TokenKind::Assign) {
             Some(self.collect_expr_until(Stop::routine_address()))
         } else {
@@ -881,6 +951,7 @@ impl<'a> Parser<'a> {
                 ));
             }
             return Routine {
+                parameters,
                 inline: Default::default(),
                 visibility: Visibility::Private,
                 is_external: true,
@@ -896,7 +967,9 @@ impl<'a> Parser<'a> {
         }
         let mut locals = Vec::new();
         let mut leading_body = Vec::new();
-        while !self.is_routine_boundary() {
+        while !self.is_routine_boundary()
+            || (system_address.is_none() && self.generator_is_local_before_call())
+        {
             if self.check_keyword(Keyword::Define) {
                 leading_body.push(Stmt::Define(self.parse_define()));
             } else if self.current_token_is_define_directive_invocation() {
@@ -909,9 +982,19 @@ impl<'a> Parser<'a> {
         }
 
         let mut body = leading_body;
+        self.consume_statement_separators();
+        while self.is_local_use_start_at(self.pos) {
+            body.push(self.parse_statement());
+            self.consume_statement_separators();
+        }
+        while self.is_handler_start_at(self.pos) {
+            body.push(self.parse_handler());
+            self.consume_statement_separators();
+        }
         body.extend(self.parse_statement_list_until(&[]));
 
         Routine {
+            parameters,
             inline: Default::default(),
             visibility: Visibility::Private,
             is_external: false,
@@ -967,6 +1050,10 @@ impl<'a> Parser<'a> {
     fn parse_var_decl_until(&mut self, stop: Stop) -> VarDecl {
         let start = self.peek().span.start;
         let mut qualifiers = VarQualifiers::default();
+        if self.is_const_array_start_at(self.pos) {
+            self.bump();
+            qualifiers.is_const_array = true;
+        }
         while self.is_storage_modifier_at(self.pos) {
             let flag = if self.is_contextual_at(self.pos, "OWN") {
                 &mut qualifiers.is_own
@@ -1062,6 +1149,10 @@ impl<'a> Parser<'a> {
             {
                 self.parse_callable_prototype(ty);
             }
+            let placement = if storage == VarStorage::Array && self.is_placement_start() {
+                self.bump();
+                Some(self.collect_expr_until(Stop::until_token(TokenKind::Assign)))
+            } else { None };
             let initializer = if self.eat(TokenKind::Assign) {
                 Some(self.collect_initializer_expr(stop.for_initializer()))
             } else {
@@ -1071,6 +1162,7 @@ impl<'a> Parser<'a> {
                 name,
                 size,
                 dimensions,
+                placement,
                 initializer,
                 span: Span::new(start, self.previous_end()),
             });
@@ -1173,6 +1265,31 @@ impl<'a> Parser<'a> {
         fields
     }
 
+    fn is_handler_start_at(&self, pos: usize) -> bool {
+        self.is_contextual_at(pos, "ON")
+            && self.type_ref_end_at(pos + 1).is_some_and(|end|
+                self.tokens.get(end).is_some_and(|t| t.kind == TokenKind::LParen))
+    }
+
+    fn parse_handler(&mut self) -> Stmt {
+        let start = self.bump().span.start;
+        let syntax_id = LexicalBlockSyntaxId(self.next_lexical_block_syntax_id);
+        self.next_lexical_block_syntax_id += 1;
+        let error_type = self.parse_type_ref().expect("ON type lookahead");
+        self.expect(TokenKind::LParen);
+        let name = self.expect_ident().unwrap_or_default();
+        self.expect(TokenKind::RParen);
+        let body = if self.is_statement_list_terminator(&[]) || self.is_handler_start_at(self.pos) {
+            let span = self.peek().span;
+            self.diagnostics.push(Diagnostic::new(span, "ON requires a handler statement"));
+            Stmt::Unsupported { span, note: "missing handler".into() }
+        } else {
+            self.parse_statement()
+        };
+        Stmt::Handler { syntax_id, error_type, name, body: Box::new(body),
+            span: Span::new(start, self.previous_end()) }
+    }
+
     fn parse_statement(&mut self) -> Stmt {
         let start = self.peek().span.start;
         if self.is_local_use_start_at(self.pos) {
@@ -1190,6 +1307,10 @@ impl<'a> Parser<'a> {
                 target: QualifiedName::new(declaration.path.components),
                 span: declaration.span,
             }
+        } else if self.is_handler_start_at(self.pos) {
+            self.diagnostics.push(Diagnostic::new(self.peek().span,
+                "ON belongs in the routine header after declarations and initial USE statements"));
+            self.parse_handler()
         } else if self.is_let_start_at(self.pos) {
             self.parse_let_statement()
         } else if let Some(of) = self.case_statement_of(self.pos) {
@@ -1732,9 +1853,12 @@ impl<'a> Parser<'a> {
             };
         }
 
-        Stmt::Call {
-            expr: self.build_value_from_tokens(target_tokens),
-            span: Span::new(start, self.previous_end()),
+        let expr = self.build_value_from_tokens(target_tokens);
+        let span = Span::new(start, self.previous_end());
+        if matches!(expr.kind, ExprKind::Check { .. }) {
+            Stmt::Check { expr, span }
+        } else {
+            Stmt::Call { expr, span }
         }
     }
 
@@ -2044,6 +2168,15 @@ impl<'a> Parser<'a> {
                 break;
             }
 
+            // A complete explicit address ends in '>', which by itself
+            // would require a right operand for a comparison.
+            if let Some(end) = generics::routine_head_end(&self.tokens, self.pos) {
+                while self.pos < end { tokens.push(self.bump()); }
+                if paren_depth == 0 && bracket_depth == 0 && self.token_can_start_statement() {
+                    break;
+                }
+                continue;
+            }
             if self.collect_generic_head(&mut tokens) { continue; }
 
             let token = self.bump().clone();
@@ -2159,8 +2292,46 @@ impl<'a> Parser<'a> {
         untyped || typed || typed_real || typed_native_integer
     }
 
+    fn is_placement_start(&self) -> bool {
+        if !self.is_contextual_at(self.pos, "AT") { return false; }
+        // An existing variable assignment or a call to At after a local
+        // declaration must remain a statement. Parenthesized addresses
+        // are distinguishable by the following initializer.
+        match self.tokens.get(self.pos + 1).map(|t| &t.kind) {
+            Some(TokenKind::Assign | TokenKind::CompoundAssign(_) | TokenKind::Dot | TokenKind::Caret) => false,
+            Some(TokenKind::LParen) => {
+                let mut depth = 0;
+                for (i, token) in self.tokens.iter().enumerate().skip(self.pos + 1) {
+                    match token.kind {
+                        TokenKind::LParen => depth += 1,
+                        TokenKind::RParen => {
+                            depth -= 1;
+                            if depth == 0 {
+                                return match self.tokens.get(i + 1).map(|t| &t.kind) {
+                                    Some(TokenKind::Assign) => self.tokens.get(i + 2)
+                                        .is_some_and(|t| t.kind == TokenKind::LBracket),
+                                    Some(kind) => ExprParser::binary_op(kind).is_some(),
+                                    None => false,
+                                };
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                false
+            }
+            _ => true,
+        }
+    }
+
+    fn is_const_array_start_at(&self, pos: usize) -> bool {
+        self.is_contextual_at(pos, "CONST") && self.is_fund_type_start_at(pos + 1)
+            && matches!(self.tokens.get(pos + 2).map(|t| &t.kind), Some(TokenKind::Keyword(Keyword::Array)))
+    }
+
     fn is_var_decl_start_at(&self, pos: usize) -> bool {
-        if self.is_let_start_at(pos) || self.is_local_use_start_at(pos) {
+        if self.is_const_array_start_at(pos) { return true; }
+        if self.is_handler_start_at(pos) || self.is_let_start_at(pos) || self.is_local_use_start_at(pos) {
             return false;
         }
         if self.case_statement_of(pos).is_some()
@@ -2431,7 +2602,8 @@ impl<'a> Parser<'a> {
     }
 
     fn is_routine_boundary(&self) -> bool {
-        self.is_data_decl_at(self.pos)
+        self.is_generator_start()
+            || self.is_data_decl_at(self.pos)
             || self.check_keyword(Keyword::Module)
             || self.is_inline_declaration_start_at(self.pos)
             || (self.in_named_module
@@ -2487,7 +2659,8 @@ impl<'a> Parser<'a> {
         if !complete && matches!(self.peek().kind, TokenKind::Ident(_)) {
             return false;
         }
-        self.is_let_start_at(self.pos)
+        self.is_handler_start_at(self.pos)
+            || self.is_let_start_at(self.pos)
             || self.is_local_use_start_at(self.pos)
             || (self.is_routine_boundary() && !self.data_starts_operand(previous))
             || self.check_keyword(Keyword::Include)
@@ -2915,6 +3088,17 @@ fn build_expr_checked(tokens: Vec<Token>, span: Span) -> (Expr, Vec<Diagnostic>)
         .map(|expr| expr.kind)
         .unwrap_or(ExprKind::Raw);
 
+    if matches!(kind, ExprKind::Raw) && parser.diagnostics.is_empty()
+        && tokens.iter().any(|t| t.kind == TokenKind::Pipeline)
+    {
+        parser.diagnostics.push(Diagnostic::new(span, "malformed pipeline expression"));
+    }
+    if matches!(kind, ExprKind::Raw)
+        && tokens.windows(3).any(|w| matches!((&w[0].kind, &w[1].kind, &w[2].kind),
+            (TokenKind::Colon, TokenKind::Colon, TokenKind::Lt)))
+    {
+        parser.diagnostics.push(Diagnostic::new(span, "malformed routine specialization"));
+    }
     if matches!(kind, ExprKind::Raw | ExprKind::Missing)
         && (0..tokens.len()).any(|pos| selection::starts_selection(&tokens, pos))
     {
@@ -3106,9 +3290,21 @@ fn initializer_list_expr(tokens: Vec<Token>, span: Span) -> Expr {
                     target_components.push(component.clone());
                     index += 2;
                 }
-                InitializerElementKind::Constant {
-                    target: QualifiedName::new(target_components),
-                    negative,
+                let target = QualifiedName::new(target_components);
+                if index < body.len() && body[index].kind == TokenKind::LParen {
+                    // The qualified head is already parsed. Consume just the argument
+                    // list so that the next item stays outside this expression.
+                    let mut parser = ExprParser::new(&body[index + 1..]);
+                    let args = parser.parse_call_arguments();
+                    index += 1 + parser.pos;
+                    match args {
+                        Some(args) if matches!(body[start].kind, TokenKind::Ident(_))
+                            && parser.diagnostics.is_empty() =>
+                            InitializerElementKind::Invocation { target, args },
+                        _ => InitializerElementKind::Invalid,
+                    }
+                } else {
+                    InitializerElementKind::Constant { target, negative }
                 }
             }
             TokenKind::Lt | TokenKind::Gt | TokenKind::At if !negative => {
@@ -3214,7 +3410,29 @@ impl<'a> ExprParser<'a> {
             left = binary_expr(op, left, right);
         }
 
-        Some(left)
+        if min_prec == 0 { self.pipeline_tail(left) } else { Some(left) }
+    }
+
+    fn pipeline_tail(&mut self, mut input: Expr) -> Option<Expr> {
+        while self.eat(TokenKind::Pipeline) {
+            let operator = self.tokens[self.pos - 1].span;
+            let stage = self.parse_prefix();
+            let Some(Expr { kind: ExprKind::Call { callee, mut args }, span, .. }) = stage else {
+                self.diagnostics.push(Diagnostic::new(operator,
+                    "expected a named call after |>; use F() for a unary stage or (x |> F())? to check its result"));
+                return None;
+            };
+            if qualified_name_from_expr_kind(&callee.kind).is_none()
+                && !matches!(callee.kind, ExprKind::RoutineInstance { .. })
+            {
+                self.diagnostics.push(Diagnostic::new(callee.span, "expected a named pipeline stage"));
+                return None;
+            }
+            let span = Span::new(input.span.start, span.end);
+            args.insert(0, input);
+            input = Expr { kind: ExprKind::Call { callee, args }, text: String::new(), span };
+        }
+        Some(input)
     }
 
     fn parse_expr_after_left(
@@ -3232,7 +3450,19 @@ impl<'a> ExprParser<'a> {
             left = binary_expr(op, left, right);
         }
 
-        Some(left)
+        self.pipeline_tail(left)
+    }
+
+    // The opening parenthesis belongs to the caller.
+    fn parse_call_arguments(&mut self) -> Option<Vec<Expr>> {
+        let mut args = Vec::new();
+        while !self.at_end() && !self.check(TokenKind::RParen) {
+            args.push(self.parse_expr(0)?);
+            if !self.eat(TokenKind::Comma) {
+                break;
+            }
+        }
+        self.eat(TokenKind::RParen).then_some(args)
     }
 
     fn parse_prefix(&mut self) -> Option<Expr> {
@@ -3246,8 +3476,28 @@ impl<'a> ExprParser<'a> {
             TokenKind::String(value) => ExprKind::String(value.clone()),
             TokenKind::CString(value) => ExprKind::CString(value.clone()),
             TokenKind::Char(value) => ExprKind::Char(*value),
+            TokenKind::Dot => {
+                let Some(Token { kind: TokenKind::Ident(name), .. }) = self.bump() else {
+                    self.diagnostics.push(Diagnostic::new(token.span, "expected a member name after ."));
+                    return None;
+                };
+                ExprKind::ContextualMember(name.clone())
+            }
             TokenKind::Ident(name) => {
-                if generics::generic_head_end(self.tokens, start).is_some() {
+                if let Some(end) = generics::routine_head_end(self.tokens, start) {
+                    let mut head = self.tokens[start..end].to_vec();
+                    let last = head.last()?;
+                    head.push(Token { kind: TokenKind::Eof, span: Span::new(last.span.end, last.span.end), line: last.line });
+                    let mut parser = Parser::new(&head);
+                    parser.bump();
+                    let definition = parser.parse_qualified_name_tail(name.clone(), &mut Vec::new());
+                    parser.expect(TokenKind::Colon);
+                    parser.expect(TokenKind::Colon);
+                    let TypeBase::Applied { definition, arguments } = parser.parse_type_application(definition) else { return None; };
+                    self.diagnostics.extend(parser.diagnostics);
+                    self.pos = end;
+                    ExprKind::RoutineInstance { definition, arguments }
+                } else if generics::generic_head_end(self.tokens, start).is_some() {
                     let mut type_tokens = self.tokens[start..].to_vec();
                     let last = type_tokens.last().unwrap();
                     if !matches!(last.kind, TokenKind::Eof) {
@@ -3307,17 +3557,7 @@ impl<'a> ExprParser<'a> {
 
         loop {
             let kind = if self.eat(TokenKind::LParen) {
-                let mut args = Vec::new();
-                while !self.at_end() && !self.check(TokenKind::RParen) {
-                    let arg = self.parse_expr(0)?;
-                    args.push(arg);
-                    if !self.eat(TokenKind::Comma) {
-                        break;
-                    }
-                }
-                if !self.eat(TokenKind::RParen) {
-                    return None;
-                }
+                let mut args = self.parse_call_arguments()?;
                 if let ExprKind::TypeRef(ty) = &expr.kind
                     && ty.pointer
                 {
@@ -3347,6 +3587,8 @@ impl<'a> ExprParser<'a> {
                     base: Box::new(expr),
                     index: Box::new(index),
                 }
+            } else if self.eat(TokenKind::Question) {
+                ExprKind::Check { expr: Box::new(expr), operator: self.tokens[self.pos - 1].span }
             } else if self.eat(TokenKind::Caret) {
                 ExprKind::Unary {
                     op: UnaryOp::Deref,
@@ -3391,7 +3633,11 @@ impl<'a> ExprParser<'a> {
     }
 
     fn peek_binary_op(&self) -> Option<(BinaryOp, u8)> {
-        let op = match &self.peek()?.kind {
+        Self::binary_op(&self.peek()?.kind)
+    }
+
+    fn binary_op(kind: &TokenKind) -> Option<(BinaryOp, u8)> {
+        let op = match kind {
             TokenKind::Plus => BinaryOp::Add,
             TokenKind::Minus => BinaryOp::Sub,
             TokenKind::Star => BinaryOp::Mul,
@@ -3493,7 +3739,7 @@ fn normalize_expr_spans(expr: &mut Expr, fallback: Span) {
             for child in selection.expressions_mut() { normalize_expr_spans(child, span); }
         }
         ExprKind::Prepared { .. } => unreachable!("prepared expressions are created only by classic projection"),
-        ExprKind::Unary { expr, .. } => normalize_expr_spans(expr, span),
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } => normalize_expr_spans(expr, span),
         ExprKind::Cast { expr, .. } => normalize_expr_spans(expr, span),
         ExprKind::Binary { left, right, .. } => {
             normalize_expr_spans(left, span);
@@ -3514,7 +3760,7 @@ fn normalize_expr_spans(expr: &mut Expr, fallback: Span) {
         | ExprKind::Raw
         | ExprKind::InitializerList(_)
         | ExprKind::CurrentLocation
-        | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -3582,6 +3828,7 @@ fn token_can_end_expr(token: &Token) -> bool {
             | TokenKind::RParen
             | TokenKind::RBracket
             | TokenKind::Caret
+            | TokenKind::Question
     )
 }
 
@@ -3626,6 +3873,8 @@ fn token_text(token: &Token) -> String {
         TokenKind::Ne => "<>".to_string(),
         TokenKind::At => "@".to_string(),
         TokenKind::Caret => "^".to_string(),
+        TokenKind::Question => "?".to_string(),
+        TokenKind::Pipeline => "|>".to_string(),
         TokenKind::Dot => ".".to_string(),
         TokenKind::Colon => ":".to_string(),
         TokenKind::Comma => ",".to_string(),

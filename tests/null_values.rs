@@ -7,10 +7,10 @@ use actionc::{
 };
 use std::path::Path;
 
-#[test]
+#[atari_test::case]
 fn null_values_compile_through_public_classic_and_mir6502_routes() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/null_values.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         }

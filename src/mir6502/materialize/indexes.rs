@@ -1,3 +1,4 @@
+pub(super) mod masked;
 use super::*;
 use crate::mir6502::analysis::effects::{MirFlagSet, MirHomeByte, classify_op};
 use crate::mir6502::analysis::sites::MirSite;
@@ -1231,6 +1232,86 @@ fn normalized_byte_carry_in(op: MirBinaryOp, carry_in: Option<MirCarryIn>) -> Op
         (MirBinaryOp::Sub, None) => Some(MirCarryIn::Set),
         _ => carry_in,
     }
+}
+
+/// Select both effective addresses before introducing pointer scratch.  Keep
+/// the index definitions in place, including any wrapping byte arithmetic.
+pub(super) fn static_byte_copy(
+    ops: &[MirOp],
+    index: usize,
+    layout: &MaterializeLayout,
+    widths: &BTreeMap<MirTempId, MirWidth>,
+) -> Option<IndexRewriteCandidate> {
+    let [
+        MirOp::Load {
+            dst: value @ MirDef::VTemp(_),
+            src,
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst,
+            src: MirValue::Def(stored),
+            width: MirWidth::Byte,
+        },
+    ] = ops.get(index..index + 2)?
+    else {
+        return None;
+    };
+    if value != stored {
+        return None;
+    }
+    let operand = |addr: &MirAddr| {
+        let parts = indexed_addr_parts(addr)?;
+        if parts.elem_size != 1 {
+            return None;
+        }
+        let base = checked_offset_mem(&address_value_mem(&parts.base)?, parts.offset)?;
+        layout.byte_array_address(&base)?;
+        let (parts, _) = narrow_known_byte_index(parts, widths);
+        // Both indices must already exist before the load, including the
+        // destination's index. Leave uncaptured memory inputs in place.
+        match parts.index {
+            MirValue::Def(MirDef::VTempByte { id, .. }) if *value != MirDef::VTemp(id) => {
+                Some((base, parts.index))
+            }
+            MirValue::ConstU8(_) => Some((base, parts.index)),
+            _ => None,
+        }
+    };
+    let (to, dest_index) = operand(dst)?;
+    let (from, source_index) = operand(src)?;
+    let shared = dest_index == source_index;
+    let mut replacement = Vec::new();
+    materialize_index_to_y(dest_index, &mut replacement);
+    let src = if shared {
+        MirAddr::AbsoluteIndexedY { base: from }
+    } else {
+        materialize_index_to_register(source_index, MirReg::X, &mut replacement);
+        MirAddr::AbsoluteIndexedX { base: from }
+    };
+    replacement.push(MirOp::Load {
+        dst: MirDef::Reg(MirReg::A),
+        src,
+        width: MirWidth::Byte,
+    });
+    replacement.push(MirOp::Store {
+        dst: MirAddr::AbsoluteIndexedY { base: to },
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    });
+    Some(IndexRewriteCandidate {
+        start: index,
+        consumed: 2,
+        replacement,
+        stat: if shared {
+            "static-shared-index-copy"
+        } else {
+            "static-distinct-index-copy"
+        },
+        observations: Vec::new(),
+        family_priority: 96,
+        required_upper_bound: None,
+    })
 }
 
 pub(super) fn try_fuse_indexed_byte_copy(
@@ -4209,19 +4290,23 @@ pub(super) fn index_value_is_byte_sized(value: &MirValue) -> bool {
 }
 
 pub(super) fn materialize_index_to_y(value: MirValue, out: &mut Vec<MirOp>) {
+    materialize_index_to_register(value, MirReg::Y, out);
+}
+
+fn materialize_index_to_register(value: MirValue, reg: MirReg, out: &mut Vec<MirOp>) {
     match value {
         MirValue::ConstU8(value) => out.push(MirOp::LoadImm {
-            dst: MirDef::Reg(MirReg::Y),
+            dst: MirDef::Reg(reg),
             value: value as u16,
             width: MirWidth::Byte,
         }),
         MirValue::PointerCell(mem) => out.push(MirOp::Load {
-            dst: MirDef::Reg(MirReg::Y),
+            dst: MirDef::Reg(reg),
             src: MirAddr::Direct(mem),
             width: MirWidth::Byte,
         }),
         other => out.push(MirOp::Move {
-            dst: MirDef::Reg(MirReg::Y),
+            dst: MirDef::Reg(reg),
             src: other,
             width: MirWidth::Byte,
         }),
@@ -4550,7 +4635,7 @@ fn indexed_byte_range_is_disjoint_from_home(
     home_address < source_start || home_address > source_end
 }
 
-fn posthome_mem_address(
+pub(super) fn posthome_mem_address(
     routine: &MirRoutine,
     layout: &MaterializeLayout,
     mem: &MirMem,

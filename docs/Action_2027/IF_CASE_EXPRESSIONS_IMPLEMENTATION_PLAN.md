@@ -187,8 +187,9 @@ evaluation order for assignments and compound assignments. Never hoist both
 arm preparations into a common prelude.
 
 Keep condition-context AND/OR behavior and eager bitwise value-context AND/OR/XOR
-unchanged. A selection inside a loop condition executes on each test; a selection
-in a loop body executes on each reached iteration. An unused selection may lose
+unchanged. A selection inside WHILE or UNTIL executes on each test. A FOR
+limit runs once per entry. A selection in a loop body executes on each
+reached iteration. An unused selection may lose
 its result storage but must retain required condition, selector, guard, volatile
 and selected-arm effects.
 
@@ -427,7 +428,7 @@ sources and its eight unchanged module-aware exclusions.
 
 Slice 4 completes the combined consumer/effect matrix, including captured
 pointer/index destinations across mutating RHS calls, constructor arguments,
-nested returns, repeated FOR bound/step and UNTIL tests, and full-width signed
+nested returns, single FOR limit evaluation, repeated STEP and UNTIL tests, and full-width signed
 MIR results across calls. The classic backend's existing constant-only FOR-step
 restriction is retained and documented; runtime STEP selections are checked
 through raw and optimized MIR. Module aliases and local openings preserve

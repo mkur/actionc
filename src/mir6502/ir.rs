@@ -43,6 +43,13 @@ pub struct MirProgram {
 }
 
 impl MirProgram {
+    pub(super) fn load_file_len(&self, primary: usize) -> usize {
+        crate::codegen::load_file_len(primary) + self.globals.iter().filter_map(|g| match &g.init {
+            Some(MirGlobalInit::Placed { image, .. }) => Some(4 + image.bytes.len()),
+            _ => None,
+        }).sum::<usize>()
+    }
+
     /// Fixed source storage can outlive any single activation.
     pub(super) fn declared_zero_page(&self) -> BTreeSet<u8> {
         let mut bytes = BTreeSet::new();
@@ -168,6 +175,9 @@ pub enum MirGlobalBacking {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MirGlobalInit {
+    /// Element bytes have an independent XEX address. A base cell, when
+    /// needed, is still part of the ordinary primary segment.
+    Placed { address: u16, image: MirDataImage, descriptor: bool },
     Bytes {
         image: MirDataImage,
         zero_fill: u16,
@@ -853,8 +863,8 @@ pub enum MirOp {
     },
     /// Ordered byte read into A. Each execution must issue one bus read.
     ReadVolatileByte { source: MirMem },
-    /// Ordered byte write from A to source-fixed zero-page RAM.
-    WriteVolatileByte { destination: MirMem },
+    /// Exactly one ordered store. Source-fixed zero page always uses A.
+    WriteVolatileByte { destination: MirMem, source: MirReg },
     Load {
         dst: MirDef,
         src: MirAddr,

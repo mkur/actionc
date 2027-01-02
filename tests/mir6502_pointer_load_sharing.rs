@@ -3,7 +3,7 @@ use actionc::{
     mir6502::{self, Mir6502Config},
 };
 
-#[test]
+#[atari_test::case]
 fn pointer_load_sharing_baseline_preserves_nir_modes_runtimes_and_origins() {
     assert!(!Mir6502Config::default().enable_pointer_load_sharing);
     assert!(Mir6502Config::optimized().enable_pointer_load_sharing);
@@ -21,7 +21,7 @@ fn pointer_load_sharing_baseline_preserves_nir_modes_runtimes_and_origins() {
     ));
     let optimized = actionc::nir::optimize_program(&raw).unwrap();
     for (is_optimized, nir) in [(false, &raw), (true, &optimized)] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let config = Mir6502Config {
                     enable_argument_x_forwarding: false,

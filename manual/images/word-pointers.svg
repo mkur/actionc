@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="125" viewBox="0 0 968 125">
+  <title>Two pointers into the scores array</title>
+  <desc>First points to the word at byte offset zero. The parameter p points to the word two bytes later. The third word starts at byte offset four.</desc>
+  <g fill="#eae5d8" stroke="#1d1b19" stroke-width="2">
+    <rect x="1" y="60" width="318" height="61"/>
+    <rect x="325" y="60" width="318" height="61"/>
+    <rect x="649" y="60" width="318" height="61"/>
+  </g>
+  <path d="M160 4v45 M484 4v45" stroke="#073a84" stroke-width="5"/>
+  <path d="M148 38h24l-12 19z M472 38h24l-12 19z" fill="#073a84"/>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="30" fill="#1d1b19" text-anchor="middle">
+    <text x="88" y="30" fill="#073a84">first</text>
+    <text x="446" y="30" fill="#073a84">p</text>
+    <text x="160" y="101">scores(0)</text>
+    <text x="484" y="101">scores(1)</text>
+    <text x="808" y="101">scores(2)</text>
+  </g>
+</svg>

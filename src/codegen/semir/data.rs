@@ -85,6 +85,7 @@ impl SemIrAstLowerer<'_> {
             },
             storage: VarStorage::Array,
             entries: vec![DeclEntry {
+                placement: None,
                 name: self.symbol_name(&data.symbol),
                 dimensions: vec![],
                 size: Some(Expr {

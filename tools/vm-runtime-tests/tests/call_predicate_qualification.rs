@@ -125,7 +125,7 @@ impl VmRunHooks for Traffic {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn enabled_disabled_and_conservative_calls_preserve_effectful_snapshots() {
     struct Hooks;
     impl VmRunHooks for Hooks {
@@ -139,7 +139,7 @@ fn enabled_disabled_and_conservative_calls_preserve_effectful_snapshots() {
     let mut off = on.clone();
     off.enable_call_predicate_arguments = false;
     off.enable_call_predicate_abi = false;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let text = if crlf {
                 text.replace('\n', "\r\n")
@@ -209,7 +209,7 @@ fn enabled_disabled_and_conservative_calls_preserve_effectful_snapshots() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn enabled_disabled_and_conservative_predicates_preserve_generic_and_local_results() {
     let mut off = Mir6502Config::optimized();
     // Measure the predicate passes with the same parameter placement in each image.
@@ -232,7 +232,7 @@ fn enabled_disabled_and_conservative_predicates_preserve_generic_and_local_resul
             std::fs::read_to_string(root().join(format!("surveys/tn/reproducers/{fixture}.act")))
                 .unwrap()
                 .replace("\r\n", "\n");
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 let text = if crlf {
                     text.replace('\n', "\r\n")

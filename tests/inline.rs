@@ -125,7 +125,7 @@ fn imported_inline_hint_survives_verified_ir_and_optimization() {
     }));
 }
 
-#[test]
+#[atari_test::case]
 fn annotated_routines_compile_across_modes_and_runtimes() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     let dir = std::env::temp_dir().join(format!("actionc-inline-modes-{}", std::process::id()));
@@ -137,7 +137,7 @@ fn annotated_routines_compile_across_modes_and_runtimes() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             std::fs::write(&path, source).unwrap();
             let hinted =
                 compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();

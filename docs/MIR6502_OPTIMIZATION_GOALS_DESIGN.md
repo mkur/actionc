@@ -5,8 +5,9 @@ Implemented · 25 December 2026 · Atari 6502 · Cartridge and standalone
 
 **Let the programmer choose what the compiler should optimize for.**
 Use one program-wide goal, `size`, `balanced` or `speed`. The default is
-`balanced`. All three goals share the same optimization pipeline. The goal
-guides choices where the costs differ. Keep compilation effort separate.
+`balanced`. The goals share optimization passes. Eligible standalone
+`-O2` requests use [callee-first scheduling](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#current-boundary-and-default).
+The goal guides choices where the costs differ.
 
 ## Why the choice matters
 
@@ -160,21 +161,33 @@ against the current program. It gives no global optimality guarantee.
 
 ### Scalar leaf inlining
 
+The [standalone callee-first path](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#profitability-policies)
+applies balanced timing thresholds to estimates before allocation.
+It retains eligibility, safety checks and growth limits. Final execution
+costs inform benchmark qualification without reopening placement.
+
 Keep [eligibility and caller checks](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining),
 including typed `Auto` and `Prefer` facts. `INLINE` remains a preference
 under all goals. Requested sites retain priority and their eligibility
 rules. The user's image goal still applies.
 
-The [cost walk](../src/mir6502/materialize/inlining_cost.rs) checks
-matching exits, ordered helper calls and relocation effects as well as
+For requests that price linked alternatives, the
+[cost walk](../src/mir6502/materialize/inlining_cost.rs) checks
+matching exits, ordered helper calls and kernel identity as well as
 timing. A failed walk always declines. A successful walk can establish
-a positive saving, non-regression or inconclusive timing. Only balanced
-can stop early on a missed threshold. Size and speed finish checking all
-regions before using the timing evidence.
+a positive saving, non-regression or inconclusive timing. All goals finish
+correspondence before using timing evidence. Local savings suffice
+when every site region wins and other regions cannot lose. On a
+miss, a single-entry acyclic caller can pool savings along each path.
+Check the minimum balance on site paths and bypasses separately.
+Each executed site costs four cycles against the balanced threshold.
+Speed evidence always requires positive minimum savings on site paths.
 
-* **Balanced** retains today's [inliner](../src/mir6502/materialize/inlining.rs),
+* **Balanced** uses the [measured inliner](../src/mir6502/materialize/inlining.rs)
+  outside the callee-first path,
   including its positive cycle-saving requirement, early rejections,
-  requested helper placement alternatives and cumulative growth accounting.
+  and cumulative growth accounting. All goals charge two cycles for an
+  untaken relative branch and three for a taken branch, at any placement.
 * **Size** allows a growing caller when the complete image shrinks.
   Keep the existing structural and expansion limits. Compare signed image
   deltas before reducing growth to a nonnegative budget charge. A zero
@@ -192,8 +205,8 @@ regions before using the timing evidence.
 
 Keep the 1,280-byte combined inlining ceiling, existing charge calculation
 and separate automatic and requested ledgers. Check each group against
-the remaining allowance. The early growth estimate, actual expansion
-and helper placement retries must consult the same selected limits.
+the remaining allowance. The early growth estimate and the single
+linked trial consult the same selected limits. Preserve routine order.
 Charge only a committed expansion. A later
 shrink does not replenish the budget. These are inliner limits. Further
 growth-producing selectors need explicit limits and aggregate review

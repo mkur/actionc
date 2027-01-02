@@ -187,12 +187,12 @@ validity. NIR uses ordinary typed join edges and existing terminal faults.
 
 Selection preparation remains inside its enclosing runtime consumer. Indexed
 destinations are captured before the RHS; surrounding arguments survive calls
-in selectors, guards and yields. Loop tests repeat their selection effects;
-discarding a result does not discard observable evaluation. These rules also
-apply when a yielded scalar becomes a constructor payload. Target restrictions
-such as classic constant-only FOR steps remain backend capabilities. The
-[language guide](tutorials/IF_CASE_EXPRESSIONS.md) specifies the public syntax,
-type and coverage rules.
+in selectors, guards and yields. `WHILE` and `UNTIL` repeat their selection
+effects on every test. Discarding a result preserves observable evaluation.
+These rules also apply when a yielded scalar becomes a constructor payload.
+The classic backend requires constant `FOR` steps. The
+[language guide](tutorials/IF_CASE_EXPRESSIONS.md) specifies the public
+syntax, type and coverage rules.
 
 CASE retains ordered arms and the distinction between no ELSE and an explicit
 empty ELSE. SemIR owns selector type, constant interval validation, overlap
@@ -245,6 +245,13 @@ This applies to:
 Names used inside these bodies resolve in the enclosing routine or global
 scope. A `FOR` target is an ordinary assignment target resolved through normal
 lookup, not a loop-local declaration.
+
+On each entry to `FOR i=start TO end`, evaluate and assign `start`, then
+evaluate `end` once in the counter's type. The inclusive limit can observe
+the initialized counter. Calls, selections and volatile reads in the limit
+execute even when the first test skips the body. Every test compares the
+current counter with that saved value. A nested loop captures a new limit
+each time the outer body reaches it. Use `WHILE` for a changing limit.
 
 SemIR owns the resolved `FOR` step control fact. Constant steps are classified
 as ascending or descending with an explicit magnitude; an unclassifiable step
@@ -480,6 +487,69 @@ promotion synchronizes such storage before the operation; dead-store elimination
 preserves those writes. MIR exposes unknown handler memory/OS effects separately
 from the arithmetic kernel's bounded returning-path scratch.
 
+## Compile-time generators
+
+The modern profile permits a typed `GENERATOR` invocation as a bracketed
+initializer item in a one-dimensional module array.
+The declared result must match the element type exactly. The supported
+types are `BYTE`, `CHAR`, `CARD` and `INT`. The usual routine visibility
+rules apply, including qualified public names in named modules.
+
+Semantic analysis checks all paths for unsupported effects. Each call
+receives fresh scalar parameters and locals. The evaluator visits only
+the selected paths and applies ordinary integer conversions, comparison
+and [loop rules](#control-flow-scope). A bare `RETURN` ends the current
+invocation. Each `YIELD` contributes one converted value in source order.
+The complete list shares a limit of 1,000,000 statement executions,
+expression visits, loop tests and backedges combined.
+
+The contextual intrinsics `SIN256` and `COS256` require two `BYTE` inputs
+and produce a signed `INT`. A full turn spans 256 phases. Round to the
+nearest integer with halves away from zero. Cosine advances the phase by
+64 with byte wrap. Generator evaluation charges both operands and the
+operation. Outside generators, semantic analysis must fold the call to
+a constant or diagnose it. SemIR receives only the resulting value.
+User declarations take precedence over either intrinsic.
+
+Generated lists and `CONST` arrays infer a missing bound from the completed
+list. A written bound requires an exact match. Count ordinary literals and
+address references along with yields. The destination must occupy
+1–65,535 bytes. Individual calls can yield zero elements. Discard partial
+results on failure. The checked expansion and its count are keyed by the
+destination symbol. Inferred bounds use the same storage and rebinding
+rules as explicit bounds of the same value.
+
+Named modules resolve a requested array length with its constant and
+generator dependencies. Cache success or failure through variable checking.
+Repeated queries and lowering reuse the same result. A selector such as
+`<displayList` requires only the storage identity. A query that needs the
+length currently being computed is a cycle and reports the dependency chain.
+
+SemIR computes relocation offsets from that expansion and preserves the
+ordinary array's writability and backing identity. Generators have no
+runtime entry, frame, instructions or storage in NIR. See the
+[design note](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md).
+
+### Read-only and placed storage
+
+`CONST` on an array protects the binding and its elements. Scalar constants
+remain storage-free. `SemDeclarationStorage::Array` separates
+`writable_elements`, actual descriptor rebinding (`mutable_descriptor`)
+and ownership of a fixed image (`placed_image`). Reject writes, including
+compound updates and loop targets, and conversion to a writable pointer
+or array parameter. Preserve numeric hardware addresses and static address
+selectors. A raw alias, machine block or device can still modify RAM.
+A read-only binding alone never justifies folding or moving a load.
+
+`AT` resolves the constant address of element zero on Atari XEX. It uses
+the same inferred or exact count and scalar element types as a generated
+initializer. Check the exclusive end of the completed image against 65,536
+before recording ownership, including for literal-only lists. A view declared
+with `=address` owns no image. A placed declaration remains live even if
+only a numeric address reaches hardware. The verifier checks image extent
+and ownership. Emission checks final collisions with program storage,
+the launcher and loader vectors.
+
 ## Array Semantics
 
 Source arrays have an element type. For example, `BYTE ARRAY a(10)` has `BYTE`
@@ -493,6 +563,13 @@ to compound assignments and loop counters. One-dimensional BYTE and CHAR
 arrays with an explicit length through 256 have an inline base. SemIR marks
 rebound larger arrays, word arrays and initialized unsized arrays with
 `mutable_descriptor` so their initial backing can be replaced at runtime.
+
+For ordinary modern scalar arrays initialized by a bracketed literal
+list without a bound, `ELEMENTS` counts the initial elements and `SIZEOF`
+counts their bytes. Both fold during semantic analysis. Keep that count
+separate from the storage bound. An existing pointer cell stays assignable
+and keeps its original width. After rebinding, neither query establishes
+the capacity of the new destination.
 
 Indexing an array produces an assignable element place:
 
@@ -685,12 +762,13 @@ constructors omit parentheses; payload arguments are positional and captured
 once, left to right. Assignment captures its destination address first, stages
 constructor/call results as needed, then replaces the whole destination. Checked
 value-to-value assignment captures both addresses, rejects partial overlap unless
-canonical object facts prove identity/disjointness, validates the source in place
-and transfers once. Exact self-assignment validates but need not copy. Whole-value
-transfers containing inline variants require identical or disjoint complete
-ranges; nested containment and same-object pointer aliases remain valid. Unknown
-range checks use target ADDRESS arithmetic and the existing InvalidVariant fault,
-not a global no-alias assumption. Payload/tag fields are not source lvalues.
+canonical object facts prove identity/disjointness, establishes source validity
+and transfers once. Exact self-assignment still requires a valid source
+even when the transfer disappears. Whole-value transfers containing inline
+variants require identical or disjoint complete ranges. Nested containment
+and same-object pointer aliases remain valid. For unknown ranges, use target
+ADDRESS arithmetic and the existing `InvalidVariantOverlap` fault.
+Payload/tag fields are not source lvalues.
 Ordinary records, embedded arrays and typed pointers reuse
 their existing layouts and aggregate-copy semantics.
 
@@ -700,6 +778,14 @@ requires every active field to be initialized and the tag written last.
 Inactive payload bytes and variant padding are unspecified. Existing aggregate
 values copied into active fields retain their entire stored image, including
 internal padding and union storage.
+
+[Variant validity](VARIANT_STORAGE_CONTRACT.md#variant-validity) is established
+at construction and preserved through safe operations. Validate at runtime
+when validity is uncertain. A value can be valid on all incoming paths even
+when they select different constructors. Matching still has to distinguish
+those alternatives. An outer tag alone does not establish validity of
+an active nested field. The compiler must account for that field's own
+construction or successful validation.
 
 SemIR prefers direct construction when the destination is stable and all
 payload evaluations, old-value reads and checks can finish before the first
@@ -732,9 +818,10 @@ accesses and faults are not speculated into unmatched paths. ELSE stays the fina
 unguarded fallback; a guarded `_` is distinct from ELSE. Scalar CASE preserves
 disjoint unconditional labels while allowing useful guarded overlaps.
 
-The shared SemIR builder captures and validates source values, checks projection
-owner, constructor membership, exact nominal type and canonical extent, and only
-then erases patterns into typed copies, field projections and dispatch. NIR
+The shared SemIR builder captures source values and establishes validity
+before exposure. It checks projection owner, constructor membership, exact
+nominal type and canonical extent before lowering patterns into typed
+copies, field projections and dispatch. NIR
 receives no pattern strings or backend-specific aggregate ABI. Ordered typed
 arm refinements dominate extraction; guarded binding declarations/initialization
 remain visible to storage, link, effect and feature visitors.
@@ -792,3 +879,31 @@ Known gaps between these invariants and the current implementation:
   structured, verifier-checked facts.
 
 These gaps should be closed slowly, with tests added before broad rewiring.
+
+## Checked results and local error handlers
+
+Modern Atari MIR6502 accepts postfix `?` on a concrete two-constructor
+variant with `OK` and `ERROR`. A legacy `FAILED` is also accepted in
+place of `ERROR`. The failure alternative carries one error. A statement
+requires nullary `OK` and an expression requires one success value. The
+semantic model resolves constructor and field IDs for each type independently.
+Constructor order, field names and the spelling of type aliases do not
+determine compatibility.
+
+A matching routine-local `ON` takes precedence. Otherwise a function can
+construct its own failure with exactly the same error type. Each handler
+has a private immutable binding, declaration-site scope and returning body.
+Checks inside a handler are invalid. Any routine local read before being
+written in the handler must be initialized at every incoming check, including
+the failure edge before a pending assignment. A check alone never proves
+that the routine returns on success.
+
+SemIR captures the operand once. It establishes validity of the active
+payload before exposing a snapshot and keeps invalid tags on the
+terminating fault path. The success value and the private handler binding
+inherit the validity of their respective active fields.
+Expression preparation stays at the original point of evaluation, including
+guards and loop tests. Earlier effects survive, while a failed check skips
+later operands, the enclosing call or store, and the success continuation.
+No handler is entered automatically on routine entry, return or a runtime
+fault. See the [design](Action_2027/TYPED_ERROR_PROPAGATION_DESIGN.md).

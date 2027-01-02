@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="840" height="406" viewBox="0 0 840 406">
+  <title>Hello World in Action!</title>
+  <desc>A short program and the line it prints on an Atari screen.</desc>
+  <rect x="20" y="20" width="820" height="386" rx="24" fill="#000" opacity=".13"/>
+  <rect width="820" height="386" rx="24" fill="#1b3295"/>
+  <!-- The cover lettering uses an eight-pixel grid. -->
+  <defs>
+    <path id="ch-P" d="M1 0h6v1H1ZM1 1h2v1H1ZM5 1h2v1H5ZM1 2h2v1H1ZM5 2h2v1H5ZM1 3h5v1H1ZM1 4h2v1H1ZM1 5h2v1H1ZM1 6h2v1H1Z"/>
+    <path id="ch-R" d="M1 0h5v1H1ZM1 1h2v1H1ZM5 1h2v1H5ZM1 2h2v1H1ZM5 2h2v1H5ZM1 3h5v1H1ZM1 4h4v1H1ZM1 5h2v1H1ZM4 5h2v1H4ZM1 6h2v1H1ZM5 6h2v1H5Z"/>
+    <path id="ch-O" d="M2 0h4v1H2ZM1 1h2v1H1ZM5 1h2v1H5ZM1 2h2v1H1ZM5 2h2v1H5ZM1 3h2v1H1ZM5 3h2v1H5ZM1 4h2v1H1ZM5 4h2v1H5ZM1 5h2v1H1ZM5 5h2v1H5ZM2 6h4v1H2Z"/>
+    <path id="ch-C" d="M2 0h4v1H2ZM1 1h2v1H1ZM5 1h2v1H5ZM1 2h2v1H1ZM1 3h2v1H1ZM1 4h2v1H1ZM1 5h2v1H1ZM5 5h2v1H5ZM2 6h4v1H2Z"/>
+    <path id="ch-M" d="M1 0h2v1H1ZM6 0h2v1H6ZM1 1h3v1H1ZM5 1h3v1H5ZM1 2h7v1H1ZM1 3h2v1H1ZM4 3h1v1H4ZM6 3h2v1H6ZM1 4h2v1H1ZM6 4h2v1H6ZM1 5h2v1H1ZM6 5h2v1H6ZM1 6h2v1H1ZM6 6h2v1H6Z"/>
+    <path id="ch-a" d="M2 2h4v1H2ZM5 3h2v1H5ZM2 4h5v1H2ZM1 5h2v1H1ZM5 5h2v1H5ZM2 6h5v1H2Z"/>
+    <path id="ch-i" d="M3 0h2v1H3ZM2 2h3v1H2ZM3 3h2v1H3ZM3 4h2v1H3ZM3 5h2v1H3ZM2 6h4v1H2Z"/>
+    <path id="ch-n" d="M1 2h5v1H1ZM1 3h2v1H1ZM5 3h2v1H5ZM1 4h2v1H1ZM5 4h2v1H5ZM1 5h2v1H1ZM5 5h2v1H5ZM1 6h2v1H1ZM5 6h2v1H5Z"/>
+    <path id="ch-40" d="M4 0h2v1H4ZM3 1h2v1H3ZM2 2h2v1H2ZM2 3h2v1H2ZM2 4h2v1H2ZM3 5h2v1H3ZM4 6h2v1H4Z"/>
+    <path id="ch-41" d="M2 0h2v1H2ZM3 1h2v1H3ZM4 2h2v1H4ZM4 3h2v1H4ZM4 4h2v1H4ZM3 5h2v1H3ZM2 6h2v1H2Z"/>
+    <path id="ch-r" d="M1 2h5v1H1ZM1 3h2v1H1ZM5 3h2v1H5ZM1 4h2v1H1ZM1 5h2v1H1ZM1 6h2v1H1Z"/>
+    <path id="ch-t" d="M3 0h2v1H3ZM3 1h2v1H3ZM1 2h6v1H1ZM3 3h2v1H3ZM3 4h2v1H3ZM3 5h2v1H3ZM6 5h1v1H6ZM4 6h2v1H4Z"/>
+    <path id="ch-E" d="M1 0h6v1H1ZM1 1h2v1H1ZM1 2h2v1H1ZM1 3h5v1H1ZM1 4h2v1H1ZM1 5h2v1H1ZM1 6h6v1H1Z"/>
+    <path id="ch-34" d="M1 0h2v1H1ZM5 0h2v1H5ZM1 1h2v1H1ZM5 1h2v1H5ZM1 2h2v1H1ZM5 2h2v1H5Z"/>
+    <path id="ch-H" d="M1 0h2v1H1ZM5 0h2v1H5ZM1 1h2v1H1ZM5 1h2v1H5ZM1 2h2v1H1ZM5 2h2v1H5ZM1 3h6v1H1ZM1 4h2v1H1ZM5 4h2v1H5ZM1 5h2v1H1ZM5 5h2v1H5ZM1 6h2v1H1ZM5 6h2v1H5Z"/>
+    <path id="ch-e" d="M2 2h4v1H2ZM1 3h2v1H1ZM5 3h2v1H5ZM1 4h6v1H1ZM1 5h2v1H1ZM2 6h4v1H2Z"/>
+    <path id="ch-l" d="M2 0h3v1H2ZM3 1h2v1H3ZM3 2h2v1H3ZM3 3h2v1H3ZM3 4h2v1H3ZM3 5h2v1H3ZM2 6h4v1H2Z"/>
+    <path id="ch-o" d="M2 2h4v1H2ZM1 3h2v1H1ZM5 3h2v1H5ZM1 4h2v1H1ZM5 4h2v1H5ZM1 5h2v1H1ZM5 5h2v1H5ZM2 6h4v1H2Z"/>
+    <path id="ch-44" d="M3 4h2v1H3ZM3 5h2v1H3ZM2 6h2v1H2Z"/>
+    <path id="ch-w" d="M1 2h2v1H1ZM6 2h2v1H6ZM1 3h2v1H1ZM6 3h2v1H6ZM1 4h2v1H1ZM4 4h1v1H4ZM6 4h2v1H6ZM1 5h7v1H1ZM2 6h2v1H2ZM5 6h2v1H5Z"/>
+    <path id="ch-d" d="M5 0h2v1H5ZM5 1h2v1H5ZM2 2h5v1H2ZM1 3h2v1H1ZM5 3h2v1H5ZM1 4h2v1H1ZM5 4h2v1H5ZM1 5h2v1H1ZM5 5h2v1H5ZM2 6h5v1H2Z"/>
+    <path id="ch-33" d="M3 0h2v1H3ZM3 1h2v1H3ZM3 2h2v1H3ZM3 3h2v1H3ZM3 4h2v1H3ZM3 6h2v1H3Z"/>
+    <path id="ch-T" d="M1 0h6v1H1ZM3 1h2v1H3ZM3 2h2v1H3ZM3 3h2v1H3ZM3 4h2v1H3ZM3 5h2v1H3ZM3 6h2v1H3Z"/>
+    <path id="ch-U" d="M1 0h2v1H1ZM5 0h2v1H5ZM1 1h2v1H1ZM5 1h2v1H5ZM1 2h2v1H1ZM5 2h2v1H5ZM1 3h2v1H1ZM5 3h2v1H5ZM1 4h2v1H1ZM5 4h2v1H5ZM1 5h2v1H1ZM5 5h2v1H5ZM2 6h4v1H2Z"/>
+    <path id="ch-N" d="M1 0h2v1H1ZM5 0h2v1H5ZM1 1h3v1H1ZM5 1h2v1H5ZM1 2h6v1H1ZM1 3h6v1H1ZM1 4h2v1H1ZM4 4h3v1H4ZM1 5h2v1H1ZM5 5h2v1H5ZM1 6h2v1H1ZM5 6h2v1H5Z"/>
+    <path id="ch-9608" d="M0 0h8v1H0ZM0 1h8v1H0ZM0 2h8v1H0ZM0 3h8v1H0ZM0 4h8v1H0ZM0 5h8v1H0ZM0 6h8v1H0Z"/>
+  </defs>
+  <g transform="translate(52 66) scale(3.48)" fill="#edf3ff" stroke="#edf3ff" stroke-width=".08">
+    <!-- PROC Main() -->
+    <g transform="translate(0 0)">
+      <use xlink:href="#ch-P" x="0"/>
+      <use xlink:href="#ch-R" x="8"/>
+      <use xlink:href="#ch-O" x="16"/>
+      <use xlink:href="#ch-C" x="24"/>
+      <use xlink:href="#ch-M" x="40"/>
+      <use xlink:href="#ch-a" x="48"/>
+      <use xlink:href="#ch-i" x="56"/>
+      <use xlink:href="#ch-n" x="64"/>
+      <use xlink:href="#ch-40" x="72"/>
+      <use xlink:href="#ch-41" x="80"/>
+    </g>
+    <!--   PrintE("Hello, world!") -->
+    <g transform="translate(0 13)">
+      <use xlink:href="#ch-P" x="16"/>
+      <use xlink:href="#ch-r" x="24"/>
+      <use xlink:href="#ch-i" x="32"/>
+      <use xlink:href="#ch-n" x="40"/>
+      <use xlink:href="#ch-t" x="48"/>
+      <use xlink:href="#ch-E" x="56"/>
+      <use xlink:href="#ch-40" x="64"/>
+      <use xlink:href="#ch-34" x="72"/>
+      <use xlink:href="#ch-H" x="80"/>
+      <use xlink:href="#ch-e" x="88"/>
+      <use xlink:href="#ch-l" x="96"/>
+      <use xlink:href="#ch-l" x="104"/>
+      <use xlink:href="#ch-o" x="112"/>
+      <use xlink:href="#ch-44" x="120"/>
+      <use xlink:href="#ch-w" x="136"/>
+      <use xlink:href="#ch-o" x="144"/>
+      <use xlink:href="#ch-r" x="152"/>
+      <use xlink:href="#ch-l" x="160"/>
+      <use xlink:href="#ch-d" x="168"/>
+      <use xlink:href="#ch-33" x="176"/>
+      <use xlink:href="#ch-34" x="184"/>
+      <use xlink:href="#ch-41" x="192"/>
+    </g>
+    <!-- RETURN -->
+    <g transform="translate(0 26)">
+      <use xlink:href="#ch-R" x="0"/>
+      <use xlink:href="#ch-E" x="8"/>
+      <use xlink:href="#ch-T" x="16"/>
+      <use xlink:href="#ch-U" x="24"/>
+      <use xlink:href="#ch-R" x="32"/>
+      <use xlink:href="#ch-N" x="40"/>
+    </g>
+    <!-- PrintE leaves the cursor at the start of the next eight-pixel row. -->
+    <g transform="translate(0 65)">
+      <use xlink:href="#ch-H" x="0"/>
+      <use xlink:href="#ch-e" x="8"/>
+      <use xlink:href="#ch-l" x="16"/>
+      <use xlink:href="#ch-l" x="24"/>
+      <use xlink:href="#ch-o" x="32"/>
+      <use xlink:href="#ch-44" x="40"/>
+      <use xlink:href="#ch-w" x="56"/>
+      <use xlink:href="#ch-o" x="64"/>
+      <use xlink:href="#ch-r" x="72"/>
+      <use xlink:href="#ch-l" x="80"/>
+      <use xlink:href="#ch-d" x="88"/>
+      <use xlink:href="#ch-33" x="96"/>
+      <use xlink:href="#ch-9608" x="0" y="8"/>
+    </g>
+  </g>
+</svg>

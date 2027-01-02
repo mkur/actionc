@@ -255,6 +255,12 @@ impl Analyzer {
         span: Span,
     ) -> Option<subject::SemSubject> {
         let identity = self.enum_type_for_expr(scope, base)?;
+        Some(self.resolved_enum_member(scope, identity, name, span))
+    }
+
+    pub(super) fn resolved_enum_member(
+        &mut self, scope: ScopeId, identity: EnumIdentity, name: &str, span: Span,
+    ) -> subject::SemSubject {
         let Some(member) = self.enums.types.get(&identity.symbol).and_then(|ty| {
             ty.members
                 .iter()
@@ -264,7 +270,7 @@ impl Analyzer {
                 span,
                 format!("enum `{}` has no available member `{name}`", identity.name),
             ));
-            return Some(self.subject_error(span));
+            return self.subject_error(span);
         };
         let value = EnumValue {
             identity,
@@ -273,11 +279,11 @@ impl Analyzer {
         self.enums
             .member_values
             .insert(ExpressionSite::new(scope, span), value.clone());
-        Some(subject::SemSubject::Expr(subject::SemExpr {
+        subject::SemSubject::Expr(subject::SemExpr {
             ty: value.value_type(),
             kind: subject::SemExprKind::Literal(subject::SemLiteral::Enum(value)),
             span,
-        }))
+        })
     }
 
     pub(super) fn enum_cast_subject(

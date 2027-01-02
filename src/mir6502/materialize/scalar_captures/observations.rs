@@ -18,7 +18,7 @@ pub(super) fn improve(
 ) -> super::super::MirPeepholeStats {
     let mut prepared = crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None);
     let result = improve_traced(&crate::mir6502::selection::Driver::default(), selected, &mut prepared, config, origin, runtime, &crate::mir6502::trace::Trace::disabled());
-    *emitted = prepared.program;
+    *emitted = prepared.into_program();
     result
 }
 

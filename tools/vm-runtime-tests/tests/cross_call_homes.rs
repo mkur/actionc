@@ -67,7 +67,7 @@ impl VmRunHooks for AcyclicObserve {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn acyclic_call_homes_preserve_nested_arguments_values_and_stack() {
     let lf = include_str!("../../../fixtures/runtime/acyclic_call_homes.act").replace("\r\n", "\n");
     let optimized = |enabled| Mir6502Config { enable_small_leaf_inlining: false,
@@ -79,6 +79,9 @@ fn acyclic_call_homes_preserve_nested_arguments_values_and_stack() {
         (false, Runtime::Standalone, optimized(true)),
         (true, Runtime::ActionCart, optimized(true)),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let lf = if observable { lf.replace("FUNC Middle(", "FUNC Middle=*(") } else { lf.clone() };
         let mut expected_image = None;
         for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -124,10 +127,10 @@ fn acyclic_call_homes_preserve_nested_arguments_values_and_stack() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn native_current_location_callees_preserve_values_arguments_and_direct_entry() {
     let lf = include_str!("../../../fixtures/runtime/native_current_location_homes.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let mut expected_image = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -173,7 +176,7 @@ fn native_current_location_callees_preserve_values_arguments_and_direct_entry() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn recursive_call_boundaries_require_no_surviving_resident_value() {
     let file = support::Source::new("CARD FUNC Dead(CARD x) IF x THEN x=Dead(x-1) FI RETURN(x+1) CARD FUNC Live(CARD x) IF x THEN RETURN(Live(x-1)+x+1) FI RETURN(1) PROC Main() RETURN");
     let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
@@ -181,7 +184,7 @@ fn recursive_call_boundaries_require_no_surviving_resident_value() {
         actionc::semantic::SemanticOptions::modern()).unwrap();
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
         &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let output = mir6502::generate_output_with_config_and_runtime(&nir, 0x3000,
                 &Mir6502Config { enable_zp_home_lifetimes: enabled,
@@ -207,14 +210,14 @@ fn recursive_call_boundaries_require_no_surviving_resident_value() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn tn_print_digit_preserves_result_when_dead_divisor_is_clobbered() {
     let loaded = actionc::includes::load_program_with_expanded_source(root().join("samples/tn/modern/TN.ACT")).unwrap();
     let model = actionc::semantic::analyze_with_options(&loaded.program,
         actionc::semantic::SemanticOptions::modern()).unwrap();
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
         &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&nir, 0x3000,
             &Mir6502Config::optimized(), runtime).unwrap();
         let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
@@ -247,10 +250,19 @@ fn tn_print_digit_preserves_result_when_dead_divisor_is_clobbered() {
     }
 }
 
+#[atari_test::case]
+fn live_call_homes_preserve_values_between_alternating_subtrees_standalone() {
+    check_live_call_homes_preserve_values_between_alternating_subtrees(&[Runtime::Standalone]);
+}
+
 #[test]
-fn live_call_homes_preserve_values_between_alternating_subtrees() {
+fn live_call_homes_preserve_values_between_alternating_subtrees_cartridge() {
+    check_live_call_homes_preserve_values_between_alternating_subtrees(&[Runtime::ActionCart]);
+}
+
+fn check_live_call_homes_preserve_values_between_alternating_subtrees(runtimes: &[Runtime]) {
     let lf = include_str!("../../../fixtures/runtime/live_call_homes.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for enabled in [false, true] {
             let mut expected_image = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -290,10 +302,10 @@ fn live_call_homes_preserve_values_between_alternating_subtrees() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mixed_zp_homes_preserve_exposed_arguments_and_retained_locals() {
     let lf = include_str!("../../../fixtures/runtime/mixed_zp_homes.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let mut expected_image = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -339,40 +351,47 @@ fn mixed_zp_homes_preserve_exposed_arguments_and_retained_locals() {
 
 #[test]
 fn loop_carried_spills_survive_leaf_calls_and_repeated_invocations() {
+    check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(Runtime::ActionCart, 0x3000);
+}
+
+#[atari_test::case]
+fn standalone_loop_carried_spills_survive_leaf_calls_and_repeated_invocations() {
+    check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(Runtime::Standalone, 0x41c7);
+}
+
+fn check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(runtime: Runtime, origin: u16) {
     let lf = include_str!("../../../fixtures/runtime/cross_call_spills.act").replace("\r\n", "\n");
-    for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
-        let mut expected_image = None;
-        for source in [lf.clone(), lf.replace('\n', "\r\n")] {
-            let file = support::Source::new(&source);
-            let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
-            let model = actionc::semantic::analyze_with_options(&loaded.program,
-                actionc::semantic::SemanticOptions::modern()).unwrap();
-            let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
-                &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
-            let output = mir6502::generate_output_with_config_and_runtime(&nir, origin,
-                &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap();
-            let image = actionc::codegen::format_load_file(&output);
-            if let Some(previous) = &expected_image { assert_eq!(previous, &image); } else { expected_image = Some(image.clone()); }
-            let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
-            let (mut vm, profile) = support::vm_for(runtime);
-            vm.load_atari_object_for_execution(profile, &image).unwrap();
-            let mut observe = Observe { advance: entry("TouchByte"), arguments: vec![] };
-            for start in [0u8, 1, 2, 3, 0x7f, 0x80, 0xff, 0] {
-                vm.bus_mut().ram_mut().write(0x900, start);
-                let mut gap = start;
-                let mut total = 0u8;
-                let mut arguments = Vec::new();
-                while gap != 0 {
-                    arguments.push(gap);
-                    total = total.wrapping_add(gap).wrapping_add(gap ^ 0x5a) ^ gap;
-                    if gap & 1 != 0 { total = total.wrapping_add(gap); }
-                    gap >>= 1;
-                }
-                observe.arguments.clear();
-                vm = machine::call(vm, &mut observe, entry("Hold"), &[]);
-                assert_eq!(machine::bytes(&vm, 0x901, 1), [total], "{runtime:?} start={start}");
-                assert_eq!(observe.arguments.iter().map(|x| *x as u8).collect::<Vec<_>>(), arguments);
+    let mut expected_image = None;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let file = support::Source::new(&source);
+        let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
+        let model = actionc::semantic::analyze_with_options(&loaded.program,
+            actionc::semantic::SemanticOptions::modern()).unwrap();
+        let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
+            &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
+        let output = mir6502::generate_output_with_config_and_runtime(&nir, origin,
+            &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap();
+        let image = actionc::codegen::format_load_file(&output);
+        if let Some(previous) = &expected_image { assert_eq!(previous, &image); } else { expected_image = Some(image.clone()); }
+        let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        let mut observe = Observe { advance: entry("TouchByte"), arguments: vec![] };
+        for start in [0u8, 1, 2, 3, 0x7f, 0x80, 0xff, 0] {
+            vm.bus_mut().ram_mut().write(0x900, start);
+            let mut gap = start;
+            let mut total = 0u8;
+            let mut arguments = Vec::new();
+            while gap != 0 {
+                arguments.push(gap);
+                total = total.wrapping_add(gap).wrapping_add(gap ^ 0x5a) ^ gap;
+                if gap & 1 != 0 { total = total.wrapping_add(gap); }
+                gap >>= 1;
             }
+            observe.arguments.clear();
+            vm = machine::call(vm, &mut observe, entry("Hold"), &[]);
+            assert_eq!(machine::bytes(&vm, 0x901, 1), [total], "{runtime:?} start={start}");
+            assert_eq!(observe.arguments.iter().map(|x| *x as u8).collect::<Vec<_>>(), arguments);
         }
     }
 }
@@ -387,7 +406,51 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
+fn standalone_generic_sargs_copies_complete_frame_and_resumes_after_descriptor() {
+    for (reserved, fits) in [("", true), ("BYTE r0=$E4,r1=$E9,r2=$EE", false)] {
+        // The observable scratch read keeps the generic helper with the
+        // normal optimized settings, including inlining and specialization.
+        let source = format!(
+            "{reserved}
+             BYTE scratch=$82,seen=$906
+             BYTE out0=$900 CARD out1=$901 BYTE out2=$903,out3=$904
+             PROC Capture(BYTE a CARD word BYTE c,d)
+               out0=a out1=word out2=c out3=d RETURN
+             PROC Main() Capture(1,$2345,6,7) seen=scratch RETURN"
+        );
+        let ast = actionc::parser::parse(&actionc::lexer::tokenize(&source).unwrap()).unwrap();
+        let model = actionc::semantic::analyze_with_options(
+            &ast, actionc::semantic::SemanticOptions::modern(),
+        ).unwrap();
+        let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
+            &actionc::semantic::ir::lower_program(&ast, &model),
+        )).unwrap();
+        let output = mir6502::generate_output_with_config_and_runtime(
+            &nir, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone,
+        ).unwrap();
+        let capture = output.routine_addresses.iter().find(|r| r.name == "Capture").unwrap().address;
+        let offset = usize::from(capture - output.origin);
+        let entry = &output.bytes[offset..offset + 6];
+        assert_eq!(entry[0], 0x20);
+        assert_eq!(entry[5], 4);
+        let frame = u16::from_le_bytes([entry[3], entry[4]]);
+        assert_eq!((0xe0..=0xeb).contains(&frame), fits, "{reserved} frame=${frame:04X}");
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
+        vm.bus_mut().ram_mut().write(0x8ff, 0x5a);
+        vm.bus_mut().ram_mut().write(0x905, 0xa5);
+        for args in [[0x91, 0xfe, 0x7f, 0x37, 0x82], [1, 0, 0x80, 0xff, 0]] {
+            vm = machine::call(vm, &mut NoHooks, capture, &args);
+            assert_eq!(machine::bytes(&vm, frame, 5), args);
+            assert_eq!(machine::bytes(&vm, 0x900, 5), args);
+            assert_eq!(machine::bytes(&vm, 0x8ff, 1), [0x5a]);
+            assert_eq!(machine::bytes(&vm, 0x905, 1), [0xa5]);
+        }
+    }
+}
+
+#[atari_test::case]
 fn sargs_capture_executes_all_lanes_and_returns_past_descriptor() {
     let source = "BYTE out0=$900 CARD out1=$901 BYTE out2=$903,out3=$904
 PROC Capture(BYTE a CARD word BYTE c,d)
@@ -398,7 +461,7 @@ PROC Main() Capture(1,$2345,6,7) RETURN";
     let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
     let model = actionc::semantic::analyze(&loaded.program).unwrap();
     let nir = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(&loaded.program, &model));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&nir, 0x3000,
             &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap();
         let hold = output.routine_addresses.iter().find(|r| r.name == "Hold").unwrap().address;
@@ -425,7 +488,7 @@ PROC Main() Capture(1,$2345,6,7) RETURN";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn object_storage_native_swaps_preserve_calls_pages_and_stack() {
     let source = include_str!("../../../fixtures/runtime/object_storage.act").replace("\r\n", "\n");
     let file = support::Source::new(&source);
@@ -434,7 +497,7 @@ fn object_storage_native_swaps_preserve_calls_pages_and_stack() {
         actionc::semantic::SemanticOptions::modern()).unwrap();
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
         &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let output = mir6502::generate_output_with_config_and_runtime(&nir, 0x3000,
                 &Mir6502Config { enable_small_leaf_inlining: false,
@@ -555,13 +618,16 @@ fn object_storage_native_swaps_preserve_calls_pages_and_stack() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordinary_calls_preserve_arguments_results_reads_and_persistent_locals() {
     let lf = include_str!("../../../fixtures/runtime/cross_call_homes.act").replace("\r\n", "\n");
     for optimize_nir in [false, true] {
         for enabled in [false, true] {
             for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)]
             {
+                if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+                    continue;
+                }
                 let mut reference = None;
                 for source in [lf.clone(), lf.replace('\n', "\r\n")] {
                     let file = support::Source::new(&source);
@@ -727,10 +793,13 @@ impl VmRunHooks for LocalObserve {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn initialized_word_and_pointer_locals_and_entry_values_execute_independently() {
     let lf = include_str!("../../../fixtures/runtime/cross_call_locals.act").replace("\r\n", "\n");
     for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         for optimize_nir in [false, true] {
             for enabled in [false, true] {
                 let mut reference = None;
@@ -907,7 +976,7 @@ impl VmRunHooks for StorageObserve {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn storage_observation_preserves_invocations_arguments_and_owned_memory() {
     let lf = include_str!("../../../fixtures/runtime/storage_observation.act").replace("\r\n", "\n");
     let protected = lf.replace("BYTE reserved0=$E0,reserved1=$E1,sourceOwned=$E6", "BYTE ARRAY ownedPool(16)=$E0");
@@ -919,6 +988,9 @@ fn storage_observation_preserves_invocations_arguments_and_owned_memory() {
         (Runtime::Standalone, true, lf),
         (Runtime::ActionCart, true, protected),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let file = support::Source::new(&source);
         let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
         let model = actionc::semantic::analyze_with_options(&loaded.program,
@@ -988,7 +1060,7 @@ impl VmRunHooks for MultipleLeafObserve {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn multiple_leaf_calls_preserve_arguments_state_and_source_memory() {
     let lf = include_str!("../../../fixtures/runtime/multiple_leaf_calls.act").replace("\r\n", "\n");
     let mut reference = None;
@@ -998,6 +1070,9 @@ fn multiple_leaf_calls_preserve_arguments_state_and_source_memory() {
         (Runtime::ActionCart, true, lf.replace('\n', "\r\n")),
         (Runtime::Standalone, true, lf),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let file = support::Source::new(&source);
         let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
         let model = actionc::semantic::analyze_with_options(&loaded.program,
@@ -1056,7 +1131,7 @@ fn multiple_leaf_calls_preserve_arguments_state_and_source_memory() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn returning_division_preserves_a_live_caller_home() {
     let file = support::Source::new("CARD result=$906
 CARD FUNC Quotient(CARD left,right) RETURN(left/right)
@@ -1067,7 +1142,7 @@ PROC Main() RETURN");
         actionc::semantic::SemanticOptions::modern()).unwrap();
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
         &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut trace = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions::default());
         let output = mir6502::generate_output_with_trace(&nir, 0x3000,
             &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime, &mut trace).unwrap();
@@ -1099,14 +1174,14 @@ fn arithmetic_output(source: &str, runtime: Runtime) -> actionc::codegen::Codege
         &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn scalar_helper_calls_preserve_a_live_word_and_compute_the_result() {
     let source = "CARD w=$700,out=$704 BYTE a=$710,b=$711
         CARD FUNC Product(CARD keep) out=a*b RETURN(keep+1)
         CARD FUNC Quotient(CARD keep) out=w/b RETURN(keep+1)
         CARD FUNC Shift(CARD keep) out=w RSH b RETURN(keep+1)
         PROC Main() RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = arithmetic_output(source, runtime);
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
@@ -1130,7 +1205,7 @@ fn scalar_helper_calls_preserve_a_live_word_and_compute_the_result() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn inline_arithmetic_preserves_a_live_home_across_native_expansions() {
     let source = "CARD w=$700,p=$702,q=$704,r=$706,l=$708,h=$70a,z=$70c
         INT signed=$710,negated=$712 BYTE b=$714,bout=$715
@@ -1138,7 +1213,7 @@ fn inline_arithmetic_preserves_a_live_home_across_native_expansions() {
         CARD FUNC Native(CARD keep) Touch() p=w*8 q=w/8 r=w MOD 8
           l=w LSH 9 h=w RSH 9 z=w LSH 16 bout=b RSH 9 negated=-signed RETURN(keep+1)
         PROC Main() RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = arithmetic_output(source, runtime);
         let home = output.map.storage_symbols.iter().find(|s| s.name == "keep").unwrap();
         assert!(home.address < 256, "{runtime:?} {home:?}");
@@ -1161,11 +1236,11 @@ fn inline_arithmetic_preserves_a_live_home_across_native_expansions() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fpp_products_preserve_homes_outside_the_package_workspace() {
     let source = "REAL a=$700,b=$706,out=$70c
         CARD FUNC Product(CARD keep) out=a*b RETURN(keep+1) PROC Main() RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = arithmetic_output(source, runtime);
         let home = output.map.storage_symbols.iter().find(|s| s.name == "keep").unwrap();
         assert!(home.address + 1 < 0xd4, "{runtime:?} {home:?}");
@@ -1187,7 +1262,61 @@ fn fpp_products_preserve_homes_outside_the_package_workspace() {
     }
 }
 
-#[test]
+#[atari_test::case]
+fn standalone_sargs_keeps_reviewed_copy_buffers_observable() {
+    let lf =
+        std::fs::read_to_string(root().join("fixtures/runtime/bounded_call_pointer_retention.act"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    for (fixture, src, generic) in [
+        (&lf, "$720", false),
+        (&crlf, "$720", false),
+        (&lf, "$81", true),
+        (&lf, "$1FE", true),
+        (&lf, "srcAddr", true),
+    ] {
+        let fixture = fixture.replace("\r\n", "\n");
+        let (copy, _) = fixture.split_once("PROC ReadAcrossCopy").unwrap();
+        let source = format!(
+            "{copy}
+             BYTE left=$720,right=$721 CARD srcAddr=$730
+             PROC Receive(BYTE a,b,c,d,e) left=a right=e RETURN
+             PROC Main() Receive(23,2,3,4,91) CopyBytes($740,{src},2) RETURN"
+        );
+        let runtime = Runtime::Standalone;
+        let image = arithmetic_output(&source, runtime);
+        assert_eq!(
+            image
+                .map
+                .runtime_bindings
+                .iter()
+                .any(|b| b.helper == "SArgs"),
+            generic,
+            "{src}"
+        );
+        let main = image
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Main")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&image))
+            .unwrap();
+        vm.bus_mut()
+            .ram_mut()
+            .map(0x730, &0x720u16.to_le_bytes())
+            .unwrap();
+        vm = machine::call(vm, &mut NoHooks, main, &[]);
+        assert_eq!(machine::bytes(&vm, 0x720, 2), [23, 91]);
+        if matches!(src, "$720" | "srcAddr") {
+            assert_eq!(machine::bytes(&vm, 0x740, 2), [23, 91]);
+        }
+    }
+}
+
+#[atari_test::case]
 fn sargs_capture_inlines_and_preserves_all_five_bytes_across_fpp_multiply() {
     let source = "REAL left=$700,right=$706,product=$70C
         CARD first=$720,second=$722 BYTE last=$724
@@ -1196,7 +1325,7 @@ fn sargs_capture_inlines_and_preserves_all_five_bytes_across_fpp_multiply() {
           first=a second=b last=c
         RETURN
         PROC Main() RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = arithmetic_output(source, runtime);
         let bindings = &output.map.runtime_bindings;
         assert!(bindings.iter().any(|b| b.helper == "ATARI_FPP_FMULT"));
@@ -1223,7 +1352,7 @@ fn sargs_capture_inlines_and_preserves_all_five_bytes_across_fpp_multiply() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_conversion_through_a_native_wrapper_preserves_a_live_home() {
     let ast = actionc::includes::load_program_with_includes(
         root().join("fixtures/runtime/reviewed_conversion_home.act"),
@@ -1240,7 +1369,7 @@ fn reviewed_conversion_through_a_native_wrapper_preserves_a_live_home() {
         enable_small_leaf_inlining: false,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output =
             mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
                 .unwrap();
@@ -1281,7 +1410,7 @@ fn reviewed_conversion_through_a_native_wrapper_preserves_a_live_home() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn native_pointer_wrapper_writes_the_destination_and_preserves_a_caller_word() {
     let source = "BYTE result=$680
         PROC Draw(BYTE POINTER p BYTE n) p^=n RETURN
@@ -1291,7 +1420,7 @@ fn native_pointer_wrapper_writes_the_destination_and_preserves_a_caller_word() {
           Forward($7100,BYTE(keep)) Paint(1,2,BYTE(keep RSH 8),$7101)
         RETURN(keep+1)
         PROC Main() result=Hold(result) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = arithmetic_output(source, runtime);
         let keep = output
             .map
@@ -1328,7 +1457,7 @@ fn native_pointer_wrapper_writes_the_destination_and_preserves_a_caller_word() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn caller_word_survives_reviewed_row_writes_across_a_loop() {
     let source = concat!(include_str!("../../../fixtures/runtime/reviewed_fixed_store.act"), "
         CARD ARRAY rows(2)=$700
@@ -1338,7 +1467,7 @@ fn caller_word_survives_reviewed_row_writes_across_a_loop() {
           FOR i=0 TO 1 DO Row(i) OD
         RETURN(keep+1)
         PROC Main() Hold(7) RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let out = arithmetic_output(source, runtime);
         let keep = out.map.storage_symbols.iter().find(|s|
             s.scope == actionc::codegen::CodegenSymbolScope::Routine("Hold".into())
@@ -1357,7 +1486,7 @@ fn caller_word_survives_reviewed_row_writes_across_a_loop() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn loop_locals_can_reuse_one_pool_byte_on_both_runtimes() {
     let reserves = (0xa0..=0xa3).chain(0xe0..=0xee)
         .map(|byte| format!("r{byte}=${byte:02X}")).collect::<Vec<_>>().join(",");
@@ -1366,7 +1495,7 @@ fn loop_locals_can_reuse_one_pool_byte_on_both_runtimes() {
           first=input WHILE first DO out==+first first==-1 OD
           second=input WHILE second DO out==+second second==-1 OD
         RETURN PROC Main() Run() RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = arithmetic_output(&text, runtime);
         let locals: Vec<_> = output.map.storage_symbols.iter().filter(|symbol|
             symbol.scope == actionc::codegen::CodegenSymbolScope::Routine("Run".into())
@@ -1384,12 +1513,12 @@ fn loop_locals_can_reuse_one_pool_byte_on_both_runtimes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn dedicated_local_is_initialized_once_and_survives_between_calls() {
     use actionc_vm::{RunRequest, StopReason, VmRunner};
     let worker = format!("BYTE out=$701 PROC Next() BYTE saved=[7] {} RETURN ",
         "saved==+1 out=saved ".repeat(8));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (entry, closed) in [("PROC Main() DO Next() OD RETURN", true),
             ("PROC Main() Next() RETURN", false)] {
             let output = arithmetic_output(&format!("{worker}{entry}"), runtime);
@@ -1416,11 +1545,11 @@ fn dedicated_local_is_initialized_once_and_survives_between_calls() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordinary_program_entry_local_uses_a_home_through_its_loop() {
     let source = "BYTE count=$700,out=$701 PROC Main() BYTE i
         i=count WHILE i DO out==+i i==-1 OD RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = arithmetic_output(source, runtime);
         let home = output.map.storage_symbols.iter().find(|s| s.name == "i").unwrap();
         assert!(home.address < 256, "{runtime:?} {home:?}");
@@ -1434,6 +1563,87 @@ fn ordinary_program_entry_local_uses_a_home_through_its_loop() {
 
 #[test]
 fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
+    check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(Runtime::ActionCart);
+}
+
+#[atari_test::case]
+fn standalone_direct_wide_call_preserves_the_callers_saved_byte() {
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
+
+    // Check captures b and c at $A0/$A1 and receives d at $A3. Keep's
+    // saved byte at $A2 must survive loading a different value into Y.
+    let source = support::Source::new(
+        "BYTE gate=$700,last=$701,observed=$702,result=$703,input=$704
+         PROC Check(BYTE a,b,c,d)
+           IF gate=0 THEN observed=d ELSE observed=b+c FI
+         RETURN
+         PROC Keep(BYTE saved) Check(1,2,gate,last) result=saved RETURN
+         PROC Main() Keep(input) RETURN",
+    );
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Balanced] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(0x3000)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes()).unwrap();
+        for (gate, saved, expected) in [(0, 0x55, 0x8c), (7, 0xfe, 9), (255, 0x31, 1)] {
+            vm.bus_mut().ram_mut().map(0x700, &[gate, 0x8c, 0, 0, saved]).unwrap();
+            vm = machine::call(vm, &mut NoHooks, compiled.run_address(), &[]);
+            assert_eq!(machine::bytes(&vm, 0x702, 2), [expected, saved]);
+        }
+    }
+}
+
+#[atari_test::case]
+fn standalone_local_spills_share_the_fpp_workspace_between_calls() {
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
+    #[allow(dead_code)]
+    #[path = "support/tn_symbols.rs"]
+    mod symbols;
+
+    // The first addition can use $E0/$E1. The second shift's result
+    // must survive Compute loading the second REAL operand into FR1.
+    let source = support::Source::new(
+        "REAL left=$700,right=$706,product=$70C
+         CARD a=$900,b=$902,first=$904,last=$906
+         CARD FUNC Compute() product=left*right RETURN(5)
+         PROC Main()
+           first=(a RSH 3)+b
+           last=(b RSH 3)+Compute()
+         RETURN",
+    );
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Balanced] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(0x3000)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        let entry = symbols::routine_address(&compiled.source_listing(), "Main");
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_bundled_altirra_os().unwrap();
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes()).unwrap();
+        for (a, b) in [(0x1289u16, 0x80f7u16), (0xfffe, 0xffff)] {
+            let ram = vm.bus_mut().ram_mut();
+            ram.map(0x700, &[0x40, 2, 0, 0, 0, 0]).unwrap();
+            ram.map(0x706, &[0x40, 3, 0, 0, 0, 0]).unwrap();
+            ram.map(0x900, &a.to_le_bytes()).unwrap();
+            ram.map(0x902, &b.to_le_bytes()).unwrap();
+            vm = machine::call(vm, &mut NoHooks, entry, &[]);
+            assert_eq!(machine::bytes(&vm, 0x70c, 6), [0x40, 6, 0, 0, 0, 0]);
+            assert_eq!(machine::bytes(&vm, 0x904, 2), (a >> 3).wrapping_add(b).to_le_bytes());
+            assert_eq!(machine::bytes(&vm, 0x906, 2), ((b >> 3) + 5).to_le_bytes());
+        }
+    }
+}
+
+#[atari_test::case]
+fn standalone_block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
+    check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(Runtime::Standalone);
+}
+
+fn check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(runtime: Runtime) {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
     #[allow(dead_code)]
     #[path = "support/tn_symbols.rs"]
@@ -1441,38 +1651,36 @@ fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
 
     let lf = include_str!("../../../fixtures/runtime/block_local_spill_calls.act")
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let options = CompileOptions::for_mode(CompileMode::Mir6502)
-            .with_runtime(runtime)
-            .with_origin(0x3000);
-        let mut expected_image = None;
-        for source in [lf.clone(), lf.replace('\n', "\r\n")] {
-            let file = support::Source::new(&source);
-            let compiled = compile_file(&file.0, &options).unwrap();
-            let image = compiled.object_bytes();
-            assert_eq!(expected_image.get_or_insert_with(|| image.to_vec()), image);
-            let listing = compiled.source_listing();
-            let (mut vm, profile) = support::vm_for(runtime);
-            vm.load_atari_object_for_execution(profile, image).unwrap();
-            for name in ["Dead", "Live"] {
-                let entry = symbols::routine_address(&listing, name);
-                for (a, b) in [(0u16, 0u16), (0x1289, 0x80f7), (0xfffe, 0xffff)] {
-                    let ram = vm.bus_mut().ram_mut();
-                    ram.map(0x900, &a.to_le_bytes()).unwrap();
-                    ram.map(0x902, &b.to_le_bytes()).unwrap();
-                    ram.map(0x904, &[0xcc; 4]).unwrap();
-                    vm = machine::call(vm, &mut NoHooks, entry, &[]);
-                    let first = (a >> 3).wrapping_add(b);
-                    let last = (b >> 3).wrapping_add(if name == "Dead" { a } else { 5 });
-                    assert_eq!(machine::bytes(&vm, 0x904, 2), first.to_le_bytes(), "{name}");
-                    assert_eq!(machine::bytes(&vm, 0x906, 2), last.to_le_bytes(), "{name}");
-                }
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(runtime)
+        .with_origin(0x3000);
+    let mut expected_image = None;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let file = support::Source::new(&source);
+        let compiled = compile_file(&file.0, &options).unwrap();
+        let image = compiled.object_bytes();
+        assert_eq!(expected_image.get_or_insert_with(|| image.to_vec()), image);
+        let listing = compiled.source_listing();
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, image).unwrap();
+        for name in ["Dead", "Live"] {
+            let entry = symbols::routine_address(&listing, name);
+            for (a, b) in [(0u16, 0u16), (0x1289, 0x80f7), (0xfffe, 0xffff)] {
+                let ram = vm.bus_mut().ram_mut();
+                ram.map(0x900, &a.to_le_bytes()).unwrap();
+                ram.map(0x902, &b.to_le_bytes()).unwrap();
+                ram.map(0x904, &[0xcc; 4]).unwrap();
+                vm = machine::call(vm, &mut NoHooks, entry, &[]);
+                let first = (a >> 3).wrapping_add(b);
+                let last = (b >> 3).wrapping_add(if name == "Dead" { a } else { 5 });
+                assert_eq!(machine::bytes(&vm, 0x904, 2), first.to_le_bytes(), "{name}");
+                assert_eq!(machine::bytes(&vm, 0x906, 2), last.to_le_bytes(), "{name}");
             }
         }
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_entry_copies_unused_lanes_without_polling() {
     let source = support::Source::new(
         "BYTE out=$900
@@ -1485,7 +1693,7 @@ PROC Main() Receive(1,2,3,4) RETURN",
         &loaded.program,
         &model,
     ));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut generic_cycles = None;
             for (enabled, direct, unroll) in [
@@ -1655,7 +1863,7 @@ PROC Main() Receive(1,2,3,4) RETURN",
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_joint_direct_entries_preserve_split_frames_and_the_returning_caller() {
     use mir6502::trace::{Mir6502Trace, TraceOptions};
     for blocked in [false, true] {
@@ -1683,7 +1891,7 @@ PROC Main() Run(42) RETURN"
             &loaded.program,
             &model,
         ));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for zp in [false, true] {
                 let mut staged = None;
                 for (enabled, direct) in [(false, false), (true, false), (true, true)] {

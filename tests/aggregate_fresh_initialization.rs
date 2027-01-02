@@ -516,3 +516,41 @@ fn replacement_copies_distinct_record_payloads_once_and_snapshots_shared_backing
         }
     }
 }
+
+#[test]
+fn checked_static_call_publishes_to_an_exact_distinct_binding() {
+    let (_, raw) = lower(
+        "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] R source \
+         R FUNC Next() RETURN(source) PROC Main() LET a=Next() RETURN",
+        TargetId::Atari6502,
+    );
+    let main = main_nir(&raw);
+    let analyses = analyze_aggregate_regions(&raw).unwrap();
+    let regions = analyses.routine(main.id).unwrap();
+    let mut copies = 0;
+    for block in &main.blocks {
+        for (op_index, op) in block.ops.iter().enumerate() {
+            if let NirOp::CopyBytes {
+                source,
+                destination,
+                size,
+                ..
+            } = op
+            {
+                let at = NirAggregatePoint {
+                    block: block.id,
+                    op_index,
+                };
+                let from = regions.region(source, *size, at).unwrap().memory;
+                let to = regions.region(destination, *size, at).unwrap().memory;
+                assert!(!from.overlaps(&to));
+                assert!(matches!(destination.kind, NirPlaceKind::Local { .. }));
+                assert!(main.blocks.iter().flat_map(|b| &b.ops).any(|op| matches!(
+                    op, NirOp::Call { aggregate_result: Some(result), .. } if result == source
+                )));
+                copies += 1;
+            }
+        }
+    }
+    assert_eq!(copies, 1);
+}

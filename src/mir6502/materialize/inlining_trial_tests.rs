@@ -24,7 +24,7 @@ fn inline_trial<const OPTIMIZE_TRIALS: bool>(
 ) -> crate::mir6502::preparation::PreparedProgram {
     let program = modern_trial_program(source);
     let census = analyze(&program);
-    select::<OPTIMIZE_TRIALS>(&crate::mir6502::selection::Driver::default(),
+    select::<OPTIMIZE_TRIALS, OPTIMIZE_TRIALS>(&crate::mir6502::selection::Driver::default(),
         program,
         census,
         &Mir6502Config::optimized(),
@@ -92,7 +92,7 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
     use crate::mir6502::trace::Mir6502Trace;
     for (expr, sites) in [
@@ -124,7 +124,7 @@ fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
         let program = modern_trial_program(&PAIR.replace("BYTE FUNC", "INLINE BYTE FUNC"));
         let census = analyze(&program);
         let config = Mir6502Config { enable_boolean_returns: enabled, ..Mir6502Config::optimized() };
-        let winner = select::<true>(&crate::mir6502::selection::Driver::default(),
+        let winner = select::<true, true>(&crate::mir6502::selection::Driver::default(),
             program, census, &config, 0x3000, Runtime::Standalone, &session.context(),
         ).unwrap();
         let events = session.events();
@@ -180,7 +180,7 @@ fn inline_early_decline_still_allows_later_profitable_groups() {
     assert_eq!(calls_to(&winner, RoutineId(1)), 0);
 }
 
-#[test]
+#[atari_test::case]
 fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() {
     use crate::mir6502::trace::Mir6502Trace;
     let run = |optimized, goal| {
@@ -189,7 +189,7 @@ fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() 
         let census = analyze(&program);
         let mut config = Mir6502Config::optimized();
         config.optimization_goal = goal;
-        let f = if optimized { select::<true> } else { select::<false> };
+        let f = if optimized { select::<true, true> } else { select::<false, false> };
         let winner = f(&crate::mir6502::selection::Driver::default(), program, census, &config, 0x3000, Runtime::Standalone, &session.context()).unwrap();
         let events: Vec<_> = session.events().into_iter()
             .filter(|e| e.kind.starts_with("inline-") || e.kind == "goal-comparison").collect();
@@ -202,7 +202,7 @@ fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() 
     assert_eq!(winner, run(false, OptimizationGoal::Speed).0);
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_inline_trials_do_not_multiply_family_batches() {
     use crate::mir6502::selection::{Driver, Family};
     use crate::mir6502::trace::Trace;
@@ -213,7 +213,7 @@ fn bounded_inline_trials_do_not_multiply_family_batches() {
         let fixed = Driver::new(true).bounded(&Family::ORDER, Some(analyze(&p)), p,
             &Mir6502Config::optimized(), 0x3000, Runtime::Standalone, &trace).unwrap();
         let reference = inline_trial::<true>(source, &Trace::disabled());
-        assert_eq!(fixed.program, reference.program, "{source}");
+        assert_eq!(*fixed, *reference, "{source}");
         let work = counts.borrow();
         let n = |k| work.get(k).copied().unwrap_or(0);
         assert_eq!(n("core_entry_baseline"), 1);
@@ -224,7 +224,7 @@ fn bounded_inline_trials_do_not_multiply_family_batches() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_reports_use_only_the_winner_without_reopening_selection() {
     use crate::mir6502::{selection::{Driver, Family}, trace::Trace, MirPeepholeReportMode};
     use crate::mir6502::materialize::stats;
@@ -237,7 +237,7 @@ fn bounded_reports_use_only_the_winner_without_reopening_selection() {
             &Family::ORDER, Some(analyze(&p)), p, &config, 0x3000, Runtime::Standalone, &trace,
         ).unwrap());
         let n = counts.borrow()["materializations"];
-        (output.program, text, n)
+        (output.into_program(), text, n)
     };
     stats::without_env_report(|| {
         let (quiet, none, calls) = run(MirPeepholeReportMode::Off);
@@ -813,4 +813,217 @@ fn direct_later_callee_cannot_justify_an_earlier_omission() {
         BYTE FUNC Other(BYTE y) RETURN(y<9)
         PROC Main() IF Pick(raw)=3 THEN result=5 FI IF Other(raw)=0 THEN result=7 FI slot=77 RETURN";
     assert_eq!(proved_exits(source, 2), [(3, false), (9, false)]);
+}
+
+mod size_admission {
+    use super::*;
+    use crate::mir6502::trace::{Mir6502Trace, Trace, TraceOptions};
+    use crate::nir;
+
+    fn linked(body: &str, action: &str, hint: &str) -> nir::NirProgram {
+        let source = format!(
+            "TYPE Item=VARIANT [NONE SOME [BYTE value]]
+             BYTE input=$6FF,out=$600
+             {hint} BYTE FUNC F(BYTE n) RETURN({body})
+             Item FUNC Apply(Item itemValue BYTE FUNC POINTER cb(BYTE n))
+               CASE itemValue OF
+                 WHEN Item.SOME(v) THEN {action}
+                 WHEN Item.NONE THEN RETURN(itemValue)
+               ESAC
+             PROC Main()
+               LET x=Apply(Item.SOME(input),@F)
+               CASE x OF
+                 WHEN Item.SOME(v) THEN out=v
+                 WHEN Item.NONE THEN out=0
+               ESAC
+             RETURN"
+        );
+        lower(&source)
+    }
+
+    fn lower(source: &str) -> nir::NirProgram {
+        let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
+        let model =
+            crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
+                .unwrap();
+        let raw = nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
+        let mut program = nir::optimize_program(&raw).unwrap();
+        nir::known_callbacks::resolve(&mut program, &Default::default()).unwrap();
+        program
+    }
+
+    const MAP: &str = "RETURN(Item.SOME(cb(v)))";
+    const FILTER: &str = "IF cb(v) THEN RETURN(itemValue) FI RETURN(Item.NONE)";
+
+    fn run<const PRUNE: bool>(
+        program: &MirProgram,
+        trace: &Trace,
+    ) -> crate::mir6502::preparation::PreparedProgram {
+        let mut config = Mir6502Config::optimized();
+        config.optimization_goal = OptimizationGoal::Size;
+        select::<true, PRUNE>(
+            &crate::mir6502::selection::Driver::default(),
+            program.clone(),
+            analyze(program),
+            &config,
+            0x3000,
+            Runtime::Standalone,
+            trace,
+        )
+        .unwrap()
+    }
+
+    #[atari_test::case]
+    fn size_admission_matches_full_trials_with_and_without_tracing() {
+        for (body, action, hint, skip) in [
+            ("n+1", MAP, "", true),
+            ("n<10", FILTER, "", true),
+            ("n+1", MAP, "INLINE", false),
+            ("n#0", FILTER, "", false),
+            ("n AND 15", FILTER, "", false),
+            ("n LSH 2", MAP, "", false),
+        ] {
+            let program = crate::mir6502::lower_program(&linked(body, action, hint)).unwrap();
+            let trace = Mir6502Trace::default();
+            let winner = run::<true>(&program, &trace.context());
+            let reference = run::<false>(&program, &Trace::disabled());
+            assert_eq!(winner, reference, "{hint} {body}");
+            let work = &trace.manifest()["work"];
+            let count = |key: &str| work[key].as_u64().unwrap_or(0);
+            assert_eq!(
+                count("inline_size_declines"),
+                u64::from(skip),
+                "{hint} {body}"
+            );
+            assert_eq!(count("inline_trials"), u64::from(!skip), "{hint} {body}");
+            if skip {
+                let events = trace.events();
+                let decision = events
+                    .iter()
+                    .find(|e| e.kind == "inline-selection")
+                    .unwrap();
+                assert_eq!(decision.data["outcome"], "declined-size-prediction");
+                assert!(decision.data["growth_bytes"].is_null());
+                assert_eq!(count("inline_candidate_materializations"), 0);
+                let truncated = Mir6502Trace::new(TraceOptions {
+                    max_bytes: 0,
+                    ..Default::default()
+                });
+                assert_eq!(run::<true>(&program, &truncated.context()), reference);
+                assert_eq!(truncated.manifest()["work"]["inline_size_declines"], 1);
+                assert_eq!(run::<true>(&program, &Trace::disabled()), reference);
+            }
+        }
+    }
+    #[atari_test::case]
+    fn size_admission_preserves_later_winners_and_the_last_trial_slot() {
+        for slots in [1, MAX_TRIALS] {
+            let mut source = String::from(
+                "TYPE Item=VARIANT [NONE SOME [BYTE value]]
+                BYTE input=$6FF,out=$600
+                BYTE FUNC F(BYTE n) RETURN(n+1)
+                PROC Ping() RETURN ",
+            );
+            for i in 0..slots {
+                source.push_str(&format!(
+                    "Item FUNC Apply{i}(Item arg BYTE FUNC POINTER cb(BYTE n))
+                    CASE arg OF
+                      WHEN Item.SOME(v) THEN {MAP}
+                      WHEN Item.NONE THEN RETURN(arg)
+                    ESAC "
+                ));
+            }
+            // Give the final small call an independently measurable caller.
+            // Timing the entire aggregate-building Main would be uncertain.
+            source.push_str("PROC Later() Ping() out=input RETURN PROC Main() ");
+            for i in 0..slots {
+                source.push_str(&format!("LET x{i}=Apply{i}(Item.SOME(input),@F) "));
+            }
+            source.push_str("Later() RETURN");
+            let program = crate::mir6502::lower_program(&lower(&source)).unwrap();
+            let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+            let winner = run::<true>(&program, &Trace::with_counts(counts.clone()));
+            let counts = counts.borrow();
+            assert_eq!(
+                counts.get("inline_size_declines").copied().unwrap_or(0),
+                slots
+            );
+            assert_eq!(
+                calls_to(&winner, RoutineId(1)),
+                usize::from(slots == MAX_TRIALS)
+            );
+        }
+    }
+
+    #[atari_test::case]
+    fn size_admission_keeps_a_branch_that_can_drop_a_public_write() {
+        let input = lower(
+            "TYPE Item=VARIANT [NONE SOME [BYTE value]]
+             TYPE Score=VARIANT [NONE SOME [CARD value]]
+             BYTE input=$6FF
+             CARD out=$600
+             BYTE FUNC Keep(BYTE v) RETURN(v<10)
+             CARD FUNC Points(BYTE v) RETURN(CARD(v)+256)
+             Score FUNC ScoreOf(Item itemValue)
+               CASE itemValue OF
+                 WHEN Item.SOME(v) THEN
+                   IF Keep(v) THEN RETURN(Score.SOME(Points(v))) FI
+                 WHEN Item.NONE THEN
+               ESAC
+             RETURN(Score.NONE)
+             PROC Main()
+               LET x=ScoreOf(Item.SOME(input))
+               CASE x OF
+                 WHEN Score.SOME(v) THEN out=v
+                 WHEN Score.NONE THEN out=0
+               ESAC
+             RETURN",
+        );
+        let program = crate::mir6502::lower_program(&input).unwrap();
+        let session = Mir6502Trace::default();
+        let winner = run::<true>(&program, &session.context());
+        assert_eq!(winner, run::<false>(&program, &Trace::disabled()));
+        assert_eq!(calls_to(&winner, RoutineId(0)), 0);
+        let events = session.events();
+        let expansion = events
+            .iter()
+            .find(|e| e.kind == "inline-expansion")
+            .unwrap();
+        assert_eq!(expansion.data["form"], "boolean");
+        assert!(
+            expansion.data["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["write"] == false)
+        );
+    }
+
+    #[atari_test::case]
+    fn size_admission_keeps_smaller_images_and_faster_ties() {
+        let config = Mir6502Config {
+            optimization_goal: OptimizationGoal::Size,
+            ..Mir6502Config::optimized()
+        };
+        for (expr, expected) in [("n#0", -1), ("n AND 15", 0)] {
+            let mut trace = Mir6502Trace::default();
+            crate::mir6502::generate_output_with_trace(
+                &linked(expr, FILTER, ""),
+                0x3000,
+                &config,
+                Runtime::Standalone,
+                &mut trace,
+            )
+            .unwrap();
+            let events = trace.events();
+            let costs: Vec<_> = events
+                .iter()
+                .filter(|e| e.kind == "goal-comparison" && e.data["selector"] == "inline")
+                .map(|e| &e.data)
+                .collect();
+            assert_eq!(costs.len(), 2, "{expr} {costs:?}");
+            assert_eq!(costs[1]["image_delta"], expected, "{expr} {costs:?}");
+            assert_eq!(costs[1]["reason"], "applied", "{expr} {costs:?}");
+        }
+    }
 }

@@ -42,7 +42,7 @@ impl VmRunHooks for Accesses {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn three_byte_records_keep_full_indexes_access_order_and_aliases() {
     let text = "TYPE Entry=[BYTE tag CARD length]
 Entry ARRAY entries(16)=$5000,crossing(16)=$50FF
@@ -78,7 +78,7 @@ RETURN
 PROC Main()
 RETURN
 ";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for raw_nir in [false, true] {
             for optimized in [false, true] {
                 let mut lf_image = None;

@@ -1,0 +1,7 @@
+sample,case,calls,reads,scope_us
+0,tn-standalone,1479,0,32286
+1,tn-standalone,1479,0,32534
+2,tn-standalone,1479,0,33615
+0,robot-full,2188,0,104921
+1,robot-full,2188,0,104063
+2,robot-full,2188,0,105697

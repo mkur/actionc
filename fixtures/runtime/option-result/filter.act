@@ -1,0 +1,46 @@
+MODULE FILTER_BENCH
+USE OPTIONS AS O
+BYTE seed=$06FF,found=$600
+CARD score=$601
+PROC Done=$07F0()
+
+BYTE FUNC Keep(BYTE n)
+  ; count first
+RETURN(n<10)
+
+CARD FUNC Points(BYTE n)
+  ; count second
+RETURN(CARD(n)+256)
+
+O.Option<CARD> FUNC Direct(O.Option<BYTE> item)
+  CASE item OF
+    WHEN O.Option<BYTE>.SOME(n) THEN
+      IF Keep(n) THEN RETURN(O.Option<CARD>.SOME(Points(n))) FI
+    WHEN O.Option<BYTE>.NONE THEN
+  ESAC
+RETURN(O.Option<CARD>.NONE)
+
+O.Option<CARD> FUNC Indirect(O.Option<BYTE> item BYTE FUNC POINTER test(BYTE n) CARD FUNC POINTER apply(BYTE n))
+  CASE item OF
+    WHEN O.Option<BYTE>.SOME(n) THEN
+      IF test(n) THEN RETURN(O.Option<CARD>.SOME(apply(n))) FI
+    WHEN O.Option<BYTE>.NONE THEN
+  ESAC
+RETURN(O.Option<CARD>.NONE)
+
+O.Option<CARD> FUNC Wrapped(O.Option<BYTE> item)
+RETURN(O.Map(O.Filter(item,@Keep),@Points))
+
+PROC Main()
+  O.Option<BYTE> item
+  ; counters
+  IF seed=255 THEN item=O.Option<BYTE>.NONE
+  ELSE item=O.Option<BYTE>.SOME(seed) FI
+  LET answer=O.Map(O.Filter(item,@Keep),@Points)
+  CASE answer OF
+    WHEN O.Option<CARD>.NONE THEN found=0 score=0
+    WHEN O.Option<CARD>.SOME(n) THEN found=1 score=n
+  ESAC
+  Done()
+RETURN
+ENDMODULE

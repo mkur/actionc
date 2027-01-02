@@ -28,7 +28,7 @@ fn pointer_retention_reporting_does_not_change_the_emitted_image() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("pointer-retention-setup"));
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_retention_switches_preserve_baseline_and_exact_final_profitability() {
     assert!(!Mir6502Config::default().enable_pointer_call_retention);
     assert!(Mir6502Config::optimized().enable_pointer_call_retention);
@@ -49,7 +49,7 @@ fn pointer_retention_switches_preserve_baseline_and_exact_final_profitability() 
         } else {
             raw.clone()
         };
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut config = Mir6502Config::optimized();
                 config.enable_pointer_call_retention = false;
@@ -83,7 +83,7 @@ fn pointer_retention_switches_preserve_baseline_and_exact_final_profitability() 
 #[path = "support/pointer_zp_read_image.rs"]
 mod zp_read;
 
-#[test]
+#[atari_test::case]
 fn different_indices_reuse_the_base_only_across_preserving_calls() {
     let on = Mir6502Config::optimized();
     let off = Mir6502Config {
@@ -96,7 +96,7 @@ fn different_indices_reuse_the_base_only_across_preserving_calls() {
         enable_late_dead_register_cleanup: false,
         ..on.clone()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for zp in [false, true] {
                 for writes in [false, true] {

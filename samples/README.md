@@ -9,6 +9,7 @@ amiga/      MC68000 Shell console, arrays, sorting and fault examples
 sio/        Atari OS serial-device requests with typed transfer/results
 fujinet/    FujiNet network streams through Atari SIO
 benchmarks/ compiler benchmark suite and its benchmark modules
+demoscene/  Atari raster effects and animation
 graphics/   graphics demonstrations
 mr-robot/   PAL platform game with a practice room and a local disk importer
 music/      Atari music players and playback assets
@@ -18,8 +19,8 @@ tn/         maintained TOMS Navigator sources
 vbxe/       VBXE detection, framebuffer, and ray-tracing examples
 ```
 
-[Spaceship 505](music/spaceship-505/README.md) includes stereo POKEY playback
-exports and a compact 6502 player with a generator and register tests.
+[Spaceship 505](music/spaceship-505/README.md) shows how to use the
+embedded `ATARI.POKEY.STREAM` player with a generated song module.
 
 [Mr. Robot](mr-robot/README.md) runs on a 64 KB PAL XL/XE. After the
 Python setup, `./samples/mr-robot/run.sh` plays all 22 rooms with Atari
@@ -54,13 +55,50 @@ instructions.
 displacement landscape using integer arithmetic and draws it in high-resolution
 graphics mode.
 
-`demoscene/unlimited-bobs.act` cycles four paths through three persistent ANTIC
-mode-E bitmaps, choosing a random non-grey hue and using palette fades for each
-animation. It uses continuous phase catch-up across its three buffers and a
-bottom text row showing the current animation and displayed bob count. The
-demo declares `ORG $8000`, keeping the program above its three fixed screen
-buffers. Compile with `--runtime standalone`; an explicit `--origin` remains
-available when deliberately overriding the source placement.
+[Plasma in GTIA mode 9](demoscene/plasma.act) uses compile-time generators
+for two luminance ramps, a sine table, a hue table and two writable ANTIC
+display lists. Each list points to the other. While ANTIC displays one,
+the CPU prepares the next frame in the other. Build with the default
+MIR6502 standalone settings and press any key to restore the previous display.
+
+[Unlimited Bobs](demoscene/unlimited-bobs.act) draws four animated trails
+across three persistent ANTIC mode-E bitmaps. Each animation has a random
+hue and fades to black before the next one starts. The three display lists
+share a status row showing the animation number and bob count.
+
+Generators build the lists, row offsets, sprite alignments, motion tables
+and both PAL and NTSC fades. The XEX loads the fixed tables at
+`$7000–$7FFF`, above the bitmaps. The program starts at `$8000` by default.
+Build with the default MIR6502 standalone settings. Reset the Atari or
+close the emulator to stop the demo.
+
+[Unlimited Bobs for VBXE](demoscene/unlimited-bobs-vbxe.act) draws 15
+patterns across six pages using the VBXE blitter. The live counter sits
+below the overlay, and a second POKEY at `$D210` provides stereo sound.
+See the [screenshots and build instructions](vbxe/README.md#unlimited-bobs).
+
+[Kefrens bars in ANTIC mode D](demoscene/kefrens.act) draws a
+four-color ribbon entirely in Action! using one 40-byte row. ANTIC
+fetches the row once and displays it twice. While ANTIC repeats the
+row from its internal buffer, the CPU paints the next stroke in RAM.
+The compiler builds the display list and both sine tables with
+`GENERATOR` and `YIELD`. Three `CONST` arrays place them at `$5000`,
+`$5500` and `$5700` in the XEX.
+See the [stroke layout and timing notes](../docs/KEFRENS_MODE_D.md).
+The default layout reserves `$5000–$5FFF` for display data. To move it,
+set `DATA_BASE` to the start of a free 4 KiB block aligned to 1 KiB.
+The demo runs continuously. Reset the Atari or close the emulator to stop it.
+
+```sh
+cargo run --release --bin actionc -- --mode mir6502 --runtime standalone -O2 \
+  -o kefrens.xex samples/demoscene/kefrens.act
+atari800 -xl -nobasic -run kefrens.xex
+```
+
+The [VM test](../tools/vm-runtime-tests/tests/kefrens.rs) checks the display
+list, palette and all 192 scanlines against a reference image for each of
+256 frames. It checks the setup and `WSYNC` cycle budgets and verifies
+that the next cycle starts even with a key pending.
 
 `real-basics.act` is the complete introductory program from the
 [native REAL tutorial](../docs/tutorials/REAL.md).
@@ -72,8 +110,8 @@ all three compiler modes and both runtimes are covered.
 
 [`long-integers/`](long-integers/) demonstrates unsigned `LONGCARD` and signed
 `LONGINT` with factorial, Fibonacci, decimal printing, and explicit widening.
-Its README contains build instructions and expected output. Atari execution
-requires MIR6502; both standalone and cartridge-linked runtimes are covered.
+Its README contains build instructions and expected output. All three Atari
+compiler modes run the example with either the cartridge or standalone runtime.
 
 `variant-tree.act` demonstrates recursive variant data in a checked fixed arena
 with an EMPTY sentinel and iterative insertion/traversal. Both Atari backends
@@ -81,6 +119,12 @@ and runtimes are covered. See the [variant tutorial](../docs/tutorials/VARIANTS.
 
 `generic-types.act` demonstrates generic Option/Result values, typed callbacks,
 embedded arrays, and TreeOf nodes in a fixed arena. It prints 7, 1000, and 12.
+
+[generic-routines/game.act](generic-routines/game.act) uses the
+[stack module](generic-routines/stacks.act) for sixteen keys and eight
+addresses. Run `actionc --wait-for-key samples/generic-routines/game.act`
+with the default standalone MIR6502 compiler. It prints `16384`.
+The module also provides `Map` for typed callbacks.
 
 `if-case-expressions.act` chooses integer and enum values with IF and CASE,
 including exhaustive MaybeByte matching with locally opened constructors.
@@ -104,6 +148,11 @@ rendered shape resembles a fedora. It uses the portable `MATH.Sqr` and
 `graphics/landscape.act` draws a procedurally perturbed, layered landscape in
 GTIA mode 9 and leaves the completed image on screen. Its source is also
 accepted by the original Action! cartridge compiler.
+
+[`graphics/koala/`](graphics/koala/README.md) loads the same MicroIllustrator
+picture in two ways. [`KOALA`](graphics/koala/koala.act) uses pattern matching
+to decode whole runs. `ATARI.IMAGE` can split a run across a series of
+columns. Both viewers wait for a key.
 
 [`graphics/mandelbrot/`](graphics/mandelbrot/README.md) ports Oscar64's fixed
 point Mandelbrot sample using `MATH.Q4_12` and LONGINT intermediates. The

@@ -1,0 +1,7 @@
+case,build,procedure,frame,code,outside,copies,absolute,long_branches
+tn-standalone,base,Range,0xea,122,945,0,0,0
+tn-standalone,control,Range,0x2f44,166,969,4,9,1
+tn-standalone,candidate,Range,0xea,122,964,0,0,0
+robot-standalone,base,ARTWORK.Letter,0xe1,77,1904,0,0,0
+robot-standalone,control,ARTWORK.Letter,0x371d,117,1941,2,24,0
+robot-standalone,candidate,ARTWORK.Letter,0xe0,77,1931,0,0,0

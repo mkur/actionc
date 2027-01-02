@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::codegen::{
-    CODE_ORIGIN, CodegenOutput, CodegenProfile, format_load_file,
+    CODE_ORIGIN, CodeOrigin, CodegenOutput, CodegenProfile, format_load_file,
     generate_profile_with_origin_and_semir_facts, generate_semir_profile_at_origin,
     generate_semir_profile_with_origin, generate_semir_standalone_profile_at_origin,
 };
@@ -31,10 +31,11 @@ pub use diagnostics::{
     CompileError, CompileErrorKind, CompilerDiagnostic, CompilerPhase, DiagnosticSite,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum CompileMode {
     Compatibility,
     Optimized,
+    #[default]
     Mir6502,
 }
 
@@ -45,6 +46,17 @@ pub enum OptimizationGoal {
     #[default]
     Balanced,
     Speed,
+}
+
+pub(crate) fn semantic_options(profile: CodegenProfile, backend: Backend, target: TargetId) -> SemanticOptions {
+    let mut options = if profile == CodegenProfile::Modern {
+        SemanticOptions::modern()
+    } else {
+        SemanticOptions::default()
+    }.with_target(target);
+    options.typed_error_propagation &= backend == Backend::Mir6502;
+    options.generic_parameters &= backend == Backend::Mir6502;
+    options
 }
 
 pub(crate) fn resolve_goal(
@@ -104,6 +116,7 @@ pub(crate) struct CompileRequest {
     pub(crate) runtime_explicit: bool,
     pub(crate) initial_error_handler_exits: Option<bool>,
     pub(crate) integer_card_output: bool,
+    pub(crate) wait_for_key: bool,
     pub(crate) optimization_goal: Option<OptimizationGoal>,
     pub(crate) codegen_source: CodegenSource,
     pub(crate) origin: Option<u16>,
@@ -115,15 +128,17 @@ pub(crate) struct CompileRequest {
 
 impl Default for CompileRequest {
     fn default() -> Self {
+        let (profile, backend) = mode_profile_backend(CompileMode::default());
         Self {
-            profile: CodegenProfile::Compat,
+            profile,
             profile_explicit: false,
-            backend: Backend::Classic,
+            backend,
             backend_explicit: false,
-            runtime: Runtime::ActionCart,
+            runtime: Runtime::default(),
             runtime_explicit: false,
             initial_error_handler_exits: None,
             integer_card_output: false,
+            wait_for_key: false,
             optimization_goal: None,
             codegen_source: CodegenSource::Ast,
             origin: None,
@@ -144,8 +159,9 @@ struct ResolvedCompileRequest {
     runtime: Runtime,
     initial_error_handler_exits: bool,
     integer_card_output: bool,
+    wait_for_key: bool,
     codegen_source: CodegenSource,
-    origin: Option<u16>,
+    origin: Option<CodeOrigin>,
     target: TargetId,
 }
 
@@ -159,6 +175,7 @@ pub struct CompileOptions {
     runtime: Runtime,
     initial_error_handler_exits: Option<bool>,
     integer_card_output: bool,
+    wait_for_key: bool,
     target: TargetId,
 }
 
@@ -166,14 +183,7 @@ impl CompileOptions {
     pub fn for_mode(mode: CompileMode) -> Self {
         Self {
             mode: Some(mode),
-            origin: None,
-            project_root: None,
-            module_paths: Vec::new(),
-            runtime: Runtime::ActionCart,
-            initial_error_handler_exits: None,
-            integer_card_output: false,
-            optimization_goal: None,
-            target: TargetId::Atari6502,
+            ..Self::default()
         }
     }
 
@@ -191,6 +201,12 @@ impl CompileOptions {
         self
     }
 
+    /// Pause after the Atari program returns, consuming one new keyboard event.
+    pub fn with_wait_for_key(mut self, enabled: bool) -> Self {
+        self.wait_for_key = enabled;
+        self
+    }
+
     /// Select a program-wide objective for modern Atari MIR6502.
     pub fn with_optimization_goal(mut self, goal: OptimizationGoal) -> Self {
         self.optimization_goal = Some(goal);
@@ -202,6 +218,8 @@ impl CompileOptions {
         self
     }
 
+    /// The explicit mode, if any. With no override, source settings take
+    /// precedence over the default Atari mode.
     pub fn mode(&self) -> Option<CompileMode> {
         self.mode
     }
@@ -351,13 +369,8 @@ pub(crate) fn compile_file_with_request_and_link_policy(
     })?;
     let program = &loaded.root_module().program;
 
-    let request = resolve_request(&loaded.source, loaded.root_source(), request)?;
-    let semantic_options = if request.profile == CodegenProfile::Modern {
-        SemanticOptions::modern()
-    } else {
-        SemanticOptions::default()
-    }
-    .with_target(request.target);
+    let mut request = resolve_request(&loaded.source, loaded.root_source(), request)?;
+    let semantic_options = semantic_options(request.profile, request.backend, request.target);
     let model =
         analyze_compilation_with_options(&loaded, semantic_options).map_err(|diagnostics| {
             CompileError::from_source_diagnostics(
@@ -426,6 +439,18 @@ pub(crate) fn compile_file_with_request_and_link_policy(
         ));
     }
 
+    let launcher = if request.wait_for_key {
+        let origin = request
+            .origin
+            .map(|origin| origin.load)
+            .unwrap_or_else(|| program_default_origin_from_semir(&semir, CODE_ORIGIN));
+        let launcher = crate::codegen::WaitForKey::new(origin);
+        let start = launcher.program_origin().map_err(CompileError::configuration)?;
+        request.origin = Some(start);
+        Some(launcher)
+    } else {
+        None
+    };
     let mut output = match request.backend {
         Backend::Classic => compile_classic(
             program,
@@ -449,6 +474,12 @@ pub(crate) fn compile_file_with_request_and_link_policy(
             &loaded.source_map,
         )?,
     };
+    if let Some(launcher) = launcher {
+        launcher
+            .prepend(&mut output)
+            .map_err(CompileError::configuration)?;
+    }
+    output.validate_load_ranges().map_err(CompileError::configuration)?;
     artifacts::record_declaration_names(&mut output, &semir);
     let warnings = compile_warnings(&semir, &output);
     let object = format_load_file(&output);
@@ -539,8 +570,9 @@ fn compile_request_from_options(options: &CompileOptions) -> CompileRequest {
         runtime: options.runtime,
         initial_error_handler_exits: options.initial_error_handler_exits,
         integer_card_output: options.integer_card_output,
+        wait_for_key: options.wait_for_key,
         optimization_goal: options.optimization_goal,
-        runtime_explicit: options.runtime != Runtime::ActionCart,
+        runtime_explicit: options.runtime != Runtime::default(),
         target: options.target,
         target_explicit: options.target != TargetId::Atari6502,
         ..CompileRequest::default()
@@ -577,7 +609,7 @@ fn compile_classic(
     if request.runtime == Runtime::Standalone {
         let origin = request
             .origin
-            .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN));
+            .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN).into());
         let mut output =
             generate_semir_standalone_profile_at_origin(semir, origin, request.profile).map_err(
                 |diagnostics| {
@@ -606,7 +638,7 @@ fn compile_classic(
             generate_profile_with_origin_and_semir_facts(
                 &materialized,
                 semir,
-                request.origin.unwrap_or(CODE_ORIGIN),
+                request.origin,
                 request.profile,
             )
         }
@@ -654,6 +686,7 @@ fn compile_mir6502(
 
     let origin = request
         .origin
+        .map(|origin| origin.program)
         .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN));
     let (_, nir) = linked::prepare(semir, plan, request.profile == CodegenProfile::Modern)
         .map_err(CompileError::from_nir_diagnostics)?;
@@ -720,27 +753,27 @@ fn resolve_request(
     root_source: &str,
     request: &CompileRequest,
 ) -> Result<ResolvedCompileRequest, CompileError> {
-    let mut profile = request.profile;
-    let mut backend = request.backend;
-    let mut target = request.target;
     let settings = settings::SourceSettings::parse(source);
-    if !request.profile_explicit {
-        profile = settings.profile.unwrap_or(profile);
+    let target = if request.target_explicit {
+        request.target
+    } else {
+        settings.target.unwrap_or(request.target)
+    };
+    if request.wait_for_key && target != TargetId::Atari6502 {
+        return Err(CompileError::configuration(
+            "--wait-for-key requires the atari-6502 target",
+        ));
     }
-    if !request.target_explicit {
-        target = settings.target.unwrap_or(target);
+    if !request.backend_explicit && settings.backend == Some(settings::BackendSetting::Mir68k) {
+        return Err(CompileError::configuration(
+            "MIR68K requires the native compiler API or --target motorola-68000 CLI path",
+        ));
     }
-    if !request.backend_explicit {
-        match settings.backend {
-            Some(settings::BackendSetting::Atari(selected)) => backend = selected,
-            Some(settings::BackendSetting::Mir68k) => {
-                return Err(CompileError::configuration(
-                    "MIR68K requires the native compiler API or --target motorola-68000 CLI path",
-                ));
-            }
-            None => {}
-        }
-    }
+    let (profile, backend) = settings.profile_backend(
+        target,
+        request.profile_explicit.then_some(request.profile),
+        request.backend_explicit.then_some(request.backend),
+    );
 
     if profile == CodegenProfile::Compat && backend == Backend::Mir6502 {
         return Err(CompileError::configuration(
@@ -762,13 +795,14 @@ fn resolve_request(
         optimization_goal: resolve_goal(request.optimization_goal, profile, backend, target)
             .map_err(CompileError::configuration)?,
         integer_card_output: request.integer_card_output,
+        wait_for_key: request.wait_for_key,
         default_error_vector,
         initial_error_handler_exits,
         profile,
         backend,
         runtime: request.runtime,
         codegen_source: request.codegen_source,
-        origin: request.origin,
+        origin: request.origin.map(CodeOrigin::from),
         target,
     })
 }
@@ -808,6 +842,27 @@ mod relocation_tests {
             }
         }
         bytes
+    }
+
+    #[test]
+    fn wait_for_key_relocates_the_entry_call_and_the_program_together() {
+        for mode in [
+            CompileMode::Compatibility,
+            CompileMode::Optimized,
+            CompileMode::Mir6502,
+        ] {
+            let options = CompileOptions::for_mode(mode).with_wait_for_key(true);
+            let first = compile_file(fixture(), &options).unwrap().output;
+            let moved = compile_file(fixture(), &options.with_origin(0x41c7))
+                .unwrap()
+                .output;
+            assert_eq!(apply_origin(&first, moved.origin), moved.bytes, "{mode:?}");
+            assert_eq!(first.map.origin, first.origin);
+            assert_eq!(first.map.run_address, first.origin);
+            assert_eq!(first.map.routine_addresses, first.routine_addresses);
+            assert_eq!(first.map.routine_ranges[0].start, first.origin);
+            assert_eq!(first.map.routine_ranges[0].end, first.origin + 17);
+        }
     }
 
     #[test]
@@ -863,6 +918,7 @@ mod relocation_tests {
                 runtime_explicit: false,
                 initial_error_handler_exits: None,
                 integer_card_output: false,
+                wait_for_key: false,
                 optimization_goal: None,
                 codegen_source: CodegenSource::SemIr,
                 origin: Some(origin),

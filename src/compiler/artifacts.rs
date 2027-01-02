@@ -334,6 +334,32 @@ fn format_mads_listing(output: &CodegenOutput, source_text: Option<&str>) -> Str
         display_symbols.push_definitions(end, &mut lines);
     }
     lines.push(String::new());
+    for record in &output.additional.segments {
+        lines.push(sanitize_assembly_comment(&format!("; Initialized array {}", record.name)));
+        lines.push(format!("        ORG ${:04X}", record.origin));
+        let mut cursor = 0;
+        for r in &output.additional.relocations {
+            use crate::codegen::{LoadLocation, CodegenRelocationKind::*};
+            let (LoadLocation::Fixed(site), LoadLocation::Primary(offset)) = (r.site, r.target) else { continue };
+            let Some(index) = site.checked_sub(record.origin).map(usize::from).filter(|&n| n < record.bytes.len()) else { continue };
+            for bytes in record.bytes[cursor..index].chunks(16) {
+                lines.push(format!("        {}", format_byte_directive(bytes)));
+            }
+            let target = format_symbol_addend("ACTIONC_ORIGIN", i32::from(offset) + r.addend);
+            let directive = match r.kind {
+                Word16 => format!("A({target})"),
+                Low8 => format!("L({target})"),
+                High8 => format!("H({target})"),
+                _ => unreachable!("static address selector"),
+            };
+            lines.push(format!("        DTA {directive}"));
+            cursor = index + usize::from(r.kind.width());
+        }
+        for bytes in record.bytes[cursor..].chunks(16) {
+            lines.push(format!("        {}", format_byte_directive(bytes)));
+        }
+        lines.push(String::new());
+    }
     lines.push("; Atari RUNAD segment.".to_string());
     lines.push("        ORG $02E2".to_string());
     let run_address = display_symbols

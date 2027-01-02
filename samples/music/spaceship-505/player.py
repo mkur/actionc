@@ -1,42 +1,45 @@
-"""Lossless 6502 player generator for the 8160-tick stereo Spaceship 505 conversion."""
+"""Export Spaceship 505 as an Action! data module and a legacy fixed-address OBX."""
+import argparse
 from pathlib import Path
 import struct
+import sys
 import zlib
 
 BASE = 0x9C00
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "tools/pokey-stream"))
+from pack import action_module, pack, write_module
+
+MODULE = HERE.parent / 'spaceship505.act'
+CREDIT = 'Spaceship 505 by Zzzax (Sebastiaan Lentfert).'
+
+
 def word(x):
     return struct.pack('<H', x)
 
-def build(raw):
-    assert len(raw) == 8160 * 11
+
+def assemble(song):
+    """Keep the original fixed-address OBX export reproducible."""
     data = bytearray()
     labels, refs = {}, []
     def label(name):
-        labels[name] = BASE + len(data)
+        labels[name] = len(data)
     def emit(*values):
         data.extend(values)
+    def address(name, add=0, part=None):
+        # Operands use both bytes. The lookup tables store low and
+        # high bytes separately, so they also need relocation information.
+        refs.append((len(data), name, add, part))
+        emit(0)
+        if part is None:
+            emit(0)
     def op(code, dest, add=0):
+        emit(code)
         if isinstance(dest, str):
-            refs.append((len(data)+1, dest, add))
-            dest = 0
-        emit(code, *word(dest))
-    # Each stream = 85 positions of 8 steps, each step = 12 ticks.
-    # Split the register columns into two groups to keep note IDs in one byte.
-    notes = [{}, {}]
-    patterns = {}
-    orders = []
-    for c in range(11):
-        col = raw[c::11]
-        bank = notes[c//6]
-        ids = []
-        for j in range(0, len(col), 12):
-            ids.append(bank.setdefault(col[j:j+12], len(bank)))
-        order = []
-        for j in range(0, len(ids), 8):
-            seq = bytes(ids[j:j+8])
-            order.append(patterns.setdefault(seq, len(patterns)))
-        orders.append(order)
+            address(dest, add)
+        else:
+            emit(*word(dest))
+    notes, patterns, orders = song.banks, song.patterns, song.orders
 
     op(0x4c,'init')
     op(0x4c,'tick')
@@ -94,7 +97,7 @@ def build(raw):
     op(0x8c,'phase')
     emit(0x60,0xa0,0)
     op(0x8c,'phase')
-    for name,n in [('step',8),('pos',85)]:
+    for name,n in [('step',8),('pos',song.positions)]:
         op(0xee,name)
         op(0xad,name)
         emit(0xc9,n,0xf0,1,0x60)
@@ -107,7 +110,7 @@ def build(raw):
         for h in range(2):
             label(f'order{c}_{h}')
             for i in order:
-                emit(word(labels['patterns']+8*i)[h])
+                address('patterns', 8*i, h)
     for g,bank in enumerate(notes):
         label('base'+str(g))
         for note in bank:
@@ -115,14 +118,41 @@ def build(raw):
         for h in range(2):
             label(f'bank{g}_{h}')
             for i in range(len(bank)):
-                emit(word(labels['base'+str(g)]+12*i)[h])
-    for offset,name,add in refs:
-        data[offset:offset+2] = word(labels[name]+add)
+                address('base'+str(g), 12*i, h)
+    return data, labels, refs
+
+
+def build(song):
+    data, labels, refs = assemble(song)
+    for offset, name, add, part in refs:
+        value = word(BASE + labels[name] + add)
+        if part is None:
+            data[offset:offset+2] = value
+        else:
+            data[offset] = value[part]
     end = BASE + len(data) - 1
     assert end < 0xbc00
     return b'\xff\xff' + word(BASE) + word(end) + data
 
+
+def export(raw, check):
+    song = pack(raw)
+    segment = build(song)
+    obx = HERE / 'stereo.obx'
+    if check:
+        if not obx.is_file() or segment != obx.read_bytes():
+            raise ValueError(f"{obx} is missing or stale")
+    else:
+        obx.write_bytes(segment)
+    write_module(MODULE, action_module(song, 'MUSIC.SPACESHIP505', CREDIT), check)
+    return segment
+
+
 if __name__ == '__main__':
-    seg = build(zlib.decompress((HERE/'stereo.z').read_bytes()))
-    print(f'Player uses {len(seg)-6} bytes at ${BASE:04X}-${BASE+len(seg)-7:04X}')
-    (HERE/'stereo.obx').write_bytes(seg)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    try:
+        export(zlib.decompress((HERE / 'stereo.z').read_bytes()), args.check)
+    except ValueError as error:
+        parser.error(str(error))

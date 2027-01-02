@@ -3,7 +3,7 @@ mod unions;
 #[path = "support/variant_values.rs"]
 mod values;
 
-#[test]
+#[atari_test::case]
 fn wide_views_reinterpret_signed_bits_and_preserve_other_bytes() {
     let source = r#"
 TYPE View=UNION [LONGCARD wide LONGINT signedValue CARD word BYTE ARRAY bytes(5)]
@@ -44,7 +44,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn enum_views_allow_every_byte_including_unnamed_values() {
     let source = r#"
 TYPE State=ENUM [READY=7 BUSY=9]

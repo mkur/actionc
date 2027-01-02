@@ -1283,7 +1283,14 @@ fn collect_nested_declarations<'a>(
     statements: &'a [SemStmt],
     declarations: &mut Vec<&'a SemDeclaration>,
 ) {
-    crate::semantic::ir::visit_lexical_declarations(statements, &mut |_, declaration| declarations.push(declaration));
+    // Expanding a handler at several checks repeats its code, but all paths
+    // use the same lexical symbols and must share one storage identity.
+    let mut seen = std::collections::HashSet::new();
+    crate::semantic::ir::visit_lexical_declarations(statements, &mut |_, declaration| {
+        if seen.insert(declaration.symbol.id) {
+            declarations.push(declaration);
+        }
+    });
 }
 
 #[derive(Debug, Clone)]
@@ -2231,13 +2238,17 @@ impl NirBuilder {
                 let after_label = self.next_block_label();
                 let start = self.value(start);
                 self.assign_or_store(target.clone(), target_ty.clone(), start, is_volatile);
+                // The limit may read the initialized counter or have effects.
+                // Only the counter load belongs on the loop's backedge.
+                let limit = self.nir_value(end);
                 self.finish_open_goto(&test_label);
                 self.start_block(test_label.clone());
                 let compare = match step_control {
                     SemForStep::Down(_) => NirCompareOp::Ge,
                     SemForStep::Up(_) | SemForStep::Unknown => NirCompareOp::Le,
                 };
-                let condition = self.for_limit_condition(&target, end, compare, is_volatile);
+                let condition =
+                    self.for_condition(&target, &target_ty, compare, limit, is_volatile);
                 self.terminate_branch(condition, &body_label, &after_label);
                 self.loop_exits.push(after_label.clone());
                 self.start_block(body_label);
@@ -2246,8 +2257,13 @@ impl NirBuilder {
                     && self.current_is_open()
                 {
                     let step_label = self.next_block_label();
-                    let condition =
-                        self.for_wrap_condition(&target, &target_ty, op, threshold, is_volatile);
+                    let condition = self.for_condition(
+                        &target,
+                        &target_ty,
+                        op,
+                        nir_scalar_constant(&target_ty, threshold),
+                        is_volatile,
+                    );
                     self.terminate_branch(condition, &after_label, &step_label);
                     self.start_block(step_label);
                 }
@@ -2529,6 +2545,10 @@ impl NirBuilder {
 
     fn lower_real_expr_into(&mut self, expr: &SemExpr, destination: NirPlace) {
         match &expr.kind {
+            SemExprKind::Prepared { statements, value } => {
+                self.stmt_list(statements);
+                self.lower_real_expr_into(value, destination);
+            }
             SemExprKind::Literal(SemLiteral::Real { source, value }) => {
                 let source = self.intern_real_literal(&source.text, *value);
                 self.push(NirOp::Real(NirRealOp::Copy {
@@ -2806,6 +2826,10 @@ impl NirBuilder {
         }
 
         match &expr.kind {
+            SemExprKind::Prepared { statements, value } => {
+                self.stmt_list(statements);
+                Some(self.nir_value(value))
+            }
             SemExprKind::IfValue(selection) => Some(self.if_value(selection, &expr.ty)),
             SemExprKind::CaseValue(selection) => Some(self.case_value(selection, &expr.ty)),
             SemExprKind::Binary { op, left, right }
@@ -3606,39 +3630,12 @@ impl NirBuilder {
         }
     }
 
-    fn for_limit_condition(
-        &mut self,
-        target: &NirPlace,
-        end: &SemExpr,
-        op: NirCompareOp,
-        is_volatile: bool,
-    ) -> NirValue {
-        let left_ty = target.ty.clone().unwrap_or_else(NirFacts::condition_type);
-        let left_temp = self.next_temp();
-        self.push_load(left_temp, left_ty.clone(), target.clone(), is_volatile);
-        let right = self.nir_value(end);
-        let dest = self.next_temp();
-        let ty = NirFacts::condition_type();
-        self.push(NirOp::Compare {
-            dest,
-            ty: ty.clone(),
-            operand_ty: left_ty.clone(),
-            op,
-            left: NirValue::Temp {
-                id: left_temp,
-                ty: left_ty,
-            },
-            right,
-        });
-        NirValue::Temp { id: dest, ty }
-    }
-
-    fn for_wrap_condition(
+    fn for_condition(
         &mut self,
         target: &NirPlace,
         target_ty: &NirType,
         op: NirCompareOp,
-        threshold: u64,
+        right: NirValue,
         is_volatile: bool,
     ) -> NirValue {
         let left_temp = self.next_temp();
@@ -3654,7 +3651,7 @@ impl NirBuilder {
                 id: left_temp,
                 ty: target_ty.clone(),
             },
-            right: nir_scalar_constant(target_ty, threshold),
+            right,
         });
         NirValue::Temp { id: dest, ty }
     }
@@ -3828,7 +3825,7 @@ impl NirBuilder {
                     NirForeignCodeTarget::Absolute(AddressValue::data(u64::from(address)))
                 }),
             SymbolClass::Data => self.data_ids_by_symbol.get(&symbol.id).copied().map(NirForeignCodeTarget::Static),
-            SymbolClass::Const => None,
+            SymbolClass::Generator | SymbolClass::Const => None,
         }
     }
 
@@ -4737,7 +4734,7 @@ fn declaration_array_storage_size(
     {
         return array_descriptor_size(target_layout, array_type.length().is_some()).get();
     }
-    if elem_size > 1 && initializer_byte_len.is_some() {
+    if address_initializer.is_none() && elem_size > 1 && initializer_byte_len.is_some() {
         return array_descriptor_size(target_layout, array_type.length().is_some()).get();
     }
     if elem_size == 1
@@ -4856,6 +4853,7 @@ fn declaration_array_fact(
         Some(SemExprKind::InitializerList(_))
     );
     Some(NirArrayGlobalFact {
+        owns_image: matches!(declaration.storage, SemDeclarationStorage::Array { placed_image: true, .. }),
         elem_size: ByteSize::from(elem_size),
         length: array_type.length(),
         pointer_backed: requires_mutable_descriptor(declaration) || (array_type.length().is_none() && declaration.initializer.is_none())
@@ -4866,7 +4864,7 @@ fn declaration_array_fact(
                     target_layout,
                 ))
             || symbolic_array_initializer_routine(declaration).is_some()
-            || (initializer_is_data_image && (elem_size > 1 || array_type.length().is_none())),
+            || (address_initializer.is_none() && initializer_is_data_image && (elem_size > 1 || array_type.length().is_none())),
         address_initializer: address_initializer
             .map(|address| AddressValue::data(u64::from(address))),
     })
@@ -4910,6 +4908,13 @@ fn declaration_global_init(
     routine_ids: &BTreeMap<String, RoutineId>,
     target_layout: TargetLayout,
 ) -> Option<NirGlobalInit> {
+    if matches!(declaration.storage, SemDeclarationStorage::Array { placed_image: true, .. }) {
+        let initializer = declaration.static_initializer.as_ref()?;
+        let image = static_initializer_data_image(initializer, |target| {
+            global_data_relocation_target(target, global_ids, data_ids, routine_ids)
+        })?;
+        return Some(data_image_init(image, initializer.initialized_extent));
+    }
     if matches!(backing, NirGlobalBacking::Absolute(_)) {
         return None;
     }
@@ -5887,6 +5892,7 @@ fn zero_value_for_type(ty: &ValueType) -> NirValue {
 
 fn expr_summary(expr: &SemExpr) -> String {
     match &expr.kind {
+        SemExprKind::Prepared { .. } => "prepared value".to_string(),
         SemExprKind::IfValue(_) => "if value".to_string(),
         SemExprKind::CaseValue(_) => "case value".to_string(),
         SemExprKind::Missing => "<missing>".to_string(),

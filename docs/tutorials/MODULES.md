@@ -279,7 +279,20 @@ USE DEMO.COLOR AS PALETTE
 PALETTE.Advance()
 ```
 
-`USE ALL FROM` makes every public member available without a qualifier:
+To import just one public type or template in the module header, write
+`USE Result FROM RESULTS`. You can write `Result<CARD,BYTE>` directly.
+Other names, including `Map` and the bare constructor `OK`, stay out
+of scope. You may also import the same module as `USE RESULTS AS R`.
+Both spellings of the type refer to the same declaration.
+
+Inside a routine or `BEGIN` block, `USE ALL FROM R` opens that existing
+alias from the statement to the end of the scope. It loads no new module.
+The [score example](../../samples/option-result/score.act) opens `R`
+only where it calls `Map`. Opening both `RESULTS` and `OPTIONS` together
+would introduce two different routines named `Map`.
+
+In a module header, `USE ALL FROM` makes every public member available
+without a qualifier.
 
 ```action
 USE ALL FROM SYS
@@ -351,19 +364,18 @@ Module imports and runtime selection solve different problems:
 - `--runtime cart` resolves those calls through the resident Action! cartridge;
 - `--runtime standalone` links the required implementations into the program.
 
-The cartridge runtime is the compatibility default:
+By default, both commands build a standalone program.
 
 ```sh
 actionc program.act
 actionc-run program.act
 ```
 
-Select a standalone executable explicitly when no Action! cartridge should be
-required:
+To use the Action! cartridge, select it explicitly.
 
 ```sh
-actionc --runtime standalone program.act
-actionc-run --runtime standalone program.act
+actionc --runtime cart program.act
+actionc-run --runtime cart program.act
 ```
 
 For `actionc-run`, `--no-cart` is a convenience spelling of

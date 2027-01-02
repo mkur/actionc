@@ -412,9 +412,9 @@ mod tests {
         assert_eq!(addresses, vec![0xA000, 0xB5C0, 0xA0E6]);
     }
 
-    #[test]
+    #[atari_test::case]
     fn byte_multiply_binds_a_target_owned_helper_for_both_runtimes() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut program = MirProgram {
                 statics: Vec::new(),
                 globals: Vec::new(),

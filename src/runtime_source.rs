@@ -211,6 +211,9 @@ pub(crate) fn compile_runtime_image() -> Result<RuntimeImage, Vec<Diagnostic>> {
     let model = analyze_compilation_with_options(
         &loaded,
         SemanticOptions {
+            compile_time_generators: false,
+            typed_error_propagation: false,
+            generic_parameters: false,
             if_expressions: false,
             case_expressions: false,
             let_bindings: false,

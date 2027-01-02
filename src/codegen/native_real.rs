@@ -96,6 +96,9 @@ impl ClassicNativeRealFacts {
     }
 
     pub(super) fn expression(&self, scope: Option<&str>, span: Span) -> Option<&ClassicNativeExpr> {
+        if self.expressions.is_empty() {
+            return None;
+        }
         self.expressions
             .get(&(scope.unwrap_or_default().to_owned(), span.start, span.end))
     }
@@ -209,18 +212,20 @@ impl Generator {
         Some(self.emit_native_real_assignment(target, &value))
     }
 
+    pub(super) fn native_real_expression(&self, expr: &Expr) -> Option<&ClassicNativeExpr> {
+        if self.native_real_fact_suppression > 0 {
+            return None;
+        }
+        self.native_real
+            .expression(self.current_native_real_scope.as_deref(), expr.span)
+    }
+
     pub(super) fn try_emit_native_real_expr_to_slot(
         &mut self,
         expr: &Expr,
         target: StorageSlot,
     ) -> Option<bool> {
-        if self.native_real_fact_suppression > 0 {
-            return None;
-        }
-        let expression = self
-            .native_real
-            .expression(self.current_native_real_scope.as_deref(), expr.span)?
-            .clone();
+        let expression = self.native_real_expression(expr)?.clone();
         Some(match expression {
             ClassicNativeExpr::Real(value) => {
                 self.emit_real_value_to_slot(&value, target, 0, expr.span)

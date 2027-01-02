@@ -36,7 +36,13 @@ pub(super) fn case_of(tokens: &[Token], start: usize) -> Option<usize> {
     }
     let mut groups = 0usize;
     let mut ifs = 0usize;
+    let mut head_end = 0;
     for i in start + 1..tokens.len() {
+        if i < head_end { continue; }
+        if let Some(end) = generics::routine_head_end(tokens, i) {
+            head_end = end;
+            continue;
+        }
         let kind = &tokens[i].kind;
         match kind {
             TokenKind::Eof
@@ -78,7 +84,13 @@ pub(super) struct CaseHeader {
 /// Leave enclosing delimiters and the next routine intact on missing THEN.
 fn pattern_end(tokens: &[Token], start: usize) -> usize {
     let mut depth = 0usize;
+    let mut head_end = 0;
     for i in start + 1..tokens.len() {
+        if i < head_end { continue; }
+        if let Some(end) = generics::routine_head_end(tokens, i) {
+            head_end = end;
+            continue;
+        }
         match tokens[i].kind {
             TokenKind::Eof
             | TokenKind::Colon
@@ -173,6 +185,15 @@ impl Parser<'_> {
     pub(super) fn is_case_arm_start_at(&self, pos: usize) -> bool {
         if self.case_depth == 0 || !self.is_contextual_at(pos, "WHEN") {
             return false;
+        }
+        if self.tokens.get(pos + 1).is_some_and(|t| t.kind == TokenKind::Dot) {
+            // WHEN is contextual. A field assignment to When.x can also
+            // begin with these tokens, including just before an IF.
+            let end = pattern_end(&self.tokens, pos);
+            return matches!(self.tokens.get(end).map(|t| &t.kind),
+                Some(TokenKind::Keyword(Keyword::Then | Keyword::If)))
+                && !self.tokens[pos + 2..end].iter().any(|t|
+                    matches!(t.kind, TokenKind::Assign | TokenKind::CompoundAssign(_)));
         }
         if self
             .tokens

@@ -1,6 +1,6 @@
 use super::array_execution_tests::{execute, outputs};
 
-#[test]
+#[atari_test::case]
 fn embedded_subobject_pointer_initializers_relocate_static_bases() {
     for local in [false, true] {
         let declarations = "TYPE Part=[BYTE tag INT ARRAY values(129) BYTE tail] \
@@ -40,7 +40,7 @@ fn embedded_subobject_pointer_initializers_relocate_static_bases() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_subobject_list_initializers_share_symbol_addend_relocations() {
     let source = "TYPE Part=[BYTE tag INT ARRAY values(129) BYTE tail] \
         Part data Part ARRAY rows(2) \
@@ -72,7 +72,7 @@ fn embedded_subobject_list_initializers_share_symbol_addend_relocations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn static_address_lists_resolve_local_absolute_and_alias_backings() {
     let source = "BYTE ARRAY globalData(4)=[11 22 33 44] CARD result=$0600 \
         PROC Main() BYTE absolute=$7000 BYTE local=[55] \
@@ -92,7 +92,7 @@ fn static_address_lists_resolve_local_absolute_and_alias_backings() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_subobject_addresses_support_inferred_initialized_record_arrays() {
     let source = "TYPE Part=[BYTE tag INT ARRAY values(2)] Part ARRAY rows=[1 2 3 4 5 6] \
         INT POINTER p=@rows(1).values(1) CARD result=$0600,base=$0602 \
@@ -110,7 +110,7 @@ fn backing(memory: &[u8; 65536], length: usize) -> &[u8] {
     &memory[address..address + length]
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_initializers_execute_recursive_leaf_order_and_partial_zero_fill() {
     let declaration = "TYPE Point=[BYTE tag CARD word] \
         TYPE Batch=[BYTE lead Point ARRAY points(2) INT ARRAY values(3) BYTE tail]";
@@ -163,7 +163,7 @@ fn embedded_array_initializers_execute_recursive_leaf_order_and_partial_zero_fil
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_initializers_preserve_real_and_relocatable_scalar_leaves() {
     let source = "BYTE target TYPE Mixed=[BYTE lead REAL ARRAY values(2) CARD ARRAY addresses(2) BYTE tail] \
         Mixed data=[1 1.5 -2.25 @target @target+1 7] \
@@ -187,7 +187,7 @@ fn embedded_array_initializers_preserve_real_and_relocatable_scalar_leaves() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_initializers_cover_page_boundary_lengths() {
     for (element, width) in [("BYTE", 1), ("CHAR", 1), ("INT", 2), ("CARD", 2)] {
         for length in [1, 2, 100, 127, 128, 129, 255, 256, 257] {

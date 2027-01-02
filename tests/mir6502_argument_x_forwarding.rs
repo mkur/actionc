@@ -2,8 +2,21 @@ use actionc::{
     compiler::Runtime,
     mir6502::{self, Mir6502Config},
 };
+#[atari_test::case]
+fn argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins_standalone() {
+    check_argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins(&[
+        Runtime::Standalone,
+    ]);
+}
+
 #[test]
-fn argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins() {
+fn argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins_cartridge() {
+    check_argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins(&[
+        Runtime::ActionCart,
+    ]);
+}
+
+fn check_argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins(runtimes: &[Runtime]) {
     assert!(!Mir6502Config::default().enable_argument_x_forwarding);
     assert!(Mir6502Config::optimized().enable_argument_x_forwarding);
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -20,7 +33,7 @@ fn argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins() {
     ));
     let opt = actionc::nir::optimize_program(&raw).unwrap();
     for (optimized, nir) in [(false, &raw), (true, &opt)] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for &runtime in runtimes {
             for origin in [0x3000, 0x41C7] {
                 let config = Mir6502Config {
                     // Keep argument placement fixed while measuring A-to-X forwarding.
@@ -75,11 +88,13 @@ fn argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins() {
                 }
                 for name in ["Forward", "ForwardByte", "ForwardPrivate"] {
                     let r = p.routines.iter().find(|r| r.name == name).unwrap();
-                    assert!(mir6502::format_program(&mir6502::MirProgram {
-                        routines: vec![r.clone()],
-                        ..p.clone()
-                    })
-                    .contains("x =.b load "));
+                    assert!(
+                        mir6502::format_program(&mir6502::MirProgram {
+                            routines: vec![r.clone()],
+                            ..p.clone()
+                        })
+                        .contains("x =.b load ")
+                    );
                 }
                 if optimized {
                     if let Some(dir) = std::env::var_os("ACTIONC_ARGUMENT_X_BASELINE") {
@@ -106,16 +121,32 @@ fn argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins() {
 
 #[test]
 #[ignore = "requires MADS assembler on PATH or ACTIONC_MADS"]
-fn argument_x_forwarding_mads_listings_reconstruct_and_relocate_with_lf_and_crlf() {
-    use actionc::compiler::{compile_file, CompileMode, CompileOptions};
+fn argument_x_forwarding_mads_listings_reconstruct_and_relocate_with_lf_and_crlf_standalone() {
+    check_argument_x_forwarding_mads_listings_reconstruct_and_relocate_with_lf_and_crlf(&[
+        Runtime::Standalone,
+    ]);
+}
+
+#[test]
+#[ignore = "requires MADS assembler on PATH or ACTIONC_MADS"]
+fn argument_x_forwarding_mads_listings_reconstruct_and_relocate_with_lf_and_crlf_cartridge() {
+    check_argument_x_forwarding_mads_listings_reconstruct_and_relocate_with_lf_and_crlf(&[
+        Runtime::ActionCart,
+    ]);
+}
+
+fn check_argument_x_forwarding_mads_listings_reconstruct_and_relocate_with_lf_and_crlf(
+    runtimes: &[Runtime],
+) {
+    use actionc::compiler::{CompileMode, CompileOptions, compile_file};
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/runtime/argument_x_forwarding.act");
     let dir = std::env::temp_dir().join(format!(
-        "actionc-argument-x-forwarding-mads-{}",
+        "actionc-argument-x-forwarding-mads-{}-{runtimes:?}",
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         let outputs = [0x3000, 0x41C7].map(|origin| {
             compile_file(
                 &source,

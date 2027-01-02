@@ -112,11 +112,11 @@ fn exercise(output: &codegen::CodegenOutput) -> Vec<(String, u8, u64, usize)> {
     measurements
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_calls_loops_and_scans_preserve_data_and_final_state() {
     qualify("pointer_retention.act");
 }
-#[test]
+#[atari_test::case]
 fn invariant_pointer_loops_preserve_both_reads_through_calls() {
     qualify("pointer_invariant_loop.act");
 }
@@ -148,7 +148,7 @@ fn qualify(name: &str) {
             } else {
                 raw.clone()
             };
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for origin in [0x3000, 0x3023, 0x41C7] {
                     let mut controls = None;
                     let mut baseline_size = None;
@@ -224,7 +224,7 @@ fn qualify(name: &str) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn incoming_pointer_scans_keep_self_alias_and_full_word_wrap() {
     let file = support::Source::new(
         "CARD finalPointer\nBYTE observed\nPROC ParamScan(BYTE POINTER cursor)\nBYTE i\nFOR i=0 TO 31 DO\nobserved=cursor^\ncursor==+1\nOD\nfinalPointer=CARD(cursor)\nRETURN\nPROC Main()\nParamScan(BYTE POINTER(0))\nRETURN\n",
@@ -239,7 +239,7 @@ fn incoming_pointer_scans_keep_self_alias_and_full_word_wrap() {
         &actionc::semantic::ir::lower_program(&loaded.program, &model),
     ))
     .unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41C7] {
             let mut baseline = None;
             for enabled in [false, true] {
@@ -315,9 +315,9 @@ fn direct_program(source: &str, runtime: Runtime, modules: Option<&str>) -> (Com
     (vm, compiled.source_listing().to_owned())
 }
 
-#[test]
+#[atari_test::case]
 fn direct_pointer_stores_keep_the_zero_fill_and_guards_across_a_page() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (mut vm, listing) = direct_program("samples/reaction/boing.act", runtime, None);
         let routine = symbols::routine_address(&listing, "ATARI.REAL.TruncateForFloor");
         for (exponent, keep, result) in [
@@ -337,9 +337,9 @@ fn direct_pointer_stores_keep_the_zero_fill_and_guards_across_a_page() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_word_reads_preserve_carry_and_the_free_list() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (mut vm, listing) = direct_program(
             "fixtures/runtime/allocate_word_load_sharing.act",
             runtime,
@@ -371,10 +371,10 @@ fn direct_word_reads_preserve_carry_and_the_free_list() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_destination_and_guarded_label_keep_ordered_writes() {
     use actionc_vm::{AddressRange, BusAccess, BusRegion};
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (mut vm, listing) = direct_program(
             "samples/mr-robot/main.act",
             runtime,
@@ -419,12 +419,8 @@ fn direct_destination_and_guarded_label_keep_ordered_writes() {
             symbols::routine_address(&listing, "MACHINE.Label"),
             &[3, 0xfe, 0x78],
         );
-        assert_eq!(
-            traffic.1,
-            [
-                0x78fe, 0x78ff, 0x78fe, 0x7900, 0x78fe, 0x7901, 0x78fe, 0x7902, 0x78fe
-            ]
-        );
+        // Label reads the FOR limit text(0) once, then the four characters.
+        assert_eq!(traffic.1, [0x78fe, 0x78ff, 0x7900, 0x7901, 0x7902]);
         let writes: Vec<_> = vm
             .bus()
             .events()
@@ -456,10 +452,10 @@ fn direct_destination_and_guarded_label_keep_ordered_writes() {
 #[path = "../../../tests/support/pointer_zp_read_image.rs"]
 mod zp_read;
 
-#[test]
+#[atari_test::case]
 fn different_indices_preserve_both_buffers_guards_and_return_stack() {
     let config = mir6502::Mir6502Config::optimized();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for zp in [false, true] {
                 for writes in [false, true] {

@@ -269,7 +269,15 @@ fn module_aliases_preserve_visibility_and_constructor_identity() {
         ),
         ("USE ALL FROM A.Hidden", Some("visible VARIANT type")),
         ("USE ALL FROM A.Missing", Some("visible VARIANT type")),
-        ("USE ALL FROM A", Some("visible VARIANT type")),
+        (
+            "USE ALL FROM A\nUSE ALL FROM B\nLET saved=Make(1)\nLET next=A.Make(2)",
+            None,
+        ),
+        (
+            "BEGIN\nUSE ALL FROM A\nLET v=Make(1)\nEND\nLET x=Make(2)",
+            Some("Make"),
+        ),
+        ("USE ALL FROM A\nLET v=Hidden.SECRET", Some("Hidden")),
         ("USE ALL FROM A.AliasCollision", Some("collision")),
     ] {
         let root = SourceOrigin::host("project/main.act");

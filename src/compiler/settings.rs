@@ -1,6 +1,6 @@
 //! Root-source defaults shared by compiler and CLI routing. Explicit caller
 //! settings take precedence; these annotations never change language semantics.
-use super::Backend;
+use super::{Backend, CompileMode, mode_profile_backend};
 use crate::{codegen::CodegenProfile, target::TargetId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,30 @@ pub(crate) struct SourceSettings {
     pub target: Option<TargetId>,
 }
 impl SourceSettings {
+    /// Fill missing settings after applying explicit options and source annotations.
+    /// The legacy profile implies classic only when no backend was selected.
+    pub(crate) fn profile_backend(
+        &self,
+        target: TargetId,
+        profile: Option<CodegenProfile>,
+        backend: Option<Backend>,
+    ) -> (CodegenProfile, Backend) {
+        let mode = if target == TargetId::Atari6502 {
+            CompileMode::default()
+        } else {
+            // Shared frontend inspection on other targets keeps its old defaults.
+            CompileMode::Compatibility
+        };
+        let (default_profile, default_backend) = mode_profile_backend(mode);
+        let profile = profile.or(self.profile).unwrap_or(default_profile);
+        let backend = backend.unwrap_or(match self.backend {
+            Some(BackendSetting::Atari(selected)) => selected,
+            _ if profile == CodegenProfile::Compat => Backend::Classic,
+            _ => default_backend,
+        });
+        (profile, backend)
+    }
+
     /// Stock Atari launches start with an exiting handler. A custom loader
     /// can override that assumption, including a root-source declaration.
     pub(crate) fn error_vector(&self, initial_exits: Option<bool>) -> (bool, bool) {

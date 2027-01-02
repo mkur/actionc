@@ -105,7 +105,7 @@ fn estimated_op_cost(op: &MirOp) -> (u16, u16) {
 
         MirOp::LoadImm { width, .. } => width_cost(*width, (2, 2), (4, 4)),
         MirOp::ReadVolatileByte { source } => address_cost(&MirAddr::Direct(source.clone()), MirWidth::Byte, false),
-        MirOp::WriteVolatileByte { destination } => address_cost(&MirAddr::Direct(destination.clone()), MirWidth::Byte, true),
+        MirOp::WriteVolatileByte { destination, .. } => address_cost(&MirAddr::Direct(destination.clone()), MirWidth::Byte, true),
         MirOp::Load { src, width, .. } => address_cost(src, *width, false),
         MirOp::Store { dst, width, .. } => address_cost(dst, *width, true),
         MirOp::CopyBytes { .. } => (0, 0),
@@ -245,10 +245,26 @@ pub(in crate::mir6502) fn removed_home_definitions(
     removed
 }
 
+// A retargeted index load still consumes the original entry byte.
+// Keep the exception local to a direct read of the same private slot.
+fn preserves_entry_read(original: &MirOp, replacement: &MirOp) -> bool {
+    use crate::mir6502::ir::{MirDef, MirReg};
+    let slot = |op: &MirOp, reg| match op {
+        MirOp::Load {
+            dst: MirDef::Reg(dst),
+            src: MirAddr::Direct(MirMem::ZeroPage(slot)),
+            width: MirWidth::Byte,
+        } if *dst == reg => Some(*slot),
+        _ => None,
+    };
+    original == replacement
+        || slot(original, MirReg::Y).is_some_and(|id| slot(replacement, MirReg::X) == Some(id))
+}
+
 /// A disappearing definition cannot supply a surviving replacement read.
 /// Entry values (including a previous loop iteration's value) are not a
 /// substitute for a removed in-window store. A replacement must first write
-/// the home itself or preserve an unchanged original entry-value read. Reads
+/// the home itself or preserve an original entry-value read. Reads
 /// are checked before writes, including address operands
 /// and read/modify/write operations. Matchers still own value equivalence for
 /// the writes they preserve. This is a dependency check, not an equivalence
@@ -292,7 +308,9 @@ pub(in crate::mir6502) fn replacement_home_dependencies(
             if unavailable.contains(home) {
                 if let Some(index) = entry_reads
                     .iter()
-                    .position(|(entry_home, entry_op)| entry_home == home && *entry_op == op)
+                    .position(|(entry_home, entry_op)| {
+                        entry_home == home && preserves_entry_read(entry_op, op)
+                    })
                 {
                     entry_reads.remove(index);
                     continue;

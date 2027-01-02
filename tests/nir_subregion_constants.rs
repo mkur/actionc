@@ -1126,3 +1126,361 @@ fn known_invalid_bytes_choose_faults_and_outer_tags_do_not_prove_nested_validity
         assert_eq!(opt, nir::optimize_program(&opt).unwrap());
     }
 }
+
+fn copied_result(indirect: bool, target: TargetId) -> NirProgram {
+    let (pointer, init, call) = if indirect {
+        ("R FUNC POINTER read(BYTE n)", "read=Next", "read")
+    } else {
+        ("", "", "Next")
+    };
+    lower(
+        &format!(
+            "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] BYTE output,mode {pointer}
+         R FUNC Next(BYTE n)
+           IF n=0 THEN RETURN(R.FAILED(37)) FI
+         RETURN(R.OK(n+1))
+         PROC Main()
+           {init}
+           LET a={call}(mode)
+           LET b=a
+           CASE b OF
+             WHEN R.OK(v) THEN output=v
+             WHEN R.FAILED(e) THEN output=e
+           ESAC
+         RETURN"
+        ),
+        target,
+    )
+}
+
+fn comparisons(routine: &NirRoutine) -> Vec<NirCompareOp> {
+    routine
+        .blocks
+        .iter()
+        .flat_map(|b| &b.ops)
+        .filter_map(|op| match op {
+            NirOp::Compare { op, .. } => Some(*op),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn copied_result_checks_an_uncertain_producer_once_then_dispatches_once() {
+    use NirCompareOp::*;
+    for target in TARGETS {
+        let raw = copied_result(true, target);
+        assert_eq!(comparisons(main(&raw)), [Ge, Le, Ge, Le, Eq, Eq]);
+        let opt = nir::optimize_program(&raw).unwrap();
+        assert_eq!(opt, nir::optimize_program(&opt).unwrap());
+        assert_eq!(comparisons(main(&opt)), [Ge, Le, Eq], "{target:?}");
+        let ops = || main(&opt).blocks.iter().flat_map(|b| &b.ops);
+        assert_eq!(
+            ops()
+                .filter(|op| matches!(
+                    op,
+                    NirOp::Call {
+                        callee: NirCallee::Fault(_),
+                        ..
+                    }
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            ops()
+                .filter(|op| matches!(
+                    op,
+                    NirOp::Call {
+                        callee: NirCallee::Indirect { .. },
+                        ..
+                    }
+                ))
+                .count(),
+            1
+        );
+    }
+}
+
+fn test_byte(local: &NirLocal, op: NirCompareOp, n: u8) -> Vec<NirOp> {
+    vec![
+        NirOp::Load {
+            dest: TempId(91),
+            ty: byte_type(),
+            place: field(local, 3),
+        },
+        NirOp::Compare {
+            dest: TempId(92),
+            ty: condition_type(),
+            operand_ty: byte_type(),
+            op,
+            left: NirValue::Temp {
+                id: TempId(91),
+                ty: byte_type(),
+            },
+            right: NirValue::ConstU8(n),
+        },
+    ]
+}
+
+fn byte_branch(yes: u32, no: u32) -> NirTerminator {
+    NirTerminator::Branch {
+        condition: NirValue::Temp {
+            id: TempId(92),
+            ty: condition_type(),
+        },
+        then_edge: edge(yes),
+        else_edge: edge(no),
+    }
+}
+
+#[test]
+fn interval_at_join_folds_only_the_proved_bound_and_survives_a_snapshot() {
+    for (right, expected) in [(Some(2), 1), (Some(3), 2), (None, 2)] {
+        let mut p = probe(TargetId::Atari6502);
+        let source = capture(&p);
+        let saved = add_capture(&mut p);
+        let mut check = vec![
+            copy(field(&saved, 0), field(&source, 0), 8),
+            store(&source, 3, 99),
+        ];
+        check.extend(test_byte(&saved, NirCompareOp::Le, 2));
+        let blocks = vec![
+            block(1000, flag_load(&p), branch(1001, 1002)),
+            block(
+                1001,
+                vec![store(&source, 3, 1)],
+                NirTerminator::Goto(edge(1003)),
+            ),
+            block(
+                1002,
+                right
+                    .map(|v| vec![store(&source, 3, v)])
+                    .unwrap_or_default(),
+                NirTerminator::Goto(edge(1003)),
+            ),
+            block(1003, check, byte_branch(1004, 1005)),
+            block(
+                1004,
+                observe(&p, &saved, 3, 100),
+                NirTerminator::Return(None),
+            ),
+            block(1005, vec![], NirTerminator::Return(None)),
+        ];
+        set_blocks(&mut p, blocks);
+        let opt = nir::optimize_program(&p).unwrap();
+        assert_eq!(comparisons(main(&opt)).len(), expected);
+        assert!(field_loads(&opt) > 0, "an interval is not a constant");
+    }
+}
+
+#[test]
+fn stale_and_ambiguous_tests_never_refine_the_current_byte() {
+    for stale in [false, true] {
+        let mut p = probe(TargetId::Atari6502);
+        let local = capture(&p);
+        let mut check = test_byte(&local, NirCompareOp::Eq, 2);
+        if stale {
+            check.insert(1, store(&local, 3, 1));
+        }
+        let blocks = vec![
+            block(
+                1000,
+                check,
+                byte_branch(1001, if stale { 1002 } else { 1001 }),
+            ),
+            block(
+                1001,
+                observe(&p, &local, 3, 100),
+                NirTerminator::Return(None),
+            ),
+            block(1002, vec![], NirTerminator::Return(None)),
+        ];
+        set_blocks(&mut p, blocks);
+        let opt = nir::optimize_program(&p).unwrap();
+        if stale {
+            assert_eq!(comparisons(main(&opt)), [NirCompareOp::Eq]);
+            assert!(
+                main(&opt)
+                    .blocks
+                    .iter()
+                    .flat_map(|b| &b.ops)
+                    .any(|op| matches!(
+                        op,
+                        NirOp::Store {
+                            place: NirPlace {
+                                kind: NirPlaceKind::Global { .. },
+                                ..
+                            },
+                            src: NirValue::IntegerConst { bits: 1, .. },
+                            ..
+                        }
+                    ))
+            );
+        } else {
+            assert!(field_loads(&opt) > 0);
+        }
+    }
+}
+
+#[test]
+fn active_subregions_flow_through_patterns_checked_values_and_handlers() {
+    for (targets, body) in [
+        (
+            &TARGETS[..],
+            "CASE item OF
+             WHEN R.OK(payload) THEN CASE payload OF WHEN V.A THEN out=1 WHEN V.B(n) THEN out=n ESAC
+             WHEN R.FAILED(e) THEN CASE e OF WHEN V.A THEN out=2 WHEN V.B(n) THEN out=n+1 ESAC
+             ESAC",
+        ),
+        (
+            &[TargetId::Atari6502][..],
+            "ON V(e)
+             BEGIN
+               CASE e OF WHEN V.A THEN out=2 WHEN V.B(n) THEN out=n+1 ESAC RETURN
+             END
+             CASE item? OF WHEN V.A THEN out=1 WHEN V.B(n) THEN out=n ESAC",
+        ),
+    ] {
+        for &target in targets {
+            let raw = lower(
+                &format!(
+                    "TYPE V=VARIANT [A B [BYTE n]] TYPE R=VARIANT [FAILED [V err] OK [V data]]
+                 R item BYTE out PROC Main() {body} RETURN"
+                ),
+                target,
+            );
+            let opt = nir::optimize_program(&raw).unwrap();
+            assert_eq!(opt, nir::optimize_program(&opt).unwrap());
+            let tests = comparisons(main(&opt));
+            // Outer dispatch and one decision per nested match. Both
+            // alternatives must validate their own overlaid payload first.
+            for (op, n) in [
+                (NirCompareOp::Eq, 4),
+                (NirCompareOp::Ge, 2),
+                (NirCompareOp::Le, 2),
+            ] {
+                assert_eq!(
+                    tests.iter().filter(|v| **v == op).count(),
+                    n,
+                    "{target:?} {body}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn different_valid_returns_establish_bounds_without_predicting_the_arm() {
+    for target in TARGETS {
+        let mut raw = copied_result(false, target);
+        raw.routines.reverse(); // No reliance on source order.
+        let opt = nir::optimize_program(&raw).unwrap();
+        assert_eq!(opt, nir::optimize_program(&opt).unwrap());
+        assert_eq!(comparisons(main(&opt)), [NirCompareOp::Eq]);
+        let ops = || main(&opt).blocks.iter().flat_map(|b| &b.ops);
+        assert!(ops().any(|op| matches!(
+            op,
+            NirOp::Call {
+                callee: NirCallee::User { .. },
+                ..
+            }
+        )));
+        assert!(!ops().any(|op| matches!(
+            op,
+            NirOp::Call {
+                callee: NirCallee::Fault(_),
+                ..
+            }
+        )));
+
+        // A missing tag store on just one normal return loses the proof.
+        let producer = raw.routines.iter_mut().find(|r| r.name == "Next").unwrap();
+        let exit = producer
+            .blocks
+            .iter_mut()
+            .find(|b| matches!(b.terminator, NirTerminator::Return(_)))
+            .unwrap();
+        assert!(
+            matches!(exit.ops.pop(), Some(NirOp::Store { place: NirPlace { kind: NirPlaceKind::Field { offset, .. }, .. }, .. }) if offset == ByteOffset::ZERO)
+        );
+        let opt = nir::optimize_program(&raw).unwrap();
+        assert_eq!(
+            comparisons(main(&opt)),
+            [NirCompareOp::Ge, NirCompareOp::Le, NirCompareOp::Eq]
+        );
+    }
+}
+
+#[test]
+fn nested_returns_flow_through_a_wrapper_but_recursion_keeps_the_check() {
+    let source = "TYPE V=VARIANT [A B] TYPE R=VARIANT [DATA [V inner] EMPTY]
+        BYTE mode,out
+        R FUNC Next(BYTE n)
+          IF n=0 THEN RETURN(R.DATA(V.A)) FI
+        RETURN(R.DATA(V.B))
+        R FUNC Wrap(BYTE n) RETURN(Next(n))
+        PROC Main()
+          LET x=Wrap(mode)
+          CASE x OF
+          WHEN R.DATA(payload) THEN CASE payload OF WHEN V.A THEN out=1 WHEN V.B THEN out=2 ESAC
+          WHEN R.EMPTY THEN out=3 ESAC
+        RETURN";
+    let raw = lower(source, TargetId::Atari6502);
+    let opt = nir::optimize_program(&raw).unwrap();
+    assert_eq!(comparisons(main(&opt)), [NirCompareOp::Eq]);
+    assert_eq!(opt, nir::optimize_program(&opt).unwrap());
+    let recursive = source.replace(
+        "RETURN(Next(n))",
+        "IF n=1 THEN RETURN(Wrap(0)) FI RETURN(Next(n))",
+    );
+    let opt = nir::optimize_program(&lower(&recursive, TargetId::Atari6502)).unwrap();
+    assert!(
+        main(&opt)
+            .blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .any(|op| matches!(
+                op,
+                NirOp::Call {
+                    callee: NirCallee::Fault(_),
+                    ..
+                }
+            ))
+    );
+}
+
+#[test]
+fn proving_a_return_preserves_side_effects_and_kills_earlier_storage_facts() {
+    let raw = lower(
+        "TYPE R=VARIANT [A B] BYTE calls,out
+         R FUNC Next() calls==+1 RETURN(R.B)
+         PROC Main()
+           LET earlier=R.A
+           LET current=Next()
+           CASE current OF WHEN R.A THEN out=1 WHEN R.B THEN out=2 ESAC
+           CASE earlier OF WHEN R.A THEN out=3 WHEN R.B THEN out=4 ESAC
+         RETURN",
+        TargetId::Atari6502,
+    );
+    let opt = nir::optimize_program(&raw).unwrap();
+    let ops = || main(&opt).blocks.iter().flat_map(|b| &b.ops);
+    assert_eq!(
+        comparisons(main(&opt)),
+        [NirCompareOp::Eq, NirCompareOp::Eq]
+    );
+    assert!(ops().any(|op| matches!(
+        op,
+        NirOp::Call {
+            callee: NirCallee::User { .. },
+            ..
+        }
+    )));
+    assert!(ops().any(|op| matches!(
+        op,
+        NirOp::Call {
+            callee: NirCallee::Fault(_),
+            ..
+        }
+    )));
+}

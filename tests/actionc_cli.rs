@@ -67,7 +67,7 @@ fn load_file_origin(bytes: &[u8]) -> u16 {
     u16::from_le_bytes([bytes[2], bytes[3]])
 }
 
-#[test]
+#[atari_test::case]
 fn library_without_entry_is_rejected_without_creating_or_overwriting_output() {
     let temp = TestDir::new();
     let source = temp.path().join("library.act");
@@ -129,6 +129,9 @@ fn help_describes_the_existing_listing_options_as_mads_assembly() {
             .unwrap_or_else(|error| panic!("run {binary} --help: {error}"));
         assert!(output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
+        if binary == env!("CARGO_BIN_EXE_actionc") {
+            assert!(stderr.contains("[--wait-for-key]"));
+        }
         assert!(
             stderr.contains("re-originable"),
             "unexpected help:\n{stderr}"
@@ -155,7 +158,7 @@ fn help_describes_the_existing_listing_options_as_mads_assembly() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn lexical_blocks_compile_across_backends_and_runtimes() {
     let temp = TestDir::new();
     for (fixture_name, fixture) in [
@@ -173,6 +176,9 @@ fn lexical_blocks_compile_across_backends_and_runtimes() {
             ("mir6502", "cart"),
             ("mir6502", "standalone"),
         ] {
+            if atari_test::standalone_only!() && runtime != "standalone" {
+                continue;
+            }
             let object = temp
                 .path()
                 .join(format!("lexical-{fixture_name}-{mode}-{runtime}.com"));
@@ -228,6 +234,52 @@ fn lexical_block_listings_use_readable_scope_paths() {
         assert!(
             !listing.contains("__lex"),
             "internal projection name leaked into {mode} listing:\n{listing}"
+        );
+    }
+}
+
+#[test]
+fn bare_root_filename_finds_local_modules_before_module_paths() {
+    let temp = TestDir::new();
+    fs::create_dir(temp.path().join("game")).unwrap();
+    fs::create_dir_all(temp.path().join("fallback/game")).unwrap();
+    fs::write(
+        temp.path().join("main.act"),
+        "MODULE APP\nUSE GAME.SCORE\nPROC Main()\n  SCORE.Show()\nRETURN\nENDMODULE\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("game/score.act"),
+        "MODULE GAME.SCORE\nPUBLIC PROC Show()\nRETURN\nENDMODULE\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("fallback/game/score.act"),
+        "MODULE WRONG\nENDMODULE\n",
+    )
+    .unwrap();
+
+    for mode in ["optimized", "mir6502"] {
+        let compile = |source: &str, paths: &[&str]| {
+            let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
+                .current_dir(temp.path())
+                .args(["--mode", mode, "-o", "game.xex"])
+                .args(paths)
+                .arg(source)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{mode} {source}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            fs::read(temp.path().join("game.xex")).unwrap()
+        };
+        let expected = compile("./main.act", &[]);
+        assert_eq!(compile("main.act", &[]), expected);
+        assert_eq!(
+            compile("main.act", &["--module-path", "fallback"]),
+            expected
         );
     }
 }
@@ -317,7 +369,7 @@ fn named_module_semantic_diagnostics_point_into_used_sources() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn compiles_object_and_listing_in_one_invocation() {
     let temp = TestDir::new();
     let object = temp.path().join("nested/hello.com");
@@ -341,7 +393,8 @@ fn compiles_object_and_listing_in_one_invocation() {
     assert!(fs::metadata(&object).expect("object metadata").len() > 0);
     let listing_text = fs::read_to_string(&listing).expect("read listing");
     assert!(listing_text.contains("PROC Main"));
-    assert!(listing_text.contains("JSR.A $A46C"));
+    assert!(listing_text.contains("; Runtime: standalone"));
+    assert!(listing_text.contains("JMP.A proc_resident_PrintE"));
     assert!(listing_text.contains("ORG $02E2"));
 
     let emitted = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
@@ -474,7 +527,7 @@ fn source_configuration_annotations_drive_bare_actionc() {
     let object = temp.path().join("annotated-default.com");
     fs::write(
         &source,
-        ";@actionc profile modern\n;@actionc backend mir6502\nPROC Main()\nRETURN\n",
+        ";@actionc backend classic\nPROC Main()\n  PrintE(\"classic\")\nRETURN\n",
     )
     .expect("write annotated source");
 
@@ -494,7 +547,7 @@ fn source_configuration_annotations_drive_bare_actionc() {
         .arg("--profile")
         .arg("modern")
         .arg("--backend")
-        .arg("mir6502")
+        .arg("classic")
         .arg("--emit-load")
         .arg(&source)
         .output()
@@ -546,6 +599,68 @@ fn malformed_origin_and_call_statements_fail_before_emission() {
                 assert!(!dest.exists());
             }
         }
+    }
+}
+
+#[atari_test::case]
+fn wait_for_key_is_the_xex_and_listing_entry_at_the_requested_origin() {
+    let temp = TestDir::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_actionc"))
+        .current_dir(temp.path())
+        .args([
+            "--mode",
+            "optimized",
+            "--runtime",
+            "standalone",
+            "--wait-for-key",
+        ])
+        .args([
+            "--origin",
+            "$4100",
+            "--listing",
+            "hello.asm",
+            "-o",
+            "hello.xex",
+        ])
+        .arg(hello_world())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bytes = fs::read(temp.path().join("hello.xex")).unwrap();
+    assert_eq!(load_file_origin(&bytes), 0x4100);
+    assert_eq!(&bytes[bytes.len() - 2..], &0x4100u16.to_le_bytes());
+    let listing = fs::read_to_string(temp.path().join("hello.asm")).unwrap();
+    assert!(listing.contains("ACTIONC_ORIGIN = $4100"));
+    assert!(listing.contains("JSR.A proc_Main"));
+    assert!(listing.contains("CMP.A $02FC"));
+    assert!(listing.contains("DTA A(proc_actionc_wait_for_key)"));
+}
+
+#[test]
+fn wait_for_key_rejects_non_atari_targets_and_overflow_before_writing() {
+    let temp = TestDir::new();
+    for (flag, message) in [
+        ("--target=motorola-68000", "atari-6502"),
+        ("--origin=0xFFFF", "16-bit address space"),
+        ("--origin=0x02FC", "keyboard register"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_actionc"))
+            .current_dir(temp.path())
+            .args(["--wait-for-key", flag, "-o", "out.xex"])
+            .arg(hello_world())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains("--wait-for-key") && stderr.contains(message),
+            "{stderr}"
+        );
+        assert!(!temp.path().join("out.xex").exists());
     }
 }
 
@@ -665,6 +780,7 @@ fn invalid_profile_backend_combination_remains_a_configuration_error() {
     let temp = TestDir::new();
     let object = temp.path().join("invalid.com");
     let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
+        .args(["--profile", "legacy"])
         .arg("--backend")
         .arg("mir6502")
         .arg("--output")
@@ -681,13 +797,13 @@ fn invalid_profile_backend_combination_remains_a_configuration_error() {
     assert!(!object.exists());
 }
 
-#[test]
-fn explicit_cart_runtime_matches_the_default_in_every_mode() {
+#[atari_test::case]
+fn explicit_standalone_runtime_matches_the_default_in_every_mode() {
     let temp = TestDir::new();
     for mode in ["compatibility", "optimized", "mir6502"] {
         let implicit = temp.path().join(format!("{mode}-implicit.com"));
-        let explicit = temp.path().join(format!("{mode}-cart.com"));
-        for (output, runtime) in [(&implicit, None), (&explicit, Some("cart"))] {
+        let explicit = temp.path().join(format!("{mode}-standalone.com"));
+        for (output, runtime) in [(&implicit, None), (&explicit, Some("standalone"))] {
             let mut command = Command::new(env!("CARGO_BIN_EXE_actionc"));
             command.arg("--mode").arg(mode);
             if let Some(runtime) = runtime {
@@ -707,13 +823,13 @@ fn explicit_cart_runtime_matches_the_default_in_every_mode() {
         }
         assert_eq!(
             fs::read(&implicit).expect("read implicit-runtime object"),
-            fs::read(&explicit).expect("read explicit-cart object"),
-            "explicit cart changed {mode} output"
+            fs::read(&explicit).expect("read explicit-standalone object"),
+            "explicit standalone changed {mode} output"
         );
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_is_supported_without_switching_backend() {
     let temp = TestDir::new();
     for mode in ["compatibility", "optimized"] {
@@ -733,7 +849,7 @@ fn classic_standalone_is_supported_without_switching_backend() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_appends_runtime_after_source_controlled_layout() {
     let temp = TestDir::new();
     let source = temp.path().join("classic-fixed-layout.act");
@@ -779,7 +895,7 @@ fn classic_standalone_appends_runtime_after_source_controlled_layout() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_links_sargs_for_five_byte_frames() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sargs.act");
@@ -817,7 +933,7 @@ fn classic_standalone_links_sargs_for_five_byte_frames() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_source_listings_omit_library_source_annotations() {
     for backend in ["classic", "mir6502"] {
         let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
@@ -891,7 +1007,7 @@ fn standalone_source_listings_omit_library_source_annotations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_sys_binding_is_selective() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sys_memory.act");
@@ -920,7 +1036,7 @@ fn classic_standalone_sys_binding_is_selective() {
     assert!(!map.contains("M_ACTION_RUNTIME_RESIDENT_MOVEBLOCK_"));
 }
 
-#[test]
+#[atari_test::case]
 fn actionc_warns_when_standalone_output_uses_sys_runtime_code() {
     let temp = TestDir::new();
     let object = temp.path().join("sys-warning.com");
@@ -968,7 +1084,7 @@ fn actionc_warns_when_standalone_output_uses_sys_runtime_code() {
     ));
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_without_helpers_adds_no_runtime_routines() {
     let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
         .args([
@@ -994,7 +1110,7 @@ fn mir6502_standalone_without_helpers_adds_no_runtime_routines() {
     assert!(!map.contains("runtime-binding"));
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_links_only_the_selected_capture_and_break_dependencies() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sargs.act");
     for returning in [false, true] {
@@ -1018,7 +1134,7 @@ fn mir6502_standalone_links_only_the_selected_capture_and_break_dependencies() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_sys_break_links_only_the_exception_group() {
     let temp = TestDir::new();
     let source = temp.path().join("sys-break.act");
@@ -1125,7 +1241,7 @@ fn mir6502_sys_memory_binding_is_runtime_selected_and_selective() {
     assert!(!mir.contains("ACTION.RUNTIME.SYSBLK"));
 }
 
-#[test]
+#[atari_test::case]
 fn sys_string_bindings_work_in_every_backend_and_runtime_pair() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sys_strings.act");
@@ -1133,6 +1249,9 @@ fn sys_string_bindings_work_in_every_backend_and_runtime_pair() {
 
     for backend in ["classic", "mir6502"] {
         for runtime in ["cart", "standalone"] {
+            if atari_test::standalone_only!() && runtime != "standalone" {
+                continue;
+            }
             let object = temp.path().join(format!("strings-{backend}-{runtime}.com"));
             let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
                 .args([
@@ -1256,7 +1375,7 @@ fn mir6502_sys_routine_addresses_follow_the_selected_runtime() {
     assert!(String::from_utf8_lossy(&standalone.stdout).contains("ACTION.RUNTIME.RESIDENT::Zero"));
 }
 
-#[test]
+#[atari_test::case]
 fn unused_sys_use_adds_no_runtime_code() {
     let temp = TestDir::new();
     let source = temp.path().join("unused-sys.act");
@@ -1287,13 +1406,16 @@ fn unused_sys_use_adds_no_runtime_code() {
     assert!(!map.contains("ACTION.RUNTIME.SYSBLK"));
 }
 
-#[test]
+#[atari_test::case]
 fn printh_is_bound_in_both_runtimes_and_backends() {
     let temp = TestDir::new();
     let source = temp.path().join("resident-print.act");
     fs::write(&source, "PROC Main() PrintH($1234) RETURN\n").expect("write resident-call source");
 
     for runtime in ["cart", "standalone"] {
+        if atari_test::standalone_only!() && runtime != "standalone" {
+            continue;
+        }
         for backend in ["classic", "mir6502"] {
             let output_kind = if runtime == "cart" {
                 "--emit-listing"
@@ -1332,7 +1454,7 @@ fn printh_is_bound_in_both_runtimes_and_backends() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn referenced_external_without_selected_binding_fails_closed() {
     let temp = TestDir::new();
     let source = temp.path().join("missing-binding.act");
@@ -1371,7 +1493,7 @@ fn modern_cartridge_sargs_explicit_rom_target_suppresses_the_owned_default() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_sargs_local_override_suppresses_the_embedded_default() {
     let temp = TestDir::new();
     let source = temp.path().join("local-sargs.act");
@@ -1405,7 +1527,7 @@ fn standalone_sargs_local_override_suppresses_the_embedded_default() {
     assert!(!map.contains("$A0F5"));
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_honors_a_local_sargs_override() {
     let temp = TestDir::new();
     let source = temp.path().join("classic-local-sargs.act");
@@ -1439,7 +1561,7 @@ fn classic_standalone_honors_a_local_sargs_override() {
     assert!(!map.contains("M_ACTION_RUNTIME_SYSLIB_SARGS_"));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_rejects_absolute_sargs_override() {
     let temp = TestDir::new();
     let source = temp.path().join("absolute-sargs.act");
@@ -1460,7 +1582,7 @@ fn standalone_rejects_absolute_sargs_override() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_rejects_an_absolute_sargs_override() {
     let temp = TestDir::new();
     let source = temp.path().join("classic-absolute-sargs.act");
@@ -1481,7 +1603,7 @@ fn classic_standalone_rejects_an_absolute_sargs_override() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_arithmetic_selects_deterministic_minimal_dependency_closures() {
     let cases: [(&str, &str, &[&str], &[&str]); 5] = [
         (
@@ -1565,7 +1687,7 @@ fn standalone_arithmetic_selects_deterministic_minimal_dependency_closures() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn link_plan_reports_deterministic_module_bytes_and_reasons_for_both_backends() {
     let temp = TestDir::new();
     let source = temp.path().join("link-plan.act");
@@ -1642,6 +1764,7 @@ fn advanced_classic_codegen_sources_survive_the_api_migration() {
             .arg("modern")
             .arg("--backend")
             .arg("classic")
+            .args(["--runtime", "cart"])
             .arg("--codegen-source")
             .arg(codegen_source)
             .arg("--output")
@@ -1660,6 +1783,7 @@ fn advanced_classic_codegen_sources_survive_the_api_migration() {
             .arg("modern")
             .arg("--backend")
             .arg("classic")
+            .args(["--runtime", "cart"])
             .arg("--codegen-source")
             .arg(codegen_source)
             .arg("--emit-load")
@@ -1779,7 +1903,7 @@ fn failed_compilation_does_not_create_outputs() {
     assert!(!listing.exists());
 }
 
-#[test]
+#[atari_test::case]
 fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     let dir = TestDir::new();
@@ -1794,6 +1918,9 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
         (Runtime::ActionCart, "cart", "\n"),
         (Runtime::Standalone, "standalone", "\r\n"),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
         let store = |p: &Path, text: &str| fs::write(p, text.replace('\n', newline)).unwrap();
         let emit = |extra: &[&str]| {
@@ -1853,7 +1980,7 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_stock_launch_preserves_a_home_across_plot() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     let dir = TestDir::new();
@@ -1866,7 +1993,7 @@ fn mir6502_stock_launch_preserves_a_home_across_plot() {
          PROC Main() result=Across(23) RETURN",
     )
     .unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let stock = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
         let returning = stock.clone().with_initial_error_handler_exits(false);
         for (options, expected) in [(stock, true), (returning, false)] {
@@ -1880,11 +2007,14 @@ fn mir6502_stock_launch_preserves_a_home_across_plot() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn integer_card_output_links_only_the_requested_entries() {
     let dir = TestDir::new();
     let source = dir.path().join("card_output.act");
     for runtime in ["cart", "standalone"] {
+        if atari_test::standalone_only!() && runtime != "standalone" {
+            continue;
+        }
         for (body, enabled, owns_print, owns_line) in [
             ("RETURN", true, false, false),
             ("PrintCE(65535) RETURN", false, false, false),
@@ -1918,84 +2048,91 @@ fn integer_card_output_links_only_the_requested_entries() {
     }
 }
 
+#[atari_test::case]
+fn kalscope_reports_card_output_clobbers_with_its_default_error_vector_standalone() {
+    check_kalscope_card_output_clobbers("standalone");
+}
+
 #[test]
-fn kalscope_reports_card_output_clobbers_with_its_default_error_vector() {
+fn kalscope_reports_card_output_clobbers_with_its_default_error_vector_cartridge() {
+    check_kalscope_card_output_clobbers("cart");
+}
+
+fn check_kalscope_card_output_clobbers(runtime: &str) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/KALSCOPE.DEM");
     let dir = TestDir::new();
-    for runtime in ["cart", "standalone"] {
-        let trace = dir.path().join(runtime);
-        let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
-            .args([
-                "--runtime",
-                runtime,
-                "--emit-map",
-                "--trace-routine",
-                "GetParam",
-                "--trace-mir6502",
-            ])
-            .arg(&trace)
-            .arg(&source)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let events = fs::read_to_string(trace.join("events.jsonl")).unwrap();
-        let mut saw_home_analysis = false;
-        let mut formatters = Vec::new();
-        let sargs_pool = serde_json::json!((0xe0..=0xef).collect::<Vec<_>>());
-        for line in events.lines() {
-            let event: serde_json::Value = serde_json::from_str(line).unwrap();
-            let data = &event["data"];
-            if data["routine"] != "GetParam" {
-                continue;
-            }
-            match event["kind"].as_str() {
-                Some(
-                    "cross-call-candidate" | "cross-call-home-ineligible" | "cross-call-dependency",
-                ) => {
-                    saw_home_analysis = true;
-                    assert_ne!(
-                        data["reason"], "unresolved installed error handler",
-                        "{runtime}: {data}"
-                    );
-                    assert_ne!(
-                        data["reason"], "unknown returning launch error handler",
-                        "{runtime}: {data}"
-                    );
-                    if event["kind"] == "cross-call-dependency" {
-                        let entry = data["entry"].as_str().unwrap_or("");
-                        assert!(
-                            !entry.contains("Character(Fixed(155))")
-                                && !entry.contains("StringOutput")
-                                && !entry.contains("RecordInput")
-                                && !entry.contains("IntegerOutput"),
-                            "{runtime}: {data}"
-                        );
-                    }
-                }
-                Some("cross-call-footprint")
-                    if data["entry"]
-                        .as_str()
-                        .is_some_and(|entry| entry.contains("CToStr formatter workspace")) =>
-                {
-                    assert_eq!(data["sargs_pool_writes"], sargs_pool, "{runtime}: {data}");
-                    formatters.push(data["callee"].as_str().unwrap().to_owned());
-                }
-                _ => {}
-            }
+    let trace = dir.path().join(runtime);
+    let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+        .args([
+            "--runtime",
+            runtime,
+            "--emit-map",
+            "--trace-routine",
+            "GetParam",
+            "--trace-mir6502",
+        ])
+        .arg(&trace)
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let events = fs::read_to_string(trace.join("events.jsonl")).unwrap();
+    let mut saw_home_analysis = false;
+    let mut formatters = Vec::new();
+    let sargs_pool = serde_json::json!((0xe0..=0xef).collect::<Vec<_>>());
+    for line in events.lines() {
+        let event: serde_json::Value = serde_json::from_str(line).unwrap();
+        let data = &event["data"];
+        if data["routine"] != "GetParam" {
+            continue;
         }
-        assert!(
-            saw_home_analysis,
-            "{runtime}: missing GetParam home analysis"
-        );
-        assert_eq!(formatters.len(), 2, "{runtime}: {formatters:?}");
-        assert!(
-            formatters[0].contains("PrintC") && !formatters[0].contains("PrintCE"),
-            "{formatters:?}"
-        );
-        assert!(formatters[1].contains("PrintCE"), "{formatters:?}");
+        match event["kind"].as_str() {
+            Some(
+                "cross-call-candidate" | "cross-call-home-ineligible" | "cross-call-dependency",
+            ) => {
+                saw_home_analysis = true;
+                assert_ne!(
+                    data["reason"], "unresolved installed error handler",
+                    "{runtime}: {data}"
+                );
+                assert_ne!(
+                    data["reason"], "unknown returning launch error handler",
+                    "{runtime}: {data}"
+                );
+                if event["kind"] == "cross-call-dependency" {
+                    let entry = data["entry"].as_str().unwrap_or("");
+                    assert!(
+                        !entry.contains("Character(Fixed(155))")
+                            && !entry.contains("StringOutput")
+                            && !entry.contains("RecordInput")
+                            && !entry.contains("IntegerOutput"),
+                        "{runtime}: {data}"
+                    );
+                }
+            }
+            Some("cross-call-footprint")
+                if data["entry"]
+                    .as_str()
+                    .is_some_and(|entry| entry.contains("CToStr formatter workspace")) =>
+            {
+                assert_eq!(data["sargs_pool_writes"], sargs_pool, "{runtime}: {data}");
+                formatters.push(data["callee"].as_str().unwrap().to_owned());
+            }
+            _ => {}
+        }
     }
+    assert!(
+        saw_home_analysis,
+        "{runtime}: missing GetParam home analysis"
+    );
+    assert_eq!(formatters.len(), 2, "{runtime}: {formatters:?}");
+    assert!(
+        formatters[0].contains("PrintC") && !formatters[0].contains("PrintCE"),
+        "{formatters:?}"
+    );
+    assert!(formatters[1].contains("PrintCE"), "{formatters:?}");
 }

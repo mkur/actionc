@@ -1,7 +1,7 @@
 ; Four 64-entry material ramps for the VBXE neon-planet scene.
 MODULE NEON_PALETTE
 
-USE ATARI.VBXE
+USE ATARI.VBXE.SR320 AS Display
 
 BYTE FUNC Blend(BYTE lo,hi,pos,span)
   CARD value
@@ -12,17 +12,10 @@ BYTE FUNC Blend(BYTE lo,hi,pos,span)
   value=value/span
 RETURN(lo+BYTE(value))
 
-PROC SetColor(BYTE index,red,green,blue)
-  VBXE.Write(VBXE.REG_CSEL,index)
-  VBXE.Write(VBXE.REG_CR,red)
-  VBXE.Write(VBXE.REG_CG,green)
-  VBXE.Write(VBXE.REG_CB,blue)
-RETURN
-
 PUBLIC PROC Install()
   BYTE color,pos,red,green,blue
 
-  VBXE.Write(VBXE.REG_PSEL,VBXE.PALETTE_1)
+  Display.SelectColor(0)
   color=0
   DO
     IF color<60 THEN
@@ -58,7 +51,7 @@ PUBLIC PROC Install()
       blue=Blend(10,218,pos,63)
     FI
 
-    SetColor(color,red,green,blue)
+    Display.RGB(red,green,blue)
     color==+1
   UNTIL color=0
   OD
@@ -70,15 +63,16 @@ PUBLIC PROC Animate(BYTE phase)
 
   pulse=phase AND 31
   IF pulse>=16 THEN pulse=31-pulse FI
-  VBXE.Write(VBXE.REG_PSEL,VBXE.PALETTE_1)
   red=48+pulse*3
   green=195+pulse*4
   blue=210+pulse*3
-  SetColor($BF,red,green,blue)
+  Display.SelectColor($BF)
+  Display.RGB(red,green,blue)
   red=185+pulse*4
   green=22+pulse
   blue=155+pulse*5
-  SetColor($FF,red,green,blue)
+  Display.SelectColor($FF)
+  Display.RGB(red,green,blue)
 RETURN
 
 ENDMODULE

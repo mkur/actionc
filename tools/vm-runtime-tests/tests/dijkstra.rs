@@ -273,7 +273,7 @@ fn dijkstra_mir6502_cart_matches_complete_c_state() {
     check_dijkstra(CompileMode::Mir6502, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn dijkstra_mir6502_standalone_matches_complete_c_state() {
     check_dijkstra(CompileMode::Mir6502, Runtime::Standalone);
 }
@@ -283,7 +283,7 @@ fn dijkstra_classic_cart_matches_complete_c_state() {
     check_dijkstra(CompileMode::Optimized, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn dijkstra_classic_standalone_matches_complete_c_state() {
     check_dijkstra(CompileMode::Optimized, Runtime::Standalone);
 }

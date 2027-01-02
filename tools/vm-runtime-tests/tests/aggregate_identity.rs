@@ -96,7 +96,7 @@ fn execute(image: &[u8], runtime: Runtime) -> Vec<u8> {
         .collect()
 }
 
-#[test]
+#[atari_test::case]
 fn homonymous_records_preserve_layouts_copies_and_every_guard_byte() {
     let mut expected = vec![0xCC; 256];
     expected[..7].copy_from_slice(&[1, 2, 0x22, 2, 3, 0x78, 0x56]);
@@ -109,7 +109,7 @@ fn homonymous_records_preserve_layouts_copies_and_every_guard_byte() {
             .unwrap();
     let semir = actionc::semantic::ir::lower_program(&ast, &model);
     let source = Source::new();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let artifact = compile_file(
                 &source.0,

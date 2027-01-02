@@ -21,7 +21,7 @@ impl actionc_vm::VmRunHooks for Hooks {
     type Error = String;
 }
 
-#[test]
+#[atari_test::case]
 fn record_elements_preserve_wide_indexes_calls_and_guard_bytes() {
     for stride in [2u16, 3, 20, 255, 256] {
         let padding = if stride == 2 {
@@ -32,7 +32,7 @@ fn record_elements_preserve_wide_indexes_calls_and_guard_bytes() {
         let source = format!(
             "TYPE Element=[CARD value {padding}]\nTYPE Table=[BYTE ARRAY prefix(255) Element ARRAY rows(2)]\nTable POINTER p=$0800\nCARD indexValue=$0802,input=$0804,observed=$0806\nBYTE calls=$0808\nCARD FUNC Index()\ncalls==+1\nRETURN(indexValue)\nPROC Main()\nElement POINTER entry\nentry=@p.rows(Index())\nobserved=entry.value\nentry=@p.rows(indexValue)\nentry.value=input\nRETURN\n"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 let file = Source(std::env::temp_dir().join(format!(
                     "actionc-record-consumers-{}-{stride}-{runtime:?}-{crlf}.act",

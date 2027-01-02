@@ -2,12 +2,14 @@
 
 import argparse
 import hashlib
-from pathlib import Path
 import shutil
 import sys
 import tarfile
 import zipfile
+from pathlib import Path
 
+from nightly_demos import ARCHIVE as DEMO_ARCHIVE
+from nightly_demos import ROOT, archive_readme, load_demos, validate_xex
 
 TARGET_ASSETS = {
     "x86_64-unknown-linux-musl": "actionc-nightly-x86_64-unknown-linux-musl.tar.gz",
@@ -40,6 +42,7 @@ COMMON_PACKAGE_FILES = {
     "licenses/ACTION-ROM-NOTICE.md",
     "licenses/ACTION-RUNTIME-NOTICE.md",
     "licenses/ALTIRRAOS-LICENSE",
+    "licenses/MIMALLOC-LICENSE.txt",
     "licenses/MYDOS-NOTICE.md",
     "licenses/MYDOS-SOURCE-README.md",
     "licenses/MYDOS453.ARC",
@@ -172,6 +175,29 @@ def validate_package(path: Path, target: str, commit: str, channel: str) -> None
         validate_tar(path, target, commit, channel)
 
 
+def validate_demos(path: Path, commit: str) -> dict[str, bytes]:
+    """Derive individual downloads from the checked ZIP, never a second build."""
+    require_regular_file(path, "demo archive")
+    try:
+        demos = load_demos()
+        names = [demo.output for demo in demos]
+        with zipfile.ZipFile(path) as archive:
+            if sorted(archive.namelist()) != sorted([*names, "README.txt", "LICENSE"]):
+                raise ReleaseError(f"{path.name} inventory mismatch")
+            if archive.read("README.txt") != archive_readme(demos, commit):
+                raise ReleaseError(f"{path.name} has inconsistent commit or demo descriptions")
+            if archive.read("LICENSE") != (ROOT / "LICENSE").read_bytes():
+                raise ReleaseError(f"{path.name} has inconsistent LICENSE")
+            files = {}
+            for name in names:
+                data = archive.read(name)
+                validate_xex(name, data)
+                files[name] = data
+            return files
+    except (ValueError, zipfile.BadZipFile) as error:
+        raise ReleaseError(f"invalid demo archive {path}: {error}") from error
+
+
 def validate_action_source(path: Path) -> None:
     require_regular_file(path, "Action! corresponding-source archive")
     actual_hash = sha256(path)
@@ -201,7 +227,7 @@ def validate_input_inventory(input_dir: Path) -> dict[str, Path]:
         raise ReleaseError(f"missing input directory: {input_dir}")
     entries = list(input_dir.iterdir())
     actual = {entry.name for entry in entries}
-    expected = set(TARGET_ASSETS.values())
+    expected = {*TARGET_ASSETS.values(), DEMO_ARCHIVE}
     if actual != expected:
         missing = ", ".join(sorted(expected - actual)) or "none"
         unexpected = ", ".join(sorted(actual - expected)) or "none"
@@ -230,6 +256,7 @@ def prepare(args: argparse.Namespace) -> Path:
     inputs = validate_input_inventory(input_dir)
     for target, name in TARGET_ASSETS.items():
         validate_package(inputs[name], target, args.commit, args.channel)
+    demos = validate_demos(inputs[DEMO_ARCHIVE], args.commit)
 
     action_source = args.action_source.resolve()
     validate_action_source(action_source)
@@ -244,9 +271,14 @@ def prepare(args: argparse.Namespace) -> Path:
         output_dir.mkdir(parents=True)
 
     output_assets = []
-    for name in sorted(TARGET_ASSETS.values()):
+    for name in sorted(inputs):
         destination = output_dir / name
         shutil.copyfile(inputs[name], destination)
+        output_assets.append(destination)
+
+    for name, data in demos.items():
+        destination = output_dir / name
+        destination.write_bytes(data)
         output_assets.append(destination)
 
     source_destination = output_dir / ACTION_SOURCE_NAME

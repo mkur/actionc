@@ -351,7 +351,7 @@ fn check_adpcm_dec(mode: CompileMode, runtime: Runtime) {
 fn adpcm_dec_mir6502_cart_matches_c_reference() {
     check_adpcm_dec(CompileMode::Mir6502, Runtime::ActionCart);
 }
-#[test]
+#[atari_test::case]
 fn adpcm_dec_mir6502_standalone_matches_c_reference() {
     check_adpcm_dec(CompileMode::Mir6502, Runtime::Standalone);
 }
@@ -359,7 +359,7 @@ fn adpcm_dec_mir6502_standalone_matches_c_reference() {
 fn adpcm_dec_classic_cart_matches_c_reference() {
     check_adpcm_dec(CompileMode::Optimized, Runtime::ActionCart);
 }
-#[test]
+#[atari_test::case]
 fn adpcm_dec_classic_standalone_matches_c_reference() {
     check_adpcm_dec(CompileMode::Optimized, Runtime::Standalone);
 }

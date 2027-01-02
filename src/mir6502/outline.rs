@@ -30,6 +30,13 @@ pub(super) struct Extent {
 }
 
 impl Extent {
+    pub(super) fn shifted(mut self, by: usize) -> Self {
+        let shift = |r: Range<usize>| by + r.start..by + r.end;
+        self.full = shift(self.full);
+        self.replaced = self.replaced.map(shift);
+        self
+    }
+
     pub fn copy(full: Range<usize>) -> Self {
         Self {
             replaced: Some(full.clone()),
@@ -494,6 +501,7 @@ impl Proof {
         config: &Mir6502Config, trace: &Trace,
     ) -> Result<(), &'static str> {
         let placement = self.input.as_deref().unwrap_or(&before.program);
+        trace.work("sharing_relocation_replays");
         super::parameter_homes::verify_relocation(before, after, placement, placement)
             .map_err(|_| "placement")?;
         self.validate(after, nir, config, trace)
@@ -952,6 +960,12 @@ fn try_plan(
         || proof.history.selected().is_none()
     {
         trace.skipped("address-outlining", "unverified-boundary");
+        return (control, None);
+    }
+    use super::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Outline);
+    if !trace.permit(|| Proposal::routines(Edit::Outline, &control.program,
+        control.program.routines.iter().map(|r| r.id).collect())) {
         return (control, None);
     }
     trace.count("outline_trials", 1);

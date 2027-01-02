@@ -1,3 +1,5 @@
+pub(super) mod generators;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -299,6 +301,10 @@ pub enum SemDeclarationStorage {
         /// A separate mutable pointer must survive even when the element
         /// backing has a known address.
         mutable_descriptor: bool,
+        /// Source-level permission, independent of physical RAM mutability.
+        writable_elements: bool,
+        /// The fixed address owns a load image rather than an aliasing view.
+        placed_image: bool,
         /// Exact numeric element-backing address resolved by semantic
         /// constant evaluation. Source syntax remains in the declaration's
         /// initializer as debug metadata.
@@ -591,6 +597,8 @@ pub enum SemStmt {
         condition: Option<SemCondition>,
         span: Span,
     },
+    /// Assign start, then evaluate end once in the counter's type, even if
+    /// the first test fails. Each entry captures a fresh inclusive limit.
     For {
         target: SemLValue,
         start: SemExpr,
@@ -730,7 +738,7 @@ fn statement_list_flow_facts_at_depth(statements: &[SemStmt], loop_depth: usize)
 }
 
 fn stmt_flow_facts_at_depth(stmt: &SemStmt, loop_depth: usize) -> StmtFlowFacts {
-    match stmt {
+    let mut facts = match stmt {
         SemStmt::Fault { .. } => StmtFlowFacts { may_continue: false, may_return: false,
             always_returns: false, may_exit_loop: false, contains_loop: false, max_loop_depth: loop_depth },
         SemStmt::Case { arms, .. } => super::case::case_flow_facts(
@@ -792,7 +800,9 @@ fn stmt_flow_facts_at_depth(stmt: &SemStmt, loop_depth: usize) -> StmtFlowFacts 
         | SemStmt::MachineBlock { .. }
         | SemStmt::InlineAsm { .. }
         | SemStmt::Unsupported { .. } => empty_continuing_flow_facts(),
-    }
+    };
+    walk::include_preparation_flow(stmt, loop_depth, &mut facts);
+    facts
 }
 
 fn if_flow_facts(
@@ -886,6 +896,11 @@ pub struct SemExpr {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SemExprKind {
+    /// Run at the expression's evaluation point. Only continuing paths yield a value.
+    Prepared {
+        statements: Vec<SemStmt>,
+        value: Box<SemExpr>,
+    },
     IfValue(Box<SemIfValue>),
     CaseValue(Box<SemCaseValue>),
     Missing,
@@ -1455,6 +1470,10 @@ fn collect_external_expr_references(
     referenced: &mut HashSet<SymbolId>,
 ) {
     match &expression.kind {
+        SemExprKind::Prepared { statements, value } => {
+            collect_external_stmt_references(statements, external, referenced);
+            collect_external_expr_references(value, external, referenced);
+        }
         SemExprKind::IfValue(selection) => {
             for expr in selection.expressions() {
                 collect_external_expr_references(expr, external, referenced);
@@ -2019,6 +2038,9 @@ fn preparation_summary(statements: &[SemStmt]) -> String {
 
 fn expr_summary(expr: &SemExpr) -> String {
     let kind = match &expr.kind {
+        SemExprKind::Prepared { statements, value } => {
+            format!("({}{})", preparation_summary(statements), expr_summary(value))
+        }
         SemExprKind::IfValue(selection) => format!(
             "if_value({})",
             selection.expressions().map(expr_summary).collect::<Vec<_>>().join(", ")
@@ -2285,6 +2307,12 @@ fn declaration_storage_summary(storage: &SemDeclarationStorage) -> String {
                 "array {}/{action_storage:?}/{origin:?}",
                 array_type_summary(array_type)
             );
+            if matches!(storage, SemDeclarationStorage::Array { writable_elements: false, .. }) {
+                summary.push_str("/const");
+            }
+            if matches!(storage, SemDeclarationStorage::Array { placed_image: true, .. }) {
+                summary.push_str("/owned");
+            }
             if let Some(address) = fixed_address {
                 summary.push_str(&format!("/fixed=${address:04X}"));
             }
@@ -2348,7 +2376,7 @@ fn sem_array_origin_from_layout(origin: super::SemanticArrayOrigin) -> SemArrayO
     }
 }
 
-fn type_summary(ty: &ValueType) -> String {
+pub(super) fn type_summary(ty: &ValueType) -> String {
     let base = match &ty.base {
         ValueTypeBase::Fund(fund) => format!("{fund:?}"),
         ValueTypeBase::Enum(identity) => identity.name.clone(),
@@ -2547,6 +2575,7 @@ struct IrBuilder<'a> {
     next_eval_order: u32,
     numeric_defines: HashMap<SymbolId, NumberLiteral>,
     next_private_symbol: usize,
+    handlers: HashMap<ScopeId, (SemLValue, Vec<SemStmt>)>,
     aggregate_locals: Vec<SemDeclaration>,
     // Positive backing facts from declarations already lowered. Absence is
     // unknown, never evidence that a source cannot alias private storage.
@@ -2570,6 +2599,7 @@ impl<'a> IrBuilder<'a> {
             next_eval_order: 0,
             numeric_defines: HashMap::new(),
             next_private_symbol: model.symbols.symbols.len(),
+            handlers: HashMap::new(),
             aggregate_locals: Vec::new(),
             ordinary_value_symbols: HashSet::new(),
             routine_result: None,
@@ -2755,7 +2785,14 @@ impl<'a> IrBuilder<'a> {
         program
     }
 
-    fn attach_generic_instances(&self, program: &mut SemProgram) {
+    fn attach_generic_instances(&mut self, program: &mut SemProgram) {
+        for instance in &self.model.generics.routines {
+            let template = &self.model.generics.templates[&instance.definition];
+            let symbol = self.symbol_ref_by_id(instance.symbol, template.routine.span);
+            let routine = self.lower_routine_for(instance.scope, &template.routine, symbol);
+            let index = program.modules.iter().position(|m| m.id == template.module).unwrap_or(0);
+            program.modules[index].items.push(SemItem::Routine(routine));
+        }
         for instance in self.model.generics.instances.iter().rev() {
             let layout = self.model.layout.record_for_owner(instance.owner).expect("complete concrete generic layout");
             let symbol = self.symbol_ref_by_id(instance.owner, layout.span);
@@ -2764,6 +2801,8 @@ impl<'a> IrBuilder<'a> {
                     super::RecordFieldStorage::Value => SemDeclarationStorage::Scalar,
                     super::RecordFieldStorage::InlineArray { array_type, .. } => SemDeclarationStorage::Array {
                         mutable_descriptor: false,
+                        writable_elements: true,
+                        placed_image: false,
                         array_type: array_type.clone(),
                         length: array_type.length().map(|length| SemExpr {
                             kind: SemExprKind::Literal(SemLiteral::Constant(ConstValue { ty: ScalarType::Size, bits: u64::from(length) })),
@@ -2843,6 +2882,8 @@ impl<'a> IrBuilder<'a> {
                 let initializer = self.model.data_initializers[&symbol.id].clone();
                 vec![SemItem::Data(SemDataDeclaration { symbol, initializer, span: data.span })]
             }
+            Item::Generator(_) => Vec::new(),
+            Item::Routine(routine) if !routine.parameters.is_empty() => Vec::new(),
             Item::Routine(routine) => vec![SemItem::Routine(self.lower_routine(scope, routine))],
             Item::Statement(stmt) => self
                 .lower_stmt(scope, stmt)
@@ -2937,10 +2978,14 @@ impl<'a> IrBuilder<'a> {
                 let storage = if is_array_storage {
                     let length = if let Some(shape) = self.model.array_shapes.get(&symbol.id) {
                         Some(Self::array_count_expr(shape.length().unwrap(), entry.span))
+                    } else if entry.size.is_none() && self.model.expanded_initializers.contains_key(&symbol.id) {
+                        Some(Self::array_count_expr(self.model.array_lengths[&symbol.id], entry.span))
                     } else {
                         entry.size.as_ref().map(|size| self.lower_expr(scope, size))
                     };
                     SemDeclarationStorage::Array {
+                        writable_elements: !symbol.is_immutable,
+                        placed_image: entry.placement.is_some(),
                         mutable_descriptor: self.model.array_shapes.contains_key(&symbol.id)
                             || ((length.is_some() || entry.initializer.is_some())
                                 && self.model.rebound_arrays.contains(&symbol.id)),
@@ -2958,9 +3003,8 @@ impl<'a> IrBuilder<'a> {
                     SemDeclarationStorage::Scalar
                 };
                 let ty = self.sem_type_from_symbol(&symbol);
-                let initializer = entry
-                    .initializer
-                    .as_ref()
+                let initializer = self.model.expanded_initializers.get(&symbol.id)
+                    .or(entry.initializer.as_ref())
                     .map(|initializer| {
                         if let Some(address) = self.model.static_subobject_addresses
                             .get(&super::ExpressionSite::new(scope, initializer.span))
@@ -3016,7 +3060,7 @@ impl<'a> IrBuilder<'a> {
     }
 
     fn lower_type_decl(&mut self, scope: ScopeId, decl: &TypeDecl) -> Vec<SemDeclaration> {
-        if !decl.parameters.is_empty() { return Vec::new(); }
+        if !decl.parameters.is_empty() || matches!(decl.definition, TypeDefinition::Alias(_)) { return Vec::new(); }
         if let TypeDefinition::Variant(_) = &decl.definition {
             let symbol = self.symbol_ref(scope, &decl.name, decl.span).expect("validated variant symbol");
             let layout = self.model.layout.record_for_owner(symbol.id).expect("complete variant layout");
@@ -3210,6 +3254,8 @@ impl<'a> IrBuilder<'a> {
                 let storage = if field.storage == VarStorage::Array {
                     SemDeclarationStorage::Array {
                         mutable_descriptor: false,
+                        writable_elements: true,
+                        placed_image: false,
                         array_type: match &descriptor
                             .as_ref()
                             .expect("inline array requires canonical field facts")
@@ -3332,6 +3378,10 @@ impl<'a> IrBuilder<'a> {
             .unwrap_or_else(|| {
                 self.synthetic_symbol_ref(&routine.name, SymbolClass::Proc, routine.span)
             });
+        self.lower_routine_for(parent_scope, routine, symbol)
+    }
+
+    fn lower_routine_for(&mut self, parent_scope: ScopeId, routine: &Routine, symbol: SemSymbolRef) -> SemRoutine {
         let routine_scope = self
             .model
             .routine_scopes
@@ -3385,7 +3435,7 @@ impl<'a> IrBuilder<'a> {
             annotations: routine.annotations.clone(),
             effects: SemEffects::default(),
             control_flow: {
-                let facts = routine_control_flow_with_variants(routine, &self.model.variants);
+                let facts = routine_control_flow_with_variants(routine, &self.model.variants, &self.model.symbols, routine_scope);
                 SemControlFlow {
                     always_returns: facts.always_returns,
                     may_fall_through: facts.may_fall_through,
@@ -3398,6 +3448,7 @@ impl<'a> IrBuilder<'a> {
             span: routine.span,
             symbol,
         };
+        self.handlers.clear();
         lowered.locals.append(&mut self.aggregate_locals);
         self.routine_result = None;
         lowered
@@ -3469,7 +3520,9 @@ impl<'a> IrBuilder<'a> {
                 // This is compiler-owned initialization, not source assignment.
                 access: PlaceAccess::Assignable, is_volatile: false, storage: None, span: *span,
             };
-            let initialization = if ty.value.is_record() {
+            let initialization = if matches!(value.kind, ExprKind::Check { .. }) {
+                self.checked_binding(scope, value, target)
+            } else if ty.value.is_record() {
                 self.lower_fresh_aggregate_initialization(scope, target, value, *span)
             } else {
                 vec![SemStmt::Assign {
@@ -3496,6 +3549,24 @@ impl<'a> IrBuilder<'a> {
     fn lower_stmt(&mut self, scope: ScopeId, stmt: &Stmt) -> Vec<SemStmt> {
         match stmt {
             Stmt::RuntimeFault { kind, span } => vec![SemStmt::Fault { kind: *kind, span: *span }],
+            Stmt::Check { expr, .. } => self.lower_check(scope, expr).0,
+            Stmt::Handler { syntax_id, name, body, span, .. } => {
+                let child = self.model.lexical_blocks.iter()
+                    .find(|b| b.parent == scope && b.syntax_id == *syntax_id).expect("checked handler").scope;
+                let symbol = self.symbol_ref(child, name, *span).expect("handler binding");
+                let ty = self.sem_type_from_symbol(&symbol);
+                let target = SemLValue {
+                    kind: SemLValueKind::Symbol(symbol.clone()), ty: ty.value.clone(),
+                    access: PlaceAccess::Assignable, is_volatile: false, storage: None, span: *span,
+                };
+                self.aggregate_locals.push(SemDeclaration {
+                    purpose: SemDeclarationPurpose::Storage, symbol, ty, storage: SemDeclarationStorage::Scalar,
+                    initializer: None, static_initializer: None, span: *span, group_span: *span,
+                });
+                let statements = self.lower_stmt(child, body);
+                self.handlers.insert(child, (target, statements));
+                Vec::new()
+            }
             Stmt::Let { span, .. } | Stmt::UseVariant { span, .. } => vec![SemStmt::Unsupported {
                 span: *span, note: "lexical binding requires semantic statement-list lowering".into(),
             }],
@@ -3591,7 +3662,8 @@ impl<'a> IrBuilder<'a> {
                     symbol.ty = Some(layout.pointer_type.clone());
                 }
                 if self.aggregate_requires_validation(&destination.ty)
-                    || (destination.ty.is_record() && self.is_aggregate_call_source(scope, value)) {
+                    || (destination.ty.is_record() && (matches!(value.kind, ExprKind::Check { .. })
+                        || self.is_aggregate_call_source(scope, value))) {
                     self.lower_checked_aggregate_assignment(scope, destination, value, *span)
                 } else if destination.ty.is_record() {
                     vec![self.lower_aggregate_copy(scope, destination, value, *span)]
@@ -3909,6 +3981,11 @@ impl<'a> IrBuilder<'a> {
                     expr: Box::new(self.lower_expr(scope, &args[0])),
                 }
             }
+            ExprKind::Check { .. } => {
+                let (statements, success) = self.lower_check(scope, expr);
+                let value = Self::value_expr(&success.expect("value check carries a payload"));
+                SemExprKind::Prepared { statements, value: Box::new(value) }
+            }
             ExprKind::Selection(selection) => match selection.as_ref() {
                 SelectionExpr::If { branches, otherwise } => {
                     SemExprKind::IfValue(Box::new(SemIfValue {
@@ -3944,7 +4021,13 @@ impl<'a> IrBuilder<'a> {
             ExprKind::String(value) => SemExprKind::Literal(SemLiteral::String(value.clone())),
             ExprKind::CString(value) => SemExprKind::Literal(SemLiteral::CString(value.clone())),
             ExprKind::Char(value) => SemExprKind::Literal(SemLiteral::Char(*value)),
+            ExprKind::ContextualMember(_) => unreachable!("member requires a checked enum value or variant destination"),
             ExprKind::TypeRef(_) => SemExprKind::Raw(expr.text.clone()),
+            ExprKind::RoutineInstance { .. } => {
+                let symbol = self.direct_symbol_ref_for_expr(scope, expr)
+                    .expect("checked routine specialization");
+                self.expr_kind_for_symbol(scope, expr, symbol)
+            }
             ExprKind::Name(name) => self
                 .direct_symbol_ref_for_expr(scope, expr)
                 .map(|symbol| self.expr_kind_for_symbol(scope, expr, symbol))
@@ -3998,11 +4081,11 @@ impl<'a> IrBuilder<'a> {
                 }
             }
             ExprKind::Binary { op, left, right } => self.lower_binary_expr(scope, *op, left, right),
-            ExprKind::Call { .. } if self.model.layout_query_value(scope, expr.span).is_some() => {
+            ExprKind::Call { .. } if self.model.intrinsic_value(scope, expr.span).is_some() => {
                 SemExprKind::Literal(SemLiteral::Constant(
                     self.model
-                        .layout_query_value(scope, expr.span)
-                        .expect("guarded layout-query value"),
+                        .intrinsic_value(scope, expr.span)
+                        .expect("guarded compile-time intrinsic"),
                 ))
             }
             ExprKind::Call { callee, .. }
@@ -4069,6 +4152,7 @@ impl<'a> IrBuilder<'a> {
 
     fn expr_type_from_kind(&self, kind: &SemExprKind) -> ValueType {
         match kind {
+            SemExprKind::Prepared { value, .. } => value.ty.clone(),
             SemExprKind::IfValue(selection) => selection.otherwise.ty.clone(),
             SemExprKind::CaseValue(selection) => selection.arms.iter().find_map(|arm| arm.body.value()).expect("CASE has a yielding arm").ty.clone(),
             SemExprKind::Missing
@@ -4193,7 +4277,8 @@ impl<'a> IrBuilder<'a> {
                     addend: *addend,
                 })
                 .unwrap_or(SemInitializerElementKind::Invalid),
-            InitializerElementKind::SubobjectAddress { .. }
+            InitializerElementKind::Invocation { .. }
+            | InitializerElementKind::SubobjectAddress { .. }
             | InitializerElementKind::Invalid => SemInitializerElementKind::Invalid,
         };
         SemInitializerElement {
@@ -4811,7 +4896,7 @@ impl<'a> IrBuilder<'a> {
 
     fn lvalue_expr_is_volatile(&self, scope: ScopeId, expr: &Expr) -> bool {
         match &expr.kind {
-            ExprKind::Selection(_) => false,
+            ExprKind::Check { .. } | ExprKind::Selection(_) => false,
             ExprKind::Prepared { .. } => false,
             ExprKind::Name(name) => self
                 .model
@@ -4832,7 +4917,7 @@ impl<'a> IrBuilder<'a> {
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
             | ExprKind::CurrentLocation
-            | ExprKind::TypeRef(_)
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -4870,11 +4955,13 @@ impl<'a> IrBuilder<'a> {
                 | SymbolClass::Define
                 | SymbolClass::Const
                 | SymbolClass::Type
-                | SymbolClass::Data | SymbolClass::Record => PlaceAccess::ReadOnly,
+                | SymbolClass::Generator | SymbolClass::Data | SymbolClass::Record => PlaceAccess::ReadOnly,
             },
             SemLValueKind::UnresolvedName(_) => PlaceAccess::Error,
-            SemLValueKind::Deref { pointer } if pointer.ty.is_cstring() => PlaceAccess::ReadOnly,
-            SemLValueKind::Index { base, .. } if base.ty.is_cstring() => PlaceAccess::ReadOnly,
+            SemLValueKind::Deref { pointer: base } | SemLValueKind::Index { base, .. }
+                if base.ty.is_cstring()
+                    || matches!(&base.kind, SemExprKind::Symbol(s)
+                        if s.is_immutable && s.class == SymbolClass::Array) => PlaceAccess::ReadOnly,
             SemLValueKind::Deref { .. } | SemLValueKind::Index { .. } | SemLValueKind::MultiIndex(_) => PlaceAccess::Assignable,
             SemLValueKind::Field { base, .. } => {
                 if base.ty.is_pointer() { PlaceAccess::Assignable } else { base.access }
@@ -5138,6 +5225,9 @@ impl<'a> IrBuilder<'a> {
     }
 
     fn direct_symbol_ref_for_expr(&self, scope: ScopeId, expr: &Expr) -> Option<SemSymbolRef> {
+        if let Some(&symbol) = self.model.generics.selected.get(&super::ExpressionSite::new(scope, expr.span)) {
+            return Some(self.symbol_ref_by_id(symbol, expr.span));
+        }
         match &expr.kind {
             ExprKind::Name(name) => self.symbol_ref(scope, name, expr.span),
             ExprKind::Field { base, field } => {
@@ -5198,6 +5288,17 @@ impl<'a> IrBuilder<'a> {
                     Item::Routine(routine) => {
                         let routine_symbol =
                             self.model.symbols.lookup_exact(top_scope, &routine.name);
+                        if !routine.parameters.is_empty() {
+                            for instance in &self.model.generics.routines {
+                                if Some(instance.definition) == routine_symbol {
+                                    let scope = self.model.routine_scopes.iter()
+                                        .find(|r| r.symbol == Some(instance.symbol))
+                                        .expect("checked routine instance").scope;
+                                    self.collect_numeric_define_statements(scope, &routine.body, &mut defines);
+                                }
+                            }
+                            continue;
+                        }
                         let routine_scope = self
                             .model
                             .routine_scopes
@@ -5210,7 +5311,8 @@ impl<'a> IrBuilder<'a> {
                     Item::Statement(Stmt::Define(define)) => {
                         self.collect_numeric_define_decl(top_scope, define, &mut defines);
                     }
-                    Item::Data(_)
+                    Item::Generator(_)
+                    | Item::Data(_)
                     | Item::Include(_)
                     | Item::Set(_)
                     | Item::Declaration(_)
@@ -5286,7 +5388,7 @@ impl<'a> IrBuilder<'a> {
                     self.collect_numeric_define_stmt(scope, stmt, defines);
                 }
             }
-            Stmt::UseVariant { .. } | Stmt::Let { .. }
+            Stmt::Check { .. } | Stmt::Handler { .. } | Stmt::UseVariant { .. } | Stmt::Let { .. }
             | Stmt::Return { .. }
             | Stmt::Exit { .. }
             | Stmt::Assign { .. }
@@ -5410,10 +5512,8 @@ impl<'a> IrBuilder<'a> {
     fn resolved_type_ref(&self, scope: ScopeId, ty: &TypeRef) -> ValueType {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
             let Some(definition) = self.qualified_symbol_ref(scope, definition, Span::new(0, 0)) else { return ValueType::error(); };
-            let arguments: Vec<_> = arguments.iter().map(|ty| self.resolved_type_ref(scope, ty)).collect();
-            let Some(owner) = self.model.generics.instance(definition.id, &arguments) else { return ValueType::error(); };
-            let mut value = ValueType::aggregate(self.model.symbols.symbols[owner.0].aggregate_identity(owner));
-            value.pointer = ty.pointer;
+            let Some(mut value) = self.model.generics.resolved_application(&self.model.symbols, scope, definition.id, arguments, |arg| self.resolved_type_ref(scope, arg)) else { return ValueType::error(); };
+            value.pointer |= ty.pointer;
             return value;
         }
         if let TypeBase::Named(name) = &ty.base
@@ -5433,7 +5533,8 @@ impl<'a> IrBuilder<'a> {
                 if param.storage == VarStorage::Array { ValueType::pointer_to(value) } else { value }
             }).collect();
             return ValueType::callable_pointer(CallableType::new(
-                callable.kind.clone(), params, result,
+                self.model.generics.callable_kind(&self.model.symbols, scope, &callable.kind, result.as_ref()),
+                params, result,
             ));
         }
         let mut value = ValueType::from(ty);
@@ -5669,7 +5770,7 @@ fn expr_class_from_kind(kind: &SemExprKind) -> SemExprClass {
             | SymbolClass::BuiltinProc
             | SymbolClass::BuiltinFunc => SemExprClass::Callable,
             SymbolClass::Var | SymbolClass::Array | SymbolClass::Param => SemExprClass::LValue,
-            SymbolClass::Data | SymbolClass::Define | SymbolClass::Const | SymbolClass::Type | SymbolClass::Record => {
+            SymbolClass::Generator | SymbolClass::Data | SymbolClass::Define | SymbolClass::Const | SymbolClass::Type | SymbolClass::Record => {
                 SemExprClass::Unknown
             }
         },

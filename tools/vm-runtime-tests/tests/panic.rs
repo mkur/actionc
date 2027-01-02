@@ -5,7 +5,7 @@ use actionc_vm::{RunRequest, StopReason, VmRunner};
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn panic_preserves_dynamic_codes_and_stops_after_a_returning_handler() {
     let fixture = include_str!("../../../fixtures/runtime/panic.act").replace("\r\n", "\n");
     for crlf in [false, true] {

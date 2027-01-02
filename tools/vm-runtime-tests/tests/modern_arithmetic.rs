@@ -148,14 +148,14 @@ fn run_with_observer(image: &[u8], runtime: Runtime, a: u16, b: u16, observe: bo
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn widened_byte_arithmetic_wraps_before_storing_both_bytes() {
     let source = Source::new(
         "BYTE input=$6E0 CARD difference,sum,first=$602,second=$604,third=$606 \
          PROC Main() difference=100-input sum=13+input \
          first=difference second=sum difference=7-BYTE(difference) third=difference DO OD RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -202,7 +202,7 @@ fn widened_byte_arithmetic_wraps_before_storing_both_bytes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn error_handler_observes_state_before_the_failed_operation() {
     for operation in ["/", "MOD", "==/", "==MOD"] {
         let expression = if operation.starts_with("==") {
@@ -219,7 +219,7 @@ fn error_handler_observes_state_before_the_failed_operation() {
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled = compile_file(
                     &source.0,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -242,7 +242,8 @@ fn division_fault_uses_the_unmodified_cartridge_error_handler() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source.0, &CompileOptions::for_mode(mode)).unwrap();
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source.0, &options).unwrap();
         let mut vm = CompilerVm::default();
         vm.prepare_execution_profile(ExecutionProfile::OriginalCompiler)
             .unwrap();
@@ -277,7 +278,7 @@ fn division_fault_uses_the_unmodified_cartridge_error_handler() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn byte_sums_and_differences_wrap_before_word_conversion() {
     let source = Source::new(
         "VOLATILE BYTE a=$6E0,b=$6E2 \
@@ -294,7 +295,7 @@ fn byte_sums_and_differences_wrap_before_word_conversion() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &source.0,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -328,7 +329,7 @@ fn byte_type(ty: &str) -> bool {
     matches!(ty, "BYTE" | "CHAR")
 }
 
-#[test]
+#[atari_test::case]
 fn typed_literals_constants_and_static_images_share_division_semantics() {
     let source = Source::new(
         "CONST INT sq=INT(-513)/INT(256) \
@@ -355,7 +356,7 @@ fn typed_literals_constants_and_static_images_share_division_semantics() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &source.0,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -375,7 +376,7 @@ fn typed_literals_constants_and_static_images_share_division_semantics() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn separate_divmod_keeps_fresh_source_captures() {
     for ty in ["INT", "CARD"] {
         let source = Source::new(&format!(
@@ -383,7 +384,7 @@ fn separate_divmod_keeps_fresh_source_captures() {
              PROC Pair({ty} x,y) {ty} q,r q=x/y r=x MOD y qout=q rout=r RETURN \
              PROC Main() Pair(a,b) done=$A5 RETURN"
         ));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &source.0,
                 &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -425,7 +426,7 @@ fn separate_divmod_keeps_fresh_source_captures() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn narrow_helpers_keep_asymmetric_inputs_and_wide_divisors() {
     for (left_ty, right_ty, expected) in [
         ("BYTE", "BYTE", "DivU8"),
@@ -436,7 +437,7 @@ fn narrow_helpers_keep_asymmetric_inputs_and_wide_divisors() {
             "{left_ty} a=$6E0 {right_ty} b=$6E2 CARD q=$600,r=$602 BYTE done=$6FF \
              PROC Main() q=a/b r=a MOD b done=$A5 RETURN"
         ));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &source.0,
                 &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -460,7 +461,7 @@ fn narrow_helpers_keep_asymmetric_inputs_and_wide_divisors() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn modern_divmod_all_input_types_profiles_and_link_modes() {
     let cases = [
         (0, 1),
@@ -504,7 +505,7 @@ fn modern_divmod_all_input_types_profiles_and_link_modes() {
                 CompileMode::Optimized,
                 CompileMode::Mir6502,
             ] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let compiled = compile_file(
                         &source.0,
                         &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -578,8 +579,10 @@ fn modern_divmod_all_input_types_profiles_and_link_modes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn a_second_byte_load_preserves_word_results_across_consumers() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Size};
+
     let source = Source::new(
         "BYTE a=$6E0,b=$6E2,positive=$6FE,done=$6FF CARD p=$600,q=$602,r=$604,s=$606,t=$608 \
          PROC Save(CARD n) t=n RETURN \
@@ -587,12 +590,24 @@ fn a_second_byte_load_preserves_word_results_across_consumers() {
          Save(CARD(a)*b) IF CARD(a)*b>255 THEN positive=1 ELSE positive=0 FI \
          IF CARD(CARD(a)*b)>CARD(255) THEN done=1 ELSE done=0 FI RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let compiled = compile_file(
-            &source.0,
-            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
-        ).unwrap();
-        assert!(compiled.source_listing().contains("Runtime binding: MultB"));
+    // The standalone scheduler uses the ordinary integer product here.
+    // Exercise the same consumers with the widened byte product under -Os.
+    for (runtime, goal, helper) in [
+        (Runtime::ActionCart, Balanced, "MultB"),
+        (Runtime::Standalone, Balanced, "MultI"),
+        (Runtime::Standalone, Size, "MultB"),
+    ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(runtime)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        assert!(
+            compiled.source_listing().contains(&format!("Runtime binding: {helper} ->")),
+            "{runtime:?}/{goal:?}: expected {helper}"
+        );
         for (a, b) in [(0, 255), (1, 255), (2, 128), (37, 11), (255, 255)] {
             let bytes = run(compiled.object_bytes(), runtime, a, b);
             assert_eq!(
@@ -606,13 +621,13 @@ fn a_second_byte_load_preserves_word_results_across_consumers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_shift_add_returns_both_lanes_for_different_counts_in_either_order() {
     let source = Source::new(
         "BYTE a=$6E0,b=$6E2,done=$6FF CARD p=$600,q=$602,r=$604,s=$606 \
          PROC Main() p=CARD(a)*40 q=24*CARD(b) r=CARD(a)*24 s=40*CARD(b) done=$A5 RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -630,7 +645,33 @@ fn shared_shift_add_returns_both_lanes_for_different_counts_in_either_order() {
     }
 }
 
-#[test]
+#[atari_test::case]
+fn standalone_size_widened_products_preserve_both_lanes_and_the_live_parameter() {
+    let source = Source::new(
+        "BYTE a=$6E0,b=$6E2,done=$6FF CARD p=$600,q=$602,answer=$604
+         CARD FUNC Hold(CARD keep)
+           p=CARD(a)*CARD(b)
+           q=CARD(a+1)*40
+         RETURN(keep+1)
+         PROC Main() answer=Hold($12FF) done=$A5 RETURN",
+    );
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(Runtime::Standalone)
+        .with_optimization_goal(actionc::compiler::OptimizationGoal::Size);
+    let compiled = compile_file(&source.0, &options).unwrap();
+    let listing = compiled.source_listing();
+    assert!(listing.contains("Runtime binding: MultB"));
+    assert!(!listing.contains("Runtime binding: MultI"));
+    for (a, b) in [(0, 0), (1, 255), (127, 128), (254, 255), (255, 255)] {
+        let bytes = run(compiled.object_bytes(), Runtime::Standalone, a, b);
+        assert_eq!(bytes[255], 0xA5);
+        assert_eq!(word(&bytes, 0), a * b);
+        assert_eq!(word(&bytes, 2), ((a + 1) & 255) * 40);
+        assert_eq!(word(&bytes, 4), 0x1300);
+    }
+}
+
+#[atari_test::case]
 fn widened_bytes_keep_both_product_lanes_and_wrap_before_multiplication() {
     let source = Source::new(
         "BYTE a=$6E0,b=$6E2,done=$6FF CARD w=$6E0 INT s=$6E2 \
@@ -640,7 +681,7 @@ fn widened_bytes_keep_both_product_lanes_and_wrap_before_multiplication() {
          t=CARD(a+1)*40 u=40*CARD(b-1) v=CARD(a)*255+513 \
          wide=w*40 signedProduct=s*40 done=$A5 RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -679,7 +720,7 @@ fn widened_bytes_keep_both_product_lanes_and_wrap_before_multiplication() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn modern_multiply_composition_constant_and_runtime_agree() {
     for constant in [false, true] {
         let operands = if constant {
@@ -697,7 +738,7 @@ fn modern_multiply_composition_constant_and_runtime_agree() {
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled = compile_file(
                     &source.0,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -720,7 +761,7 @@ fn modern_multiply_composition_constant_and_runtime_agree() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn modern_fault_survives_dead_result_elimination_but_not_unexecuted_branch() {
     for operation in ["/", "MOD"] {
         for body in [
@@ -738,7 +779,7 @@ fn modern_fault_survives_dead_result_elimination_but_not_unexecuted_branch() {
                 CompileMode::Optimized,
                 CompileMode::Mir6502,
             ] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let compiled = compile_file(
                         &source.0,
                         &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -758,7 +799,7 @@ fn modern_fault_survives_dead_result_elimination_but_not_unexecuted_branch() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_word_results_keep_both_bytes_and_neighboring_storage() {
     let source = Source::new(
         "CARD left=$6E0,right=$6E2
@@ -777,7 +818,7 @@ fn direct_word_results_keep_both_bytes_and_neighboring_storage() {
            done=1
          RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),

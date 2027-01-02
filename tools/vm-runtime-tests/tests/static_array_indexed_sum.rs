@@ -36,9 +36,9 @@ fn vm_for_runtime(runtime: Runtime) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_accumulates_direct_indexed_bytes_in_both_runtimes() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let compiled = compile_file(
             fixture(),
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),

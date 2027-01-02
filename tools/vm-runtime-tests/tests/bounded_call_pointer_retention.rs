@@ -60,7 +60,7 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_calls_preserve_values_aliases_and_order_with_lf_and_crlf() {
     let lf =
         std::fs::read_to_string(root().join("fixtures/runtime/bounded_call_pointer_retention.act"))
@@ -69,7 +69,7 @@ fn bounded_calls_preserve_values_aliases_and_order_with_lf_and_crlf() {
     let mut measurements = String::new();
     let mut calls = 0;
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for rt in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut images = BTreeMap::new();
                 let mut baseline = BTreeMap::new();

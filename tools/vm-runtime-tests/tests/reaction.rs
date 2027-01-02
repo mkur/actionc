@@ -20,7 +20,7 @@ fn check(sample: &str, wait: &str, expected: u64) {
         .join("../../samples/reaction")
         .join(sample);
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let options = CompileOptions::for_mode(mode)
                 .with_runtime(runtime)
                 .with_origin(0x3000);
@@ -96,12 +96,12 @@ fn check(sample: &str, wait: &str, expected: u64) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn boing_matches_reaction_through_bounces_and_both_wall_turns() {
     check("boing.act", "BOING.WaitFrame", 0xb69c935a29564729);
 }
 
-#[test]
+#[atari_test::case]
 fn lander_matches_reaction_during_flight_with_rotation_and_thrust() {
     check("lander.act", "LANDER.Wait", 0x45b7a4e33022eb07);
 }

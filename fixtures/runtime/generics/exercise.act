@@ -1,0 +1,43 @@
+BYTE calls=$600,ok=$601,keySize=$602,wordSize=$603
+BYTE loK=$610,hiK=$622,loW=$630,hiW=$642
+PROC Done=$07F0()
+
+BYTE FUNC Item()
+  calls==+1
+RETURN(99)
+
+PROC Main()
+  BYTE i
+  loK=$A1 hiK=$A2 loW=$B1 hiW=$B2
+  calls=0 ok=1
+  keySize=SIZEOF(keys) wordSize=SIZEOF(words)
+  ClearKey(@keys)
+  ClearWord(@words)
+  CASE PopKey(@keys) OF
+    WHEN Option<BYTE>.SOME(_) THEN ok=0
+    WHEN Option<BYTE>.NONE THEN ok=ok
+  ESAC
+  FOR i=1 TO 16 DO
+    IF PushKey(@keys,i)=0 THEN ok=0 FI
+  OD
+  FOR i=1 TO 8 DO
+    IF PushWord(@words,$4000+i)=0 THEN ok=0 FI
+  OD
+  IF PushKey(@keys,Item()) THEN ok=0 FI
+  IF PushWord(@words,99) THEN ok=0 FI
+  FOR i=1 TO 16 DO
+    CASE PopKey(@keys) OF
+      WHEN Option<BYTE>.SOME(k) THEN IF k#17-i THEN ok=0 FI
+      WHEN Option<BYTE>.NONE THEN ok=0
+    ESAC
+  OD
+  FOR i=1 TO 8 DO
+    CASE PopWord(@words) OF
+      WHEN Option<CARD>.SOME(w) THEN IF w#$4009-i THEN ok=0 FI
+      WHEN Option<CARD>.NONE THEN ok=0
+    ESAC
+  OD
+  ClearWord(@words)
+  IF PushWord(@words,$1234)=0 THEN ok=0 FI
+  Done()
+RETURN

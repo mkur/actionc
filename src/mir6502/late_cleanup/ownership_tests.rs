@@ -235,10 +235,10 @@ fn missing_source_inventory_cannot_certify_private_storage() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn ownership_cleanup_executes_all_bytes_in_both_runtimes_and_origins() {
     use crate::runtime::Runtime;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for mem in [
                 home(),
@@ -693,7 +693,7 @@ fn storage_observation_scoped_cleanup_keeps_live_reads_and_replays_placement() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn provider_capture_projection_is_exclusive_to_pointer_reads() {
     use crate::mir6502::{lower_program, materialize_program_with_origin_and_runtime};
     let source = "PROC Capture(BYTE a,b,c,d,e) RETURN PROC Main() Capture(1,2,3,4,5) RETURN";
@@ -725,7 +725,7 @@ fn provider_capture_projection_is_exclusive_to_pointer_reads() {
     assert!(aliases(&p).contains(&(None, 1)));
 }
 
-#[test]
+#[atari_test::case]
 fn masked_reads_require_proven_leaf_capture_before_sharing_parameter_bytes() {
     use crate::mir6502::{lower_program, materialize_program_with_origin_and_runtime};
     let text =

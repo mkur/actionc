@@ -6,7 +6,7 @@ impl Analyzer {
     pub(super) fn reject_static_binding_value(&mut self, expr: &subject::SemExpr) -> bool {
         let uses_binding = expr.any_place(&|place| {
             matches!(place.kind,
-            subject::SemPlaceKind::Symbol(id) if self.symbols.symbols[id.0].is_immutable)
+            subject::SemPlaceKind::Symbol(id) if self.symbols.symbols[id.0].is_immutable && !self.is_array_symbol(id))
         });
         if uses_binding {
             self.diagnostics.push(Diagnostic::new(expr.span,
@@ -24,7 +24,7 @@ impl Analyzer {
         let original_depth = self.active_lexical_path.len();
         for statement in statements {
             if let Stmt::UseVariant { syntax_id, target, span } = statement {
-                if let Some(child) = self.open_variant_constructors(scope, *syntax_id, target, *span) {
+                if let Some(child) = self.open_local_names(scope, *syntax_id, target, *span) {
                     scope = child;
                 }
                 continue;
@@ -130,13 +130,24 @@ impl Analyzer {
         self.active_lexical_path.truncate(original_depth);
     }
 
+    fn const_array_place(&self, place: &subject::SemPlace) -> bool {
+        match &place.kind {
+            subject::SemPlaceKind::Symbol(id) => self.is_const_array(*id),
+            subject::SemPlaceKind::Index { base, .. } => self.const_array_place(base),
+            subject::SemPlaceKind::Deref(expr) => expr.any_place(&|base| self.const_array_place(base)),
+            _ => false,
+        }
+    }
+
     pub(super) fn reject_read_only_write(&mut self, place: &subject::SemPlace, span: Span) -> bool {
         if place.access != subject::PlaceAccess::ReadOnly {
             return false;
         }
         self.diagnostics.push(Diagnostic::new(
             span,
-            if matches!(&place.kind, subject::SemPlaceKind::Deref(p) if p.ty.is_cstring())
+            if self.const_array_place(place) {
+                "cannot modify a CONST array or its elements"
+            } else if matches!(&place.kind, subject::SemPlaceKind::Deref(p) if p.ty.is_cstring())
                 || matches!(&place.kind, subject::SemPlaceKind::Index { base, .. } if base.ty.is_cstring()) {
                 "cannot write through a read-only CSTRING view"
             } else { "cannot modify an immutable LET binding" },
@@ -145,7 +156,11 @@ impl Analyzer {
     }
 
     pub(super) fn reject_binding_address(&mut self, symbol: SymbolId, span: Span) -> bool {
-        if !self.symbols.symbols[symbol.0].is_immutable {
+        if self.symbols.symbols[symbol.0].class == SymbolClass::Generator {
+            self.diagnostics.push(Diagnostic::new(span, "a GENERATOR has no runtime address"));
+            return true;
+        }
+        if self.is_array_symbol(symbol) || !self.symbols.symbols[symbol.0].is_immutable {
             return false;
         }
         self.diagnostics.push(Diagnostic::new(
@@ -156,6 +171,7 @@ impl Analyzer {
     }
 
     pub(super) fn reject_read_only_address(&mut self, place: &subject::SemPlace, span: Span) -> bool {
+        if self.const_array_place(place) { return false; }
         if place.access != subject::PlaceAccess::ReadOnly {
             return false;
         }
@@ -165,7 +181,7 @@ impl Analyzer {
     }
 
     pub(super) fn indexed_access(&self, base: &subject::SemPlace) -> subject::PlaceAccess {
-        if base.ty.is_cstring() { return subject::PlaceAccess::ReadOnly; }
+        if base.ty.is_cstring() || self.const_array_place(base) { return subject::PlaceAccess::ReadOnly; }
         if self.inline_array_type(base).is_some() {
             base.access
         } else {

@@ -120,7 +120,7 @@ actionc-nightly-aarch64-apple-darwin.tar.gz
 actionc-nightly-x86_64-apple-darwin.tar.gz
 ```
 
-Every archive has one root directory and contains:
+Every compiler archive has one root directory and contains:
 
 - `actionc`, `actionc-run`, and `actionc-emit` with the host executable suffix;
 - `README.md`, `USAGE.md`, and `LICENSE`;
@@ -128,14 +128,43 @@ Every archive has one root directory and contains:
 - `BUILD-INFO.txt`;
 - the notices and license texts for embedded third-party components.
 
-The release also contains the pinned Action! corresponding-source snapshot and
-`SHA256SUMS` covering all four platform archives plus that source snapshot.
-Generated `.xex` files, ATR files, and emulator executables are not packaged.
+The release also contains the pinned Action! corresponding-source snapshot,
+the Atari demos and `SHA256SUMS` covering every other release asset.
+The compiler archives exclude demo binaries, ATR images and emulators.
 
 A single portable repository script assembles every package. It receives the
 target, input executable directory, output directory, and build metadata as
 arguments. It must verify the complete archive inventory rather than accepting
 arbitrary contents from `target/`.
+
+## Atari demos
+
+[The demo manifest](../samples/demos.toml) sets the publication order,
+source files and hardware requirements. The Linux job uses its newly
+built compiler once per demo with standalone MIR6502 at `-O2` by default.
+It uploads `actionc-demos.zip` as a single workflow artifact. The publisher
+checks the exact inventory, source commit, license and XEX load records.
+It takes the individual XEX downloads from that ZIP so both distribution
+forms contain identical binaries.
+
+To add a demo, append a `[[demo]]` entry with `name` and `source`.
+Paths are relative to `samples/`. Optional fields are `module_path`,
+`hardware` (default `Atari XL/XE`), `optimization` and `output`. The output
+defaults to the source basename with a `.xex` extension. Use `output`
+to keep an existing download URL when renaming a source file.
+
+From the repository root with Python 3.11 or later, regenerate the
+[landing page](../README.md#run-a-demo) and build the downloads locally.
+
+```sh
+python3 tools/build-demos.py --update-readme
+cargo build --locked --release --bin actionc
+python3 tools/build-demos.py
+```
+
+Commit the manifest and updated README with the source. Generated files
+stay in `build/demos/`. CI checks the table with `--check-readme`.
+New links become available after the next nightly publication.
 
 ## License Gate
 

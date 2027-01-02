@@ -621,7 +621,10 @@ fn program_data_relocation_storage_targets(program: &NirProgram) -> BTreeSet<Nir
     targets
 }
 
-fn storage_init_relocation_targets(init: &NirStorageInit, targets: &mut BTreeSet<NirStorageId>) {
+pub(in crate::nir) fn storage_init_relocation_targets(
+    init: &NirStorageInit,
+    targets: &mut BTreeSet<NirStorageId>,
+) {
     match init {
         NirStorageInit::Bytes { image, .. } => data_image_storage_targets(image, targets),
         NirStorageInit::Descriptor { backing, .. } => {

@@ -95,7 +95,26 @@ impl VmRunHooks for Reads {
     }
 }
 
-fn run(text: &str, config: &Mir6502Config, runtime: Runtime, crlf: bool) {
+// Measure instruction selection with a fixed placement policy. The standalone
+// scheduler can choose a different loop, so check its observable behavior too.
+fn comparison_configs(
+    runtime: Runtime,
+    variants: impl IntoIterator<Item = (bool, bool, bool)>,
+) -> impl Iterator<Item = (Mir6502Config, bool)> {
+    let linked = variants.into_iter().map(move |(pointers, fusion, carry_y)| {
+        let config = Mir6502Config {
+            enable_placement_consolidation: runtime != Runtime::Standalone,
+            enable_comparison_loop_pointers: pointers,
+            enable_comparison_loop_fusion: fusion,
+            enable_comparison_loop_y: carry_y,
+            ..Mir6502Config::optimized()
+        };
+        (config, true)
+    });
+    linked.chain((runtime == Runtime::Standalone).then(|| (Mir6502Config::optimized(), false)))
+}
+
+fn run(text: &str, config: &Mir6502Config, runtime: Runtime, crlf: bool, check_selection: bool) {
     let output = compile(text, config, runtime);
     let (mut vm, profile) = support::vm_for(runtime);
     vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
@@ -175,7 +194,7 @@ fn run(text: &str, config: &Mir6502Config, runtime: Runtime, crlf: bool) {
                         reads.sequence, expected_reads,
                         "{name}: read order and multiplicity"
                     );
-                    if config.enable_comparison_loop_y
+                    if check_selection && config.enable_comparison_loop_y
                         && matches!(name, "After" | "Equal" | "WideAfter")
                     {
                         assert_eq!(
@@ -188,7 +207,7 @@ fn run(text: &str, config: &Mir6502Config, runtime: Runtime, crlf: bool) {
                             "Y carrier selected for {name}"
                         );
                     }
-                    if config.enable_comparison_loop_fusion
+                    if check_selection && config.enable_comparison_loop_fusion
                         && matches!(name, "After" | "Equal" | "WideAfter")
                     {
                         assert_eq!(
@@ -196,7 +215,7 @@ fn run(text: &str, config: &Mir6502Config, runtime: Runtime, crlf: bool) {
                             "fused comparison selected for {name}"
                         );
                     }
-                    if config.enable_comparison_loop_pointers && name == "Equal" {
+                    if check_selection && config.enable_comparison_loop_pointers && name == "Equal" {
                         assert!(
                             reads.pair_writes <= 4,
                             "retained bases: {} writes",
@@ -269,45 +288,39 @@ fn run(text: &str, config: &Mir6502Config, runtime: Runtime, crlf: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn record_comparison_loops_preserve_values_read_order_and_guards() {
     let text = std::fs::read_to_string(root().join("surveys/tn/reproducers/comparison-loops.act"))
         .unwrap()
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
-            for (pointers, fusion, carry_y) in [
+            let variants = [
                 (false, false, false),
                 (true, false, false),
                 (true, true, false),
                 (true, true, true),
-            ] {
-                let mut config = Mir6502Config::optimized();
-                config.enable_comparison_loop_pointers = pointers;
-                config.enable_comparison_loop_fusion = fusion;
-                config.enable_comparison_loop_y = carry_y;
-                println!("variant pointers={pointers},fusion={fusion},y={carry_y}");
-                run(
-                    &if crlf {
-                        text.replace('\n', "\r\n")
-                    } else {
-                        text.clone()
-                    },
-                    &config,
-                    runtime,
-                    crlf,
+            ];
+            let source = if crlf { text.replace('\n', "\r\n") } else { text.clone() };
+            for (config, check_selection) in comparison_configs(runtime, variants) {
+                println!(
+                    "variant pointers={},fusion={},y={},linked={check_selection}",
+                    config.enable_comparison_loop_pointers,
+                    config.enable_comparison_loop_fusion,
+                    config.enable_comparison_loop_y,
                 );
+                run(&source, &config, runtime, crlf, check_selection);
             }
         }
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_record_comparisons_remain_an_independent_source_control() {
     let text = std::fs::read_to_string(root().join("surveys/tn/reproducers/comparison-loops.act"))
         .unwrap()
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let source = support::Source::new(&if crlf {
                 text.replace('\n', "\r\n")
@@ -346,7 +359,7 @@ fn classic_record_comparisons_remain_an_independent_source_control() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn comparison_boundaries_preserve_wrap_overlap_zero_trips_and_exposed_captures() {
     let source = r#"
 TYPE Probe=[BYTE ARRAY prefix(6),name(255)]
@@ -383,7 +396,7 @@ RETURN(0)
 PROC Start()
 RETURN
 "#;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             for op in [">", "<", ">=", "<="] {
                 let source = source.replace("a>b", &format!("a{op}b"));
@@ -392,11 +405,9 @@ RETURN
                 } else {
                     source
                 };
-                for enabled in [false, true] {
-                    let mut config = Mir6502Config::optimized();
-                    config.enable_comparison_loop_pointers = enabled;
-                    config.enable_comparison_loop_fusion = enabled;
-                    config.enable_comparison_loop_y = enabled;
+                let variants = [(false, false, false), (true, true, true)];
+                for (config, check_selection) in comparison_configs(runtime, variants) {
+                    let enabled = config.enable_comparison_loop_fusion;
                     let output = compile(&source, &config, runtime);
                     let (mut vm, profile) = support::vm_for(runtime);
                     vm.load_atari_object_for_execution(
@@ -457,7 +468,7 @@ RETURN
                                         .flat_map(|n| [left + 6 + n as u16, right + 6 + n as u16])
                                         .collect::<Vec<_>>()
                                 );
-                                if enabled {
+                                if check_selection && enabled {
                                     assert_eq!(
                                         reads.indirect_compares, visited,
                                         "selected {name}/{op}"
@@ -539,13 +550,13 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn comparison_pointer_ownership_conflict_keeps_valid_fallback() {
     let text = std::fs::read_to_string(root().join("surveys/tn/reproducers/comparison-loops.act"))
         .unwrap()
         .replace("\r\n", "\n");
     let text = format!("BYTE owned=$AA\n{text}");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(&text, &Mir6502Config::optimized(), runtime);
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))

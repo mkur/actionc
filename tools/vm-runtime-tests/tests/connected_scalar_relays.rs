@@ -100,7 +100,7 @@ fn run(image: &[u8], runtime: Runtime, index: u8, value: u8) {
     assert_eq!(actual, expected, "index={index}, value={value}");
 }
 
-#[test]
+#[atari_test::case]
 fn connected_scalar_relays_preserve_all_byte_values_and_page_crossing_stores() {
     for parameter in [false, true] {
         for form in 0..3 {
@@ -108,7 +108,7 @@ fn connected_scalar_relays_preserve_all_byte_values_and_page_crossing_stores() {
             let optimized = nir::optimize_program(&program).unwrap();
             assert!(optimized.routines.iter().all(|r| r.locals.is_empty()));
             for origin in [0x3000, 0x30F3] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     for (program, config) in [
                         (&program, Mir6502Config::default()),
                         (&optimized, Mir6502Config::optimized()),

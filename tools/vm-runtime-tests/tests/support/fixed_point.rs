@@ -33,7 +33,7 @@ pub fn lanes() -> impl Iterator<Item = (CompileMode, Runtime)> {
     ]
     .into_iter()
     .flat_map(|mode| {
-        [Runtime::ActionCart, Runtime::Standalone]
+        atari_test::runtimes!(Runtime)
             .into_iter()
             .map(move |runtime| (mode, runtime))
     })

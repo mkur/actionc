@@ -546,3 +546,63 @@ pub(super) fn linked_image(source: &str, rt: crate::runtime::Runtime, config: &M
     );
     x
 }
+
+#[atari_test::case]
+fn standalone_cleanup_owner_checks_only_cold_inputs_and_new_proposals() {
+    use crate::mir6502::pre_emission::VERIFICATIONS;
+    use crate::runtime::Runtime::Standalone;
+
+    let config = Mir6502Config {
+        enable_late_dead_register_cleanup: false,
+        enable_late_spill_pruning: false,
+        ..Mir6502Config::optimized()
+    };
+    let trace = Trace::disabled();
+    for warm in [false, true] {
+        let input = LateProgram::new(program(vec![imm(23), store(), imm(7)]), 0x3000);
+        let mut history = clean(input.program());
+        if warm {
+            input.view().verify().unwrap();
+        }
+        let before = VERIFICATIONS.get();
+        let winner =
+            select_for_emission(input, &mut history, None, &config, Standalone, &trace).unwrap();
+        assert_eq!(
+            winner.program().routines[0].blocks[0].ops,
+            [imm(23), imm(7)]
+        );
+        assert!(winner.verified());
+        assert_eq!(VERIFICATIONS.get() - before, if warm { 1 } else { 2 });
+
+        let before = VERIFICATIONS.get();
+        let mut history = clean(winner.program());
+        let unchanged =
+            select_for_emission(winner, &mut history, None, &config, Standalone, &trace).unwrap();
+        assert!(unchanged.verified());
+        assert_eq!(VERIFICATIONS.get(), before);
+    }
+}
+
+#[atari_test::case]
+fn standalone_cleanup_owner_recomputes_physical_maps_for_each_reference_set() {
+    use crate::mir6502::pre_emission::VERIFICATIONS;
+    let input = LateProgram::new(program(vec![imm(1)]), 0x3000);
+    let witness = program(vec![load(home())]);
+    input.view().verify().unwrap();
+    let before = VERIFICATIONS.get();
+    for (reference, resident) in [
+        (input.program(), false),
+        (&witness, true),
+        (input.program(), false),
+    ] {
+        let m = measure_input(
+            &input.view(),
+            &[reference],
+            crate::runtime::Runtime::Standalone,
+            &Trace::disabled(),
+        )
+        .unwrap();
+        assert_eq!(m.memory.address(RoutineId(0), &home()).is_some(), resident);
+    }
+    assert_eq!(VERIFICATIONS.get(), before);
+}

@@ -43,21 +43,25 @@ pub(super) fn verify_program(
 }
 
 pub(super) fn verify_program_at_origin(program: &MirProgram, phase: MirPhase, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
-    verify_with_binding_phase(program, phase, true, origin)
+    verify_with_binding_phase(program, phase, true, origin, None)
 }
 
 /// Internal core boundary only: structural/storage checks still run here.
 /// Call-dependent residence is mandatory again immediately after resolution.
 pub(super) fn verify_before_helper_resolution(program: &MirProgram, phase: MirPhase, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
-    verify_with_binding_phase(program, phase, false, origin)
+    verify_with_binding_phase(program, phase, false, origin, None)
 }
 
-fn verify_with_binding_phase(program: &MirProgram, phase: MirPhase, bindings_ready: bool, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
+pub(super) fn verify_with_binding_phase(
+    program: &MirProgram, phase: MirPhase, bindings_ready: bool, origin: u16,
+    homes: Option<&super::parameter_homes::BoundHomes<'_>>,
+) -> Result<(), Vec<MirDiagnostic>> {
     let mut verifier = MirVerifier {
         program,
         diagnostics: Vec::new(),
         phase,
         bindings_ready,
+        homes,
         origin,
         global_ids: BTreeSet::new(),
         static_ids: BTreeSet::new(),
@@ -81,6 +85,7 @@ struct MirVerifier<'a> {
     diagnostics: Vec<MirDiagnostic>,
     phase: MirPhase,
     bindings_ready: bool,
+    homes: Option<&'a super::parameter_homes::BoundHomes<'a>>,
     origin: u16,
     global_ids: BTreeSet<SymbolId>,
     static_ids: BTreeSet<SymbolId>,
@@ -321,16 +326,25 @@ impl MirVerifier<'_> {
             let stage = if self.phase == MirPhase::PreMaterialization {
                 MirCalleeEntryStage::PlannedCapture
             } else { MirCalleeEntryStage::ActualEntry };
-            let needs_calls = self.phase != MirPhase::PreMaterialization && program.routines.iter().any(|r|
+            // Before helper resolution the structural and storage checks still
+            // run, but deferred bindings cannot supply residence facts yet.
+            let check_residence = self.phase != MirPhase::PreMaterialization
+                && (self.bindings_ready || !program.runtime_helpers.iter()
+                    .any(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred)));
+            let needs_calls = check_residence && program.routines.iter().any(|r|
                 (r.frame.parameter_homes.is_some() || r.frame.local_homes.is_some()) && r.frame.parameter_handoff.is_none()
                 && (!r.frame.block_reviews.is_empty() || r.blocks.iter().flat_map(|b| &b.ops)
                     .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. }))));
-            let mut calls = needs_calls.then(|| super::parameter_homes::ResidenceCalls::at_origin(program, stage, self.origin));
+            let mut calls = needs_calls.then(|| {
+                if self.bindings_ready && let Some(homes) = self.homes {
+                    return homes.calls(program, stage, self.origin);
+                }
+                super::parameter_homes::ResidenceCalls::at_origin(program, stage, self.origin)
+            });
             let addresses = super::analysis::storage_ownership::ObjectAddressControl::for_home_placement(program);
             for routine in &program.routines {
                 self.diagnostics.extend(super::parameter_homes::verify_storage_with_address_control(program, routine, stage, &addresses));
-                if self.phase != MirPhase::PreMaterialization && (self.bindings_ready
-                    || !program.runtime_helpers.iter().any(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred))) {
+                if check_residence {
                     self.diagnostics.extend(super::parameter_homes::verify_residence(routine, calls.as_mut(), Some(&addresses)));
                 }
             }
@@ -339,6 +353,18 @@ impl MirVerifier<'_> {
 
     fn verify_global_init(&mut self, global: &MirGlobal, init: &MirGlobalInit) {
         match init {
+            MirGlobalInit::Placed { image, descriptor, address } => {
+                self.verify_data_image(&format!("placed g{}", global.id.0), image);
+                let storage = if *descriptor {
+                    matches!(global.backing, super::ir::MirGlobalBacking::Ordinary { .. }) && global.storage_size == 4
+                } else {
+                    global.backing == super::ir::MirGlobalBacking::Absolute(*address)
+                        && usize::from(global.storage_size) == image.bytes.len()
+                };
+                if !storage || image.bytes.is_empty() || usize::from(*address) + image.bytes.len() > 65536 {
+                    self.diagnostics.push(MirDiagnostic::routine("globals", "invalid placed image or descriptor"));
+                }
+            }
             MirGlobalInit::Bytes {
                 image,
                 zero_fill,
@@ -720,7 +746,20 @@ impl MirVerifier<'_> {
         let Ok(cfg) = MirCfg::from_routine(routine) else {
             return;
         };
-        for (site, home) in MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads() {
+        let missing = if matches!(option_env!("ACTIONC_PRIVATE_READS"), None | Some("private")) {
+            let reads = super::analysis::private_reads::undefined_private_reads(routine, &cfg);
+            #[cfg(test)]
+            assert_eq!(
+                reads,
+                MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads(),
+                "private reads in {} during {:?}",
+                routine.name, self.phase
+            );
+            reads
+        } else {
+            MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads()
+        };
+        for (site, home) in missing {
             let block = &routine.blocks[cfg.block_index(site.block()).expect("verified CFG site")];
             let point = match site {
                 MirSite::Op { op_index, .. } => format!("op {op_index}"),
@@ -1202,6 +1241,20 @@ impl MirVerifier<'_> {
             MirOp::Load { dst, src, width } => {
                 self.verify_pre_emission_width(routine, block, *width);
                 self.verify_def(routine, block, dst);
+                if let MirDef::Reg(reg @ (MirReg::X | MirReg::Y)) = dst {
+                    let legal = match src {
+                        MirAddr::AbsoluteIndexedX { .. } => *reg == MirReg::Y && *width == MirWidth::Byte,
+                        MirAddr::AbsoluteIndexedY { .. } => *reg == MirReg::X && *width == MirWidth::Byte,
+                        _ => true,
+                    };
+                    if !legal {
+                        self.diagnostics.push(MirDiagnostic::block(
+                            &routine.name,
+                            block,
+                            "indexed register load requires LDX absolute,Y or LDY absolute,X",
+                        ));
+                    }
+                }
                 self.verify_addr(routine, block, src, static_ids, global_ids, routine_ids);
             }
             MirOp::Store { dst, src, width } => {
@@ -2408,12 +2461,26 @@ impl MirVerifier<'_> {
                         "volatile byte read requires a source-fixed address"));
                 }
             }
-            MirOp::WriteVolatileByte { destination } => {
-                if !super::analysis::known_callees::fixed_storage_address(self.program, destination)
-                    .is_some_and(|address| address < 0x100)
-                {
-                    self.diagnostics.push(MirDiagnostic::block(&routine.name, block,
-                        "volatile byte write requires a source-fixed zero-page destination"));
+            MirOp::WriteVolatileByte { destination, source } => {
+                let address = super::analysis::known_callees::fixed_storage_address(
+                    self.program, destination,
+                );
+                let post_home = matches!(
+                    self.phase,
+                    MirPhase::PostHome | MirPhase::PostMaterialization | MirPhase::PreEmission
+                );
+                if address.is_none() {
+                    self.diagnostics.push(MirDiagnostic::block(
+                        &routine.name,
+                        block,
+                        "volatile byte write requires a source-fixed destination",
+                    ));
+                } else if *source != MirReg::A && (!post_home || address.is_some_and(|a| a < 0x100)) {
+                    self.diagnostics.push(MirDiagnostic::block(
+                        &routine.name,
+                        block,
+                        "volatile index-register store requires a post-home absolute destination",
+                    ));
                 }
             }
             MirOp::PackedRealCompare { .. } | MirOp::Barrier { .. } => {}
@@ -3817,6 +3884,42 @@ mod tests {
             assert!(!check(0xFF, op, None, MirCarryOut::Ignore));
             assert!(!check(0xFE, op, Some(MirCarryIn::Clear), MirCarryOut::Ignore));
             assert!(!check(0xFE, op, None, MirCarryOut::Produce));
+        }
+    }
+
+    #[test]
+    fn indexed_register_loads_and_ordered_stores_require_native_register_pairs() {
+        let check = |operation, phase| {
+            let block = block_with_ops(
+                MirBlockId(0),
+                "entry",
+                vec![operation],
+                MirTerminator::Return,
+            );
+            let program = program_with_routines(vec![routine(RoutineId(0), "Main", vec![block])]);
+            verify_program(&program, phase).is_ok()
+        };
+        for reg in [MirReg::X, MirReg::Y] {
+            for index in [MirReg::X, MirReg::Y] {
+                let base = MirMem::Absolute(0x50ff);
+                let op = MirOp::Load {
+                    dst: MirDef::Reg(reg),
+                    src: if index == MirReg::X {
+                        MirAddr::AbsoluteIndexedX { base }
+                    } else {
+                        MirAddr::AbsoluteIndexedY { base }
+                    },
+                    width: MirWidth::Byte,
+                };
+                assert_eq!(check(op, MirPhase::PreEmission), reg != index);
+            }
+            let store = |a| MirOp::WriteVolatileByte {
+                destination: MirMem::Absolute(a),
+                source: reg,
+            };
+            assert!(check(store(0x600), MirPhase::PreEmission));
+            assert!(!check(store(0x80), MirPhase::PreEmission));
+            assert!(!check(store(0x600), MirPhase::PreMaterialization));
         }
     }
 

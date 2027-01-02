@@ -30,6 +30,15 @@ impl IrBuilder<'_> {
             // argument captures/result validation and the complete-result ABI.
             return self.initialize_aggregate_value(scope, destination, value);
         }
+        if call && self.aggregate_requires_validation(&destination.ty) {
+            // A routine-static LET has a fixed destination even on re-entry.
+            // Keep the callee's result private until all checks succeed, then
+            // publish it directly without saving and reloading the LET address.
+            let capture = self.private_value_place(scope, destination.ty.clone(), value.span);
+            let mut result = self.initialize_aggregate_value(scope, capture.clone(), value);
+            result.push(self.copy_value(destination, capture, span));
+            return result;
+        }
         if !constructor && !call && self.ordinary_initializer_place(scope, value) {
             let source = self.lower_lvalue(scope, value);
             // Checked snapshots validate before publication, including when a
@@ -40,7 +49,7 @@ impl IrBuilder<'_> {
             return result;
         }
         // Unknown backing, pointer/index accesses, volatile reads, possible
-        // faults and routine-static calls retain the existing staged/checking
+        // faults and other routine-static calls retain the existing staged/checking
         // paths. In particular, freshness does not establish global no-alias.
         if self.aggregate_requires_validation(&destination.ty) || call {
             self.lower_checked_aggregate_assignment(scope, destination, value, span)
@@ -68,7 +77,7 @@ impl IrBuilder<'_> {
                 });
         }
         if self.model.enums.member_values.contains_key(&site)
-            || self.model.layout_query_value(scope, expr.span).is_some()
+            || self.model.intrinsic_value(scope, expr.span).is_some()
         {
             return true;
         }

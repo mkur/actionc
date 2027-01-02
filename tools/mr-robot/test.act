@@ -8,7 +8,8 @@ BYTE index,result
 BYTE command,previous,x,y
 PLAY.TickInput input
 
-PROC Done()
+; The host waits at this entry after every command. Keep the call visible.
+PROC Done=*()
 RETURN
 
 PROC Main()

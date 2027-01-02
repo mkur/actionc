@@ -1,0 +1,75 @@
+MODULE TYPED_READER
+USE ATARI.CIO
+USE SYS
+
+STRING path="D:BLOCK.BIN",otherPath="D:OTHER.BIN"
+CIO.Reader input,other
+BYTE ARRAY buffer(64)
+BYTE ARRAY bytes(16)=$0800
+PROC Finished=$07F0()
+
+PROC Report(CIO.ReadError reason)
+  CASE reason OF
+    WHEN CIO.ReadError.END_OF_FILE THEN SYS.PrintE("EOF")
+    WHEN CIO.ReadError.ERROR(status) THEN SYS.PrintBE(status)
+  ESAC
+RETURN
+
+PROC Copy()
+  ON CIO.ReadError(reason)
+    BEGIN
+      Report(reason)
+      RETURN
+    END
+  bytes(0)=CIO.NextByte(@input)?
+  bytes(12)=CIO.NextByte(@other)?
+  CIO.SkipExact(@input,60)?
+  CIO.ReadExact(@input,@bytes(1),5)?
+  CIO.SkipExact(@input,188)?
+  CIO.ReadExact(@input,@bytes(6),5)?
+  ; $88 is the next data byte.
+  IF CIO.NextByte(@input)?#$88 THEN SYS.PrintE("Incorrect byte") FI
+  bytes(11)=CIO.NextByte(@input)?
+  CIO.ReadExact(@input,@bytes(15),0)?
+  CIO.SkipExact(@input,0)?
+  bytes(15)=CIO.NextByte(@input)?
+  SYS.PrintE("Unexpected success")
+RETURN
+
+CIO.ReadStatus FUNC ReadTail()
+  CIO.ReadExact(@other,@bytes(13),3)?
+RETURN(CIO.ReadStatus.OK)
+
+PROC Main()
+  ON BYTE(status)
+    BEGIN
+      SYS.PrintBE(status)
+      Finished()
+      RETURN
+    END
+
+  CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
+  LET closed=CIO.NextByte(@input)
+  CIO.Open(2,path,CIO.READ_ONLY,0)?
+  CIO.Open(3,otherPath,CIO.READ_ONLY,0)?
+  CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
+  CIO.InitReader(@other,3,0,0)
+  ; The previous failure must survive reader reinitialization.
+  CASE closed OF
+    WHEN CIO.ReadValue<BYTE>.ERROR(reason) THEN Report(reason)
+    WHEN CIO.ReadValue<BYTE>.OK(b) THEN SYS.PrintBE(b)
+  ESAC
+  Copy()
+  CASE CIO.SkipExact(@input,1) OF
+    WHEN CIO.ReadStatus.ERROR(reason) THEN Report(reason)
+    WHEN CIO.ReadStatus.OK THEN SYS.PrintE("Unexpected skip")
+  ESAC
+  CASE ReadTail() OF
+    WHEN CIO.ReadStatus.ERROR(reason) THEN Report(reason)
+    WHEN CIO.ReadStatus.OK THEN SYS.PrintE("Unexpected read")
+  ESAC
+  CIO.Close(2)?
+  CIO.Close(3)?
+  Finished()
+RETURN
+ENDMODULE

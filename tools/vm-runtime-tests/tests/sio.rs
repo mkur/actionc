@@ -80,7 +80,7 @@ fn images(text: &str, include_raw: bool, crlf_copy: bool) -> Vec<(String, Runtim
         "exercise the intended module provider"
     );
     let mut images = Vec::new();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let compiled = compile_file(
                 source.main(),
@@ -400,7 +400,7 @@ ENDMODULE
     )
 }
 
-#[test]
+#[atari_test::case]
 fn sio_marshals_all_directions_and_preserves_effects_and_result_values() {
     let mut initial: Vec<u8> = (0..512).map(|i| (i as u8).wrapping_mul(37)).collect();
     initial[..256].fill(0);
@@ -485,7 +485,7 @@ fn sio_marshals_all_directions_and_preserves_effects_and_result_values() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sio_preserves_every_status_byte_and_only_one_is_success() {
     let source = format!(
         "{PRELUDE}{}",
@@ -528,7 +528,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn invalid_transfer_tags_fault_before_touching_the_dcb_or_calling_sio() {
     for tag in [0, 255] {
         let source = format!(

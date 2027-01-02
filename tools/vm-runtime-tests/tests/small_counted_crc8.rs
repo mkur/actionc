@@ -7,7 +7,7 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-#[test]
+#[atari_test::case]
 fn unrolled_carry_driven_crc8_retains_source_semantics() {
     let fixture = repository_root().join("fixtures/runtime/small_counted_crc8.act");
     let compiled = compile_file(

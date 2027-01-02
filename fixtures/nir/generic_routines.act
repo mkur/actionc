@@ -1,0 +1,13 @@
+BYTE first=$0600,last=$0603
+CARD wide=$0601
+PROC Done=$07F0()
+
+T FUNC Identity<T>(T value)
+RETURN(value)
+
+PROC Main()
+  first=Identity::<BYTE>($FE)
+  wide=Identity::<CARD>($4567)
+  last=Identity::<BYTE>(9)
+  Done()
+RETURN

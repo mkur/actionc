@@ -33,9 +33,9 @@ fn generated(runtime: Runtime) -> (MirProgram, usize) {
     (p, i)
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_binding_requires_exact_frame_position_and_canonical_effects() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (mut p, i) = generated(runtime);
         p.runtime_helpers
             .retain(|d| d.helper != MirRuntimeHelper::SArgs);
@@ -76,9 +76,9 @@ fn sargs_binding_requires_exact_frame_position_and_canonical_effects() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_generated_entry_has_a_relocated_copy_and_no_descriptor() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (p, i) = generated(runtime);
         for origin in [0x3000, 0x41c7] {
             let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
@@ -124,9 +124,12 @@ fn check_proof(p: MirProgram) -> Result<(), &'static str> {
     proof::check(input.program(), &map, &t)
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_capture_depends_on_scratch_and_stack_but_not_the_error_vector() {
     for (rt, vector) in [(Runtime::Standalone, "$0B"), (Runtime::ActionCart, "$04CC")] {
+        if atari_test::standalone_only!() && rt != Runtime::Standalone {
+            continue;
+        }
         assert_eq!(check_proof(program(SOURCE, rt)), Ok(()));
         let install = format!(
             "BYTE vector={vector}\n{}",
@@ -142,7 +145,7 @@ fn sargs_capture_depends_on_scratch_and_stack_but_not_the_error_vector() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_scratch_proof_respects_the_canonical_fpp_workspace() {
     use crate::mir6502::late_cleanup::{row_reads::RowReads, scratch_read_aliases};
 
@@ -185,7 +188,7 @@ fn sargs_scratch_proof_respects_the_canonical_fpp_workspace() {
     assert_eq!(check(lookalike, &[0x82]), Err("opaque-call"));
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_scratch_overwrite_must_reach_the_join_on_both_paths() {
     let runtime = Runtime::Standalone;
     // Isolate the reaching-definition query from instruction selection.
@@ -241,7 +244,7 @@ fn sargs_scratch_overwrite_must_reach_the_join_on_both_paths() {
     assert_eq!(check(&p), Err("incoming-read"));
 }
 
-#[test]
+#[atari_test::case]
 fn sargs_binding_controls_each_call_payload_independently() {
     let source = "BYTE out=$900
 PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN

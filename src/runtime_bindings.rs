@@ -215,7 +215,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn binding_inventory_validation_rejects_missing_extra_and_wrong_kind_entries() {
         let interface = sys_interface_binding_keys().expect("SYS interface");
         let first = interface.iter().next().expect("non-empty SYS interface");

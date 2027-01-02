@@ -410,7 +410,7 @@ PROC Main() Work(12) RETURN";
         check(&changed, false);
     }
 
-    #[test]
+    #[atari_test::case]
     fn reviewed_block_protects_its_operands_and_numeric_buffer_on_both_runtimes() {
         let source = authenticate(CONTROL);
         for text in [source.clone(), source.replace('\n', "\r\n")] {
@@ -424,10 +424,7 @@ PROC Main() Work(12) RETURN";
             let addresses = ObjectAddressControl::for_home_placement(&p);
             assert!(!addresses.compiler_controls_address(routine.id, &pointer.0));
             assert!(super::super::native_numeric_observations(&p).contains(&(0xe0, 4)));
-            for runtime in [
-                crate::runtime::Runtime::ActionCart,
-                crate::runtime::Runtime::Standalone,
-            ] {
+            for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                 let config = mir6502::Mir6502Config {
                     enable_small_leaf_inlining: false,
                     ..mir6502::Mir6502Config::optimized()
@@ -490,7 +487,7 @@ PROC Main() Work(12) RETURN";
         mir6502::lower_program(&optimized).unwrap()
     }
 
-    #[test]
+    #[atari_test::case]
     fn toolkit_move_separates_register_inputs_from_physical_buffer_observations() {
         use crate::runtime::Runtime;
         let p = toolkit_demo("PMG.DM2");
@@ -500,7 +497,7 @@ PROC Main() Work(12) RETURN";
             enable_parameter_home_selection: false,
             ..mir6502::Mir6502Config::optimized()
         };
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let selected = mir6502::materialize_program_with_origin_and_runtime(
                 p.clone(), &config, 0x3000, runtime,
             ).unwrap();

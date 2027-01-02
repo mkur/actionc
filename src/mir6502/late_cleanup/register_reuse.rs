@@ -25,11 +25,12 @@ pub(super) struct ReuseStats {
 }
 
 pub(super) fn apply(
+    source: Option<&RewriteInput<'_>>,
     program: &mut MirProgram,
     memory: Option<&MirPhysicalMemory>,
     trace: &Trace,
 ) -> Result<ReuseStats, Declined> {
-    let known = MirKnownCalleeSummaries::analyze_for_rewriting(program);
+    let known = cleanup_summaries(source, program);
     let mut stats = ReuseStats::default();
     for routine in &mut program.routines {
         if !routine
@@ -346,7 +347,7 @@ mod tests {
         super::super::tests::assert_closed_attempts(&events);
         let mut again = selected.clone();
         assert_eq!(
-            apply(&mut again, None, &Trace::disabled())
+            apply(None, &mut again, None, &Trace::disabled())
                 .unwrap()
                 .expanded_operations,
             0
@@ -425,7 +426,7 @@ mod tests {
         let mut p = program(vec![operation(MirBinaryOp::Add, 0)]);
         let old = p.clone();
         assert_eq!(
-            apply(&mut p, None, &Trace::disabled())
+            apply(None, &mut p, None, &Trace::disabled())
                 .unwrap()
                 .expanded_operations,
             0

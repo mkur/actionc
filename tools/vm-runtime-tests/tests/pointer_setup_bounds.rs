@@ -8,11 +8,11 @@ use actionc_vm::{BusAccess, RunRequest, StopReason, VmRunner};
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn pointer_setup_preserves_both_indirect_reads_across_origins_runtimes_and_line_endings() {
     let lf =
         include_str!("../../../fixtures/runtime/pointer_setup_bounds.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for text in [lf.clone(), lf.replace('\n', "\r\n")] {

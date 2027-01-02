@@ -529,6 +529,12 @@ pub(super) fn select(
         plan: Arc::new(plan),
         proof: Arc::clone(proof),
     };
+    use super::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Sharing);
+    if !trace.permit(|| Proposal::routines(Edit::Sharing, &control.program,
+        control.program.routines.iter().map(|r| r.id).collect())) {
+        return (control, None);
+    }
     trace.count("branch_sharing_trials", 1);
     let attempt = trace.child("branch-sharing", "grouped-finalization");
     let result = super::finalize_image(

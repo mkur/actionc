@@ -16,11 +16,16 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+fn available_lanes() -> String {
+    include_str!("../fixtures/runtime/parameter_argument_handoff_available.act")
+        .replace("\r\n", "\n")
+}
+
+#[atari_test::case]
 fn wrapper_controls_have_stable_artifacts_and_real_callers() {
     let lf =
         include_str!("../fixtures/runtime/parameter_argument_handoff.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut expected: Option<actionc::codegen::CodegenOutput> = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -68,8 +73,7 @@ fn wrapper_controls_have_stable_artifacts_and_real_callers() {
 
 #[test]
 fn explicit_source_storage_keeps_its_zero_page_address() {
-    let source =
-        include_str!("../fixtures/runtime/parameter_argument_handoff.act").replace("\r\n", "\n");
+    let source = available_lanes();
     let source = format!("BYTE reserved=$A2\n{source}");
     for source in [source.clone(), source.replace('\n', "\r\n")] {
         let output = mir6502::generate_output_with_config_and_runtime(
@@ -130,15 +134,16 @@ fn gated_no_candidate_adds_no_compiler_work() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_handoff_saves_bytes_and_preserves_fallback_shapes() {
-    let source =
-        include_str!("../fixtures/runtime/parameter_argument_handoff.act").replace("\r\n", "\n");
+    let source = available_lanes();
     let n = nir(&source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for inline in [false, true] {
                 let mut config = Mir6502Config {
+                    // Keep the separate placement trials with either inlining setting.
+                    enable_placement_consolidation: false,
                     enable_small_leaf_inlining: inline,
                     enable_parameter_argument_handoff: false,
                     ..Mir6502Config::optimized()
@@ -158,7 +163,7 @@ fn direct_handoff_saves_bytes_and_preserves_fallback_shapes() {
                     mir6502::generate_output_with_config_and_runtime(&n, origin, &config, runtime)
                         .unwrap()
                 );
-                for name in ["Mutated", "AfterCall", "Twice", "Exposed", "ExtraEntry"] {
+                for name in ["Mutated", "AfterCall", "Twice", "Exposed", "Swapped"] {
                     let a = old
                         .map
                         .routine_ranges
@@ -283,9 +288,7 @@ fn handoff_mads_listings_reconstruct_and_relocate_with_lf_and_crlf() {
 fn optimized_default_and_parent_gates_apply_to_productive_wrappers() {
     assert!(Mir6502Config::optimized().enable_parameter_argument_handoff);
     assert!(!Mir6502Config::default().enable_parameter_argument_handoff);
-    let n = nir(
-        &include_str!("../fixtures/runtime/parameter_argument_handoff.act").replace("\r\n", "\n"),
-    );
+    let n = nir(&available_lanes());
     for (peepholes, homes) in [(true, false), (false, true)] {
         let mut config = Mir6502Config {
             enable_peepholes: peepholes,
@@ -317,16 +320,18 @@ fn optimized_default_and_parent_gates_apply_to_productive_wrappers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordinary_action_capture_saves_final_bytes_and_cross_newline_artifacts() {
     let lf = include_str!("../fixtures/runtime/callee_entry_capture.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for inline in [false, true] {
                 let mut expected: Option<actionc::codegen::CodegenOutput> = None;
                 for source in [lf.clone(), lf.replace('\n', "\r\n")] {
                     let n = nir(&source);
                     let config = Mir6502Config {
+                        // Keep the separate placement trials with either inlining setting.
+                        enable_placement_consolidation: false,
                         enable_small_leaf_inlining: inline,
                         ..Mir6502Config::optimized()
                     };
@@ -378,20 +383,41 @@ fn ordinary_action_capture_saves_final_bytes_and_cross_newline_artifacts() {
     }
 }
 
-#[test]
-fn reviewed_copy_can_use_its_abi_scratch_but_observes_numeric_destinations() {
-    let source = include_str!("../fixtures/runtime/parameter_argument_handoff.act")
-        .replace("\r\n", "\n");
-    for (destination, accepts) in [("$7000", true), ("$00A2", false)] {
-        let n = nir(&source.replace("CopyCounted($7000", &format!("CopyCounted({destination}")));
-        let mut trace = Mir6502Trace::default();
-        mir6502::generate_output_with_trace(&n, 0x3000, &Mir6502Config {
-            enable_small_leaf_inlining: false, ..Mir6502Config::optimized()
-        }, Runtime::ActionCart, &mut trace).unwrap();
-        let result = trace.events().into_iter().find(|e| e.kind == "parameter-argument-handoff-result").unwrap();
-        assert_eq!(result.data["accepted"], accepts, "{:?}", result.data);
-        if !accepts {
-            assert!(result.data["diagnostics"].as_str().unwrap().contains("numeric buffer observation"));
+#[atari_test::case]
+fn numeric_pointer_read_reserves_its_lane_before_handoff() {
+    let source = available_lanes();
+    for runtime in atari_test::runtimes!(Runtime) {
+        for (address, eligible) in [("$7500", true), ("$00A2", false)] {
+            let n = nir(&source.replace("$7500", address));
+            let mut trace = Mir6502Trace::default();
+            let out = mir6502::generate_output_with_trace(
+                &n,
+                0x3000,
+                &Mir6502Config {
+                    enable_small_leaf_inlining: false,
+                    ..Mir6502Config::optimized()
+                },
+                runtime,
+                &mut trace,
+            )
+            .unwrap();
+            let result = trace
+                .events()
+                .into_iter()
+                .find(|e| e.kind == "parameter-argument-handoff-result")
+                .unwrap();
+            assert_eq!(result.data["accepted"], true);
+            let changes = result.data["routine_cost_changes"].as_array().unwrap();
+            let changed = |name: &str| changes.iter().any(|c| c["routine"] == name);
+            // The pointer needs $A2, while ForwardWords keeps that byte in Y.
+            assert_eq!(changed("CopyCounted"), eligible, "{changes:?}");
+            assert!(changed("ForwardWords"));
+            if !eligible {
+                assert!(out.map.storage_symbols.iter().all(|s| {
+                    s.scope != actionc::codegen::CodegenSymbolScope::Routine("CopyCounted".into())
+                        || !(s.address..s.address + s.size).contains(&0xa2)
+                }));
+            }
         }
     }
 }

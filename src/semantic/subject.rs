@@ -23,11 +23,11 @@ pub struct SemExpr {
 }
 
 impl SemExpr {
-    /// Layout queries have already become literals; only evaluated selections
-    /// prohibit use as static storage metadata.
+    /// A selection or checked result may introduce control flow. Static
+    /// storage metadata must never evaluate either form.
     pub(super) fn contains_runtime_selection(&self) -> bool {
         match &self.kind {
-            SemExprKind::Selection { .. } => true,
+            SemExprKind::Check(_) | SemExprKind::Selection { .. } => true,
             SemExprKind::Load(place) | SemExprKind::AddressOf(place) => place.any_place(&|place| match &place.kind {
                 SemPlaceKind::Index { index, .. } => index.contains_runtime_selection(),
                 SemPlaceKind::MultiIndex { coordinates, .. } => coordinates.iter().any(SemExpr::contains_runtime_selection),
@@ -35,7 +35,8 @@ impl SemExpr {
                 _ => false,
             }),
             SemExprKind::Cast { expr, .. } | SemExprKind::Unary { expr, .. } => expr.contains_runtime_selection(),
-            SemExprKind::Binary { left, right, .. } => left.contains_runtime_selection() || right.contains_runtime_selection(),
+            SemExprKind::Trig256 { phase: left, amplitude: right, .. }
+            | SemExprKind::Binary { left, right, .. } => left.contains_runtime_selection() || right.contains_runtime_selection(),
             SemExprKind::Call { callee, args } => {
                 matches!(&callee.kind, SemCallableKind::FunctionValue(value) if value.contains_runtime_selection())
                     || args.iter().any(Self::contains_runtime_selection)
@@ -51,8 +52,10 @@ impl SemExpr {
     pub(super) fn any_place(&self, predicate: &impl Fn(&SemPlace) -> bool) -> bool {
         match &self.kind {
             SemExprKind::Load(place) | SemExprKind::AddressOf(place) => place.any_place(predicate),
-            SemExprKind::Cast { expr, .. } | SemExprKind::Unary { expr, .. } => expr.any_place(predicate),
-            SemExprKind::Binary { left, right, .. } => left.any_place(predicate) || right.any_place(predicate),
+            SemExprKind::Check(expr) | SemExprKind::Cast { expr, .. }
+            | SemExprKind::Unary { expr, .. } => expr.any_place(predicate),
+            SemExprKind::Trig256 { phase: left, amplitude: right, .. }
+            | SemExprKind::Binary { left, right, .. } => left.any_place(predicate) || right.any_place(predicate),
             SemExprKind::Call { callee, args } => {
                 matches!(&callee.kind, SemCallableKind::FunctionValue(value) if value.any_place(predicate))
                     || args.iter().any(|value| value.any_place(predicate))
@@ -67,6 +70,7 @@ impl SemExpr {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SemExprKind {
+    Check(Box<SemExpr>),
     Selection { expressions: Vec<SemExpr> },
     VariantConstructor { constructor: super::VariantConstructorId, args: Vec<SemExpr> },
     Literal(SemLiteral),
@@ -81,6 +85,11 @@ pub enum SemExprKind {
     Unary {
         op: UnaryOp,
         expr: Box<SemExpr>,
+    },
+    Trig256 {
+        op: super::Trig256,
+        phase: Box<SemExpr>,
+        amplitude: Box<SemExpr>,
     },
     Binary {
         op: BinaryOp,

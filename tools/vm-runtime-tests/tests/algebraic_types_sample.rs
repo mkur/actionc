@@ -3,7 +3,7 @@ mod support;
 
 const SAMPLE: &str = include_str!("../../../samples/algebraic-types.act");
 
-#[test]
+#[atari_test::case]
 fn algebraic_types_sample_matches_documented_output_in_every_atari_lane() {
     let capture = "CARD ARRAY captured=$600 BYTE count=$620\nPROC Capture(CARD value) captured(count)=value count==+1 RETURN\n";
     let source = SAMPLE

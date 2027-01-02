@@ -69,8 +69,8 @@ two operations that today call each other.
 The selected state owns the resolved pre-home MIR, the exact settings
 for core lowering, the resulting [prepared program](../src/mir6502/preparation.rs),
 its checkpoint if still valid, and any measurement of that exact result.
-Keep accepted helper order, resource charges, outstanding safety checks
-and report data with this state. The original source, the checkpoint
+Keep resource charges, outstanding safety checks and report data with
+this state. The original source, the checkpoint
 after preparation and the lowered program serve different consumers.
 Never reconstruct one by reversing transformations on another.
 
@@ -126,10 +126,12 @@ back to it on a rejected trial would remove the bound.
 
 ### A conflict between copy forwarding and scalar captures
 
-Expanding a nonvolatile aggregate copy to pointer stores can invalidate
-the proof that all reads are named. Check for an actual pending scalar
-opportunity that needs this proof. In that case retain the qualified
-copy result while evaluating the scalar batch against the same input.
+A guarded copy freezes the bodies it changes. Check whether any of those
+routines contains an enabled scalar capture. A pointer store can also
+invalidate the proof that all reads are named, even in a different routine.
+Check for pending scalar stores whose removal needs that proof. In either
+case retain the qualified copy result while evaluating the scalar batch
+against the same input.
 Keep the smaller measured image. A tie favors the earlier copy. Each
 proposal still has to pass its own gates. Discard the losing report,
 witnesses and routine entries. No extra core evaluation or retry is
@@ -139,15 +141,14 @@ allowed. This is the only competing pair in this schedule.
 
 Retain the [leaf eligibility, ordering, growth limits and trial counts](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining).
 Keep requested groups first. Each policy has 16 slots, including
-applicable helper placement alternatives. Retain the current accounting
-for estimated declines. A rejected expansion charges no growth.
+estimated declines. A rejected expansion charges no growth.
 
 The baseline already belongs to the driver. Expand one caller group,
 verify the typed arguments, results and helper correspondence and send
 the edited input to **one** evaluation. Use the existing emitted path
-comparison, including retained leaf bodies, other routines, branch pages
-and helper relocation. A helper order alternative that needs only a new
-layout consumes its existing slot and never reruns core selection.
+comparison, including retained leaf bodies, other routines and helper
+correspondence. Charge two or three cycles by relative branch direction.
+Preserve the routine order and price the linked proposal once.
 
 Keep the existing automatic growth filter. A further cheap rejection is
 worth testing only where an optimistic bound on removable work, including
@@ -294,8 +295,9 @@ No routine result carries physical authorization, a placement checkpoint,
 an emission, branch distances or a proof that a previous winner remains
 profitable. A new origin or layout requires fresh evidence at the
 existing owner. [Early leaf loop selection](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
-eliminates the `PublishSlot` fallback separately. Allocation inside effect
-classification remains a separate investigation.
+eliminates the `PublishSlot` fallback separately. The
+[compiler performance refactor](MIR6502_COMPILER_PERFORMANCE_REFACTOR.md)
+covers allocation inside effect classification and reuse of analysis facts.
 
 ### Ownership and memory
 

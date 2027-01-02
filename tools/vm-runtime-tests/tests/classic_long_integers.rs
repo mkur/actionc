@@ -29,7 +29,7 @@ fn check_profiles(
             .unwrap();
     let semir = actionc::semantic::ir::lower_program(&ast, &model);
     for &profile in profiles {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output =
                 generate_semir_profile_at_origin_with_runtime(&semir, 0x3000, profile, runtime)
                     .unwrap_or_else(|errors| panic!("{profile:?}/{runtime:?}: {errors:?}"));
@@ -100,7 +100,7 @@ fn word(page: &mut [u8], offset: usize, value: u32) {
     page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
 }
 
-#[test]
+#[atari_test::case]
 fn classic_long_arithmetic_casts_and_comparisons_keep_all_bytes() {
     let source = r#"
 LONGCARD a=$6E0,b=$6E4
@@ -189,7 +189,7 @@ RETURN
     });
 }
 
-#[test]
+#[atari_test::case]
 fn classic_long_calls_stage_all_bytes_and_preserve_nested_results() {
     let source = |body: &str| {
         format!(
@@ -218,7 +218,7 @@ RETURN
         actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
             .unwrap();
     let semir = actionc::semantic::ir::lower_program(&ast, &model);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let errors = generate_semir_profile_at_origin_with_runtime(
             &semir,
             0x3000,
@@ -254,7 +254,7 @@ RETURN
     check_profiles(&nested, &[CodegenProfile::Modern], &inputs, expected);
 }
 
-#[test]
+#[atari_test::case]
 fn classic_long_compounds_capture_places_and_read_after_rhs_effects() {
     check(
         r#"
@@ -290,7 +290,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn classic_long_case_guards_and_indirect_targets_preserve_call_order() {
     check(
         r#"
@@ -341,7 +341,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn classic_long_for_preserves_unsigned_high_bit_step_direction() {
     check(
         r#"
@@ -363,7 +363,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn classic_long_nested_calls_extend_narrow_values_after_scratch_reuse() {
     let source = r#"
 LONGCARD a=$6E0,b=$6E4

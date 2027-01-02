@@ -396,7 +396,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         else {
             return Ok(input);
         };
-        let source = RewriteInput::new(baseline);
+        let source = RewriteInput::late(&input, trace);
         let Some((proposed, mut stats, affected)) =
             apply_traced(&source, &physical, eligible, trace)
         else {

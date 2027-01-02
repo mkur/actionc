@@ -34,11 +34,11 @@ impl VmRunHooks for ChangeSource {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_staging_retains_the_capture_when_its_source_changes_during_setup() {
     let text =
         include_str!("../../../../fixtures/runtime/argument_staging.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for enabled in [false, true] {
                 for crlf in [false, true] {
@@ -114,7 +114,7 @@ impl VmRunHooks for ReadAlias {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_staging_keeps_source_and_abi_memory_observable_through_a_callee_pointer() {
     // These bytes belong to this program, so neither allocation nor cleanup
     // may treat them as compiler-private merely because they are in its ZP pool.
@@ -122,7 +122,7 @@ fn argument_staging_keeps_source_and_abi_memory_observable_through_a_callee_poin
         PROC Capture(CARD first,second BYTE tag)\nBYTE POINTER p\n\
           observedFirst=first observedSecond=second observedTag=tag\np=second observedByte=p^\nRETURN\n\
         PROC Forward(CARD first,second BYTE tag)\nCapture(first+1,second,tag)\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for crlf in [false, true] {
                 let source = if crlf {

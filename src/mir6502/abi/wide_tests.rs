@@ -73,12 +73,12 @@ LONGCARD out PROC Main() out=Mix(3,$12345678,5) RETURN");
     assert!(argument_lanes(97).is_none());
 }
 
-#[test]
+#[atari_test::case]
 fn wide_result_layout_survives_expansion_and_rejects_missing_high_declarations() {
     let source = "LONGCARD FUNC Echo(LONGCARD value) RETURN(value)
 CARD low LONGCARD full
 PROC Main() full=Echo($12345678) low=CARD(Echo($87654321)) Echo(0) RETURN";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for p in [lower(source), materialize(source, runtime)] {
             let r = routine(&p,"Echo");
             let calls: Vec<_> = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
@@ -102,7 +102,7 @@ PROC Main() full=Echo($12345678) low=CARD(Echo($87654321)) Echo(0) RETURN";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_entries_compose_direct_and_sargs_captures_and_preservation() {
     use crate::mir6502::analysis::known_callees::{MirAcyclicEntryAnalysis, MirCalleeEntryStage};
     use crate::mir6502::parameter_homes::ResidenceCalls;
@@ -113,7 +113,7 @@ LONGINT FUNC Shifted(BYTE tag LONGINT value) RETURN(value+LONGINT(tag))
 PROC Middle() result=Echo($12345678) result=LONGCARD(Shifted(1,-2)) RETURN
 BYTE FUNC Hold(BYTE keep) Middle() RETURN(keep)
 PROC Main() RETURN";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = materialize(source,runtime);
         let mut entries = MirAcyclicEntryAnalysis::new(&p);
         for (name, fixed) in [("Echo", BTreeSet::from([0xa3])),("Shifted",BTreeSet::from([0xa3,0xa4]))] {

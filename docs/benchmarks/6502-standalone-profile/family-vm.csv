@@ -1,0 +1,13 @@
+case,policy,passed,panels,swap,copy,play,draw
+tn-standalone,full,True,639458,874/874,35791/234339,,
+robot-full,full,True,,,,3669,9206
+tn-standalone,captured,True,638658,874/874,35791/234339,,
+tn-standalone,register,True,639384,874/874,35811/234447,,
+tn-standalone,pointer,True,700386,874/874,38398/249267,,
+tn-standalone,cleanup,True,669006,874/874,36743/239284,,
+robot-full,inline,True,,,,3669,9206
+robot-full,motion,True,,,,3669,9206
+robot-full,scalar,True,,,,3669,9206
+robot-full,captured,True,,,,3669,9206
+robot-full,record,True,,,,4256,9649
+robot-full,cleanup,True,,,,3699,9236

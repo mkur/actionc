@@ -1,11 +1,51 @@
 //! Conditions shared by the initial trial and subsequent layout replays.
 use super::*;
 use crate::mir6502::{
-    analysis::record_bases::MirPhysicalMemory,
+    analysis::{known_callees::reviewed_contract, record_bases::MirPhysicalMemory},
     late_cleanup::{row_reads::RowReads, scratch_read_aliases},
+    runtime_contracts::observations::alternate_entries,
 };
+use std::collections::BTreeSet;
 
 type Proof = Result<(), &'static str>;
+
+// The review bounds incoming reads at the declared entry. Keep the routine
+// outside the runtime provider set so explicit operands, reviewed ranges
+// and caller buffers still participate in the ordinary scratch checks.
+pub(super) fn lanes(rows: &RowReads<'_>, lanes: &[u16], trace: &Trace) -> Proof {
+    let mut reviewed = BTreeSet::new();
+    let bodies = rows.checked_bodies_with(lanes, |r, id| {
+        let result = match reviewed_contract(rows.program, r) {
+            Some(facts) if facts.physical_abi_inputs || facts.reads.is_some() => {
+                reviewed.insert(r.id);
+                Ok(())
+            }
+            Some(_) => Err("unknown-machine-reads"),
+            None if r.frame.callee_review.is_some() => Err("stale-machine-review"),
+            None => Err("opaque-machine"),
+        };
+        trace.event("sargs-machine", || {
+            serde_json::json!({
+                "owner": r.id.0, "name": r.name, "machine": id.0,
+                "lanes": lanes,
+                "outcome": result.err().unwrap_or("reviewed"),
+            })
+        });
+        result
+    })?;
+    if !reviewed.is_empty() {
+        if !reviewed.is_disjoint(&alternate_entries(rows.program)) {
+            return Err("alternate-entry");
+        }
+        if !rows.capture_stack_disjoint(&bodies) {
+            return Err("unbounded-or-stack-read");
+        }
+    }
+    for &a in lanes {
+        rows.arithmetic_lane(a, &bodies)?;
+    }
+    Ok(())
+}
 
 fn disjoint(start: u16, count: u16) -> bool {
     start >= 0xa0 + count || start.checked_add(count).is_some_and(|end| end <= 0xa0)
@@ -79,7 +119,7 @@ pub(super) fn check(p: &MirProgram, map: &MirPhysicalMemory, trace: &Trace) -> P
     }
     let aliases = scratch_read_aliases(p, map, trace);
     let reads = RowReads::new(p, map, &aliases);
-    reads.prove_lanes(&[0x82, 0x83, 0x84, 0x85])?;
+    lanes(&reads, &[0x82, 0x83, 0x84, 0x85], trace)?;
     if direct_owners(p).next().is_some() {
         direct::validate(&reads, trace)?;
     }

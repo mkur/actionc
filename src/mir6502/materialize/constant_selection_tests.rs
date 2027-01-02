@@ -191,25 +191,27 @@ fn one_measured_proposal_replays_silently_and_rollback_keeps_the_input() {
     assert_eq!(unchanged.program(), &saved);
 }
 
-#[test]
+#[atari_test::case]
 fn feature_gate_and_resumed_placement_are_independent_of_pointer_controls() {
     use crate::mir6502::{
-        analysis::constant_selection::tests::input, generate_output_with_trace, trace::Mir6502Trace,
+        analysis::constant_selection::tests::input, generate_request, trace::Mir6502Trace,
     };
     use crate::runtime::Runtime;
     let nir = input();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (loops, calls) in [(true, true), (false, true), (false, false)] {
             let compile = |enable| {
-                let mut session = Mir6502Trace::new(Default::default());
+                let session = Mir6502Trace::new(Default::default());
                 let config = Mir6502Config {
                     enable_branchless_constant_selection: enable,
                     enable_pointer_loop_retention: loops,
                     enable_pointer_call_retention: calls,
                     ..Mir6502Config::optimized()
                 };
-                let out = generate_output_with_trace(&nir, 0x3000, &config, runtime, &mut session)
-                    .unwrap();
+                // Hold resumed placement fixed. Enabling the last switch
+                // otherwise selects initial ZP placement on standalone O2.
+                let trace = session.context().output_request(runtime, false);
+                let out = generate_request(&nir, 0x3000, &config, runtime, &trace).unwrap();
                 (
                     crate::codegen::format_load_file(&out),
                     session.manifest()["work"].clone(),

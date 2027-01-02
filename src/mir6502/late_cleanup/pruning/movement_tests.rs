@@ -36,12 +36,9 @@ fn selected(p: &MirProgram, origin: u16, runtime: crate::runtime::Runtime) -> Mi
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn private_compaction_executes_every_byte_and_preserves_addresses_outside_the_home() {
-    for runtime in [
-        crate::runtime::Runtime::ActionCart,
-        crate::runtime::Runtime::Standalone,
-    ] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for origin in [0x3000, 0x41c7] {
             let p = fixture();
             let after = selected(&p, origin, runtime);

@@ -306,11 +306,15 @@ mod tests {
             .iter()
             .find(|e| e.kind == "cross-call-home-result")
             .unwrap();
-        assert!(output.executable.output.bytes.len() < before, "{:?}", result.data);
+        assert!(
+            output.executable.output.bytes.len() < before,
+            "{:?}",
+            result.data
+        );
         assert_ne!(*output.input, resume.core.checkpoint.input.program);
     }
 
-    #[test]
+    #[atari_test::case]
     fn provider_replay_rejects_a_lost_block_binding_in_either_image() {
         let config = config();
         let runtime = Runtime::Standalone;
@@ -323,7 +327,8 @@ mod tests {
         let model = crate::semantic::analyze(&ast).unwrap();
         let nir = crate::nir::optimize_program(&crate::nir::lower_program(
             &crate::semantic::ir::lower_program(&ast, &model),
-        )).unwrap();
+        ))
+        .unwrap();
         let (program, resume) =
             mir::prepare_program_for_emission(&nir, ORIGIN, &config, runtime, &trace).unwrap();
         let resume = resume.unwrap();
@@ -333,10 +338,19 @@ mod tests {
         };
         let input = leaf(&selected);
         let candidate = mir::preparation::resume_output(
-            &nir, &resume, input.clone(), &config, ORIGIN, runtime, &trace, None,
-        ).unwrap();
+            &nir,
+            &resume,
+            input.clone(),
+            &config,
+            ORIGIN,
+            runtime,
+            &trace,
+            None,
+        )
+        .unwrap();
         assert!(candidate.improves(&selected.executable));
-        physical::verify_relocation(&selected.executable, &candidate, &selected.input, &input).unwrap();
+        physical::verify_relocation(&selected.executable, &candidate, &selected.input, &input)
+            .unwrap();
         for index in 0..4 {
             let mut old = selected.executable.clone();
             let mut new = candidate.clone();
@@ -348,16 +362,29 @@ mod tests {
                 2 => &mut before,
                 _ => &mut after,
             };
-            let binding = p.routines.iter_mut().flat_map(|r| &mut r.blocks)
-                .flat_map(|b| &mut b.ops).find_map(|op| match op {
+            let binding = p
+                .routines
+                .iter_mut()
+                .flat_map(|r| &mut r.blocks)
+                .flat_map(|b| &mut b.ops)
+                .find_map(|op| match op {
                     MirOp::Call { abi, .. } if abi.library.is_some() => abi.library.take(),
                     _ => None,
                 });
             assert!(binding.is_some());
-            assert!(physical::verify_relocation(&old, &new, &before, &after).is_err(), "{index}");
+            assert!(
+                physical::verify_relocation(&old, &new, &before, &after).is_err(),
+                "{index}"
+            );
             let kept = select_trial_result(
-                SelectedPlacement { input: Arc::new(before), executable: old },
-                Arc::new(after), Ok(new), "parameter-homes", &trace,
+                SelectedPlacement {
+                    input: Arc::new(before),
+                    executable: old,
+                },
+                Arc::new(after),
+                Ok(new),
+                "parameter-homes",
+                &trace,
             );
             assert_eq!(kept.executable.output, selected.executable.output);
         }
@@ -537,4 +564,95 @@ mod tests {
         missing.costs.pop_first();
         assert!(!missing.improves(&image(10023)));
     }
+}
+
+/// Build one reservation inventory before re-entering allocation. A joint
+/// proposal must cover every leaf binding. Never splice independently colored
+/// frames or retry the staged sequence after a rejected comparison.
+pub(super) fn inventory(
+    reference: &SelectedPlacement,
+    config: &Mir6502Config,
+    core: &Mir6502Config,
+    shares: &fixed_sharing::Candidates,
+    origin: u16,
+    trace: &Trace,
+) -> Option<(MirProgram, &'static str)> {
+    let source = &reference.input;
+    let actual = &reference.executable;
+    let mut reason = "no-live-bindings";
+    let mut choice = None;
+    if config.enable_parameter_home_selection {
+        let leaf = propose_with_layout(
+            source,
+            &actual.program,
+            Some(&actual.memory),
+            config.enable_zp_home_lifetimes,
+            origin,
+            shares,
+            trace,
+        );
+        // Handoffs and ABI-only captures own the whole affected argument
+        // frame. Fixed sharing relies on the entering physical inventory.
+        let handoff = config
+            .enable_parameter_argument_handoff
+            .then(|| handoff::propose_sharing(source, &actual.program, shares))
+            .flatten();
+        let abi = abi_only::propose(source, origin);
+        let joint = if !shares.is_empty() {
+            Err("fixed-sharing")
+        } else if handoff.is_some() {
+            Err("handoff")
+        } else if abi.is_some() {
+            Err("abi-only")
+        } else if !config.enable_cross_call_home_selection {
+            Err("cross-call-disabled")
+        } else if let Some(leaf) = &leaf {
+            if config.enable_placement_consolidation {
+                propose(reference, leaf, core, origin, trace)
+            } else {
+                Err("consolidation-disabled")
+            }
+        } else {
+            cross_call::propose_configured(
+                source,
+                &actual.program,
+                Some(&actual.memory),
+                core,
+                origin,
+                trace,
+            )
+            .ok_or("no-cross-call-bindings")
+        };
+        reason = joint.as_ref().err().copied().unwrap_or("covered");
+        choice = joint
+            .ok()
+            .map(|p| (p, "cross-call-homes"))
+            .or_else(|| leaf.map(|p| (p, "parameter-homes")))
+            .or_else(|| handoff.map(|p| (p, "parameter-argument-handoff")))
+            .or_else(|| abi.map(|p| (p, "abi-only-parameter-homes")));
+        if choice.is_none()
+            && config.enable_cross_call_home_selection
+            && !spills::discover_at(
+                &actual.program,
+                config.enable_multiple_leaf_call_homes,
+                origin,
+            )
+            .is_empty()
+        {
+            choice = Some(((**source).clone(), "cross-call-homes"));
+        }
+    }
+    let choice =
+        choice.or_else(|| unused::propose(source).map(|p| (p, "unused-parameter-capture")));
+    trace.event("placement-consolidation", || {
+        serde_json::json!({
+            "reason":reason, "candidate":choice.as_ref().map(|(_,stage)|stage),
+        })
+    });
+    let (candidate, stage) = choice?;
+    if physical::check_entering_homes(reference, &candidate).is_err() {
+        trace.skipped(stage, "entering-layout-conflict");
+        return None;
+    }
+    Some((candidate, stage))
 }

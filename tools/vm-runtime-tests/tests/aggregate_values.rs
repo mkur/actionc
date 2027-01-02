@@ -53,7 +53,7 @@ fn check(name: &str, source: &str, expected: &[u8]) {
         actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
             .unwrap();
     let semir = actionc::semantic::ir::lower_program(&ast, &model);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let artifact = compile_file(
                 &path,
@@ -109,7 +109,7 @@ fn compare(name: &str, path: &str, actual: Vec<u8>, expected: &[u8]) {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn record_snapshots_pointer_fields_and_nested_effectful_addresses() {
     let source = r#"
 TYPE Pair=[INT value BYTE ARRAY bytes(3)]
@@ -162,7 +162,7 @@ RETURN
     check("pointer-fields", source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn large_runtime_snapshots_reinitialize_and_copies_handle_both_overlap_directions() {
     let source = r#"
 TYPE Chunk=[BYTE ARRAY bytes(257)]

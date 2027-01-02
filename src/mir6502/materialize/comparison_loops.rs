@@ -195,6 +195,24 @@ fn select(r: &mut super::super::ir::MirRoutine, fuse: bool, carry_y: bool) -> us
     count
 }
 
+// Keep the induction variable and the original capture stores. The fused
+// and Y variants need additional physical privacy facts for those cells.
+pub(in crate::mir6502) fn plan(
+    p: &mut MirProgram, origin: u16,
+    checks: &crate::mir6502::selection::transaction::StructuralChecks,
+) -> usize {
+    if !p.routines.iter().any(crate::mir6502::analysis::comparison_loops::might_match)
+        || !scratch_private(p, origin)
+    {
+        return 0;
+    }
+    let count = p.routines.iter_mut().map(|r| usize::from(select(r, false, false) > 0)).sum();
+    if count > 0 {
+        checks.retain(move |image| scratch_private(image, origin));
+    }
+    count
+}
+
 fn scratch_private(p: &MirProgram, origin: u16) -> bool {
     if origin < 0x100 {
         return false;
@@ -506,6 +524,17 @@ pub(in crate::mir6502) fn materialize_costed_traced(
 mod tests {
     use super::*;
     use crate::mir6502::analysis::comparison_loops::tests::{facts, program};
+    #[atari_test::case]
+    fn standalone_structural_loop_rechecks_scratch() {
+        let checks = Default::default();
+        let mut p = program();
+        assert_eq!(plan(&mut p, 0x80, &checks), 0);
+        assert!(plan(&mut p, 0x3000, &checks) > 0);
+        checks.validate(&p).unwrap();
+        p.routines[1].frame.locals[0].base = MirStorageBase::Absolute(0xAA);
+        assert!(checks.validate(&p).is_err());
+    }
+
     #[test]
     fn comparison_selection_is_atomic_and_keeps_captures() {
         let mut p = program();

@@ -1,0 +1,17 @@
+case,build,round,wall_s,cpu_s,rss_kib
+tn-standalone,study,1,1.319317709,1.317209,108640
+tn-standalone,previous,1,1.32151625,1.31925,113056
+tn-standalone,previous,2,1.326687709,1.323459,130784
+tn-standalone,study,2,1.322338167,1.320219,108896
+tn-standalone,study,3,1.3242605,1.322173,119696
+tn-standalone,previous,3,1.324033083,1.321866,106192
+tn-standalone,previous,4,1.362776792,1.358862,143472
+tn-standalone,study,4,1.327722625,1.32577,108640
+robot-full,study,1,2.562506,2.557391,213648
+robot-full,previous,1,2.543813833,2.540877,219376
+robot-full,previous,2,2.541228,2.53863,185072
+robot-full,study,2,2.601761,2.592073,211792
+robot-full,study,3,2.551627583,2.54889,185136
+robot-full,previous,3,2.558760042,2.555844,201792
+robot-full,previous,4,2.5410455,2.538089,206912
+robot-full,study,4,2.5770695,2.568897,218816

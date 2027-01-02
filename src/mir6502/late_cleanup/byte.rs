@@ -214,6 +214,7 @@ pub(super) fn liveness(
 }
 
 pub(super) fn apply(
+    source: Option<&RewriteInput<'_>>,
     program: &mut MirProgram,
     config: &Mir6502Config,
     trace: &Trace,
@@ -227,7 +228,7 @@ pub(super) fn apply(
     if !config.enable_peepholes || !program.routines.iter().any(possible) {
         return Ok(edits);
     }
-    let known = MirKnownCalleeSummaries::analyze_for_rewriting(program);
+    let known = cleanup_summaries(source, program);
     for r in program.routines.iter_mut().filter(|r| possible(r)) {
         trace.count("byte_liveness_builds", 1);
         let live = liveness(r, &known)?;

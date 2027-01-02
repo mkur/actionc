@@ -1,18 +1,9 @@
 // Matched builds use the normal module/link/NIR pipeline and differ only in
 // Mir6502Config::enable_small_leaf_inlining. Generated artifacts are opt-in.
 fn q4_program(source: &std::path::Path) -> (crate::nir::NirProgram, String) {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let loaded = crate::includes::load_compilation(
-        source,
-        &crate::includes::ModuleLoadOptions {
-            project_root: None,
-            module_paths: vec![
-                root.join("samples/graphics/mandelbrot"),
-                root.join("samples/vbxe"),
-            ],
-        },
-    )
-    .unwrap();
+    let loaded =
+        crate::includes::load_compilation(source, &crate::includes::ModuleLoadOptions::default())
+            .unwrap();
     let model = crate::semantic::analyze_compilation_with_options(
         &loaded,
         crate::semantic::SemanticOptions::modern(),
@@ -74,12 +65,12 @@ fn q4_inline_matched_artifacts() {
     std::fs::write(dir.join("build-times.csv"), times).unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn q4_mandelbrot_recurrence_inlines_squares_with_retained_bodies() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for sample in ["mbfixed.act", "mbfixed-vbxe.act"] {
         let (nir, _) = q4_program(&root.join("samples/graphics/mandelbrot").join(sample));
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             let lowered = crate::mir6502::lower_program(&nir).unwrap();
             let wanted: Vec<_> = lowered
                 .routines

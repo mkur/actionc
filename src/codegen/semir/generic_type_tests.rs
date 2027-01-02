@@ -10,7 +10,7 @@ fn check(source: &str, expected: &[u8]) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn generic_types_option_result_and_aggregate_callbacks_compose() {
     check(
         r#"
@@ -42,7 +42,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn generic_types_recursive_pointer_instances_and_inline_record_arrays_execute() {
     check(
         r#"
@@ -69,7 +69,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn generic_types_pointer_arguments_and_typed_pointer_results_execute() {
     check(
         r#"
@@ -99,7 +99,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn generic_types_embed_caller_defined_record_values() {
     check(
         r#"

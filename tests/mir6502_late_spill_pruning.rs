@@ -58,10 +58,10 @@ fn spill_pruning_is_opt_in_and_respects_terminal_and_master_gates() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn source_tail_proof_blocker_preserves_output_and_prior_cleanup() {
     let input = nir(include_str!("../fixtures/runtime/late_spill_pruning.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let off = Mir6502Config::optimized();
             let on = Mir6502Config {
@@ -98,26 +98,25 @@ fn source_tail_proof_blocker_preserves_output_and_prior_cleanup() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn private_compaction_saves_two_bytes_with_identical_census_work_and_lf_crlf_parsing() {
     use actionc::mir6502::trace::TraceOptions;
     let lf = include_str!("../fixtures/runtime/late_producer_cleanup.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for text in [lf.clone(), lf.replace('\n', "\r\n")] {
                 let input = nir(&text);
-                let original = mir6502::generate_output_with_config_and_runtime(
-                    &input,
-                    origin,
-                    &Mir6502Config::optimized(),
-                    runtime,
-                )
-                .unwrap();
-                let config = Mir6502Config {
-                    enable_late_spill_pruning: true,
+                // Compaction must start from the same private spill layout.
+                let mut config = Mir6502Config {
+                    enable_placement_consolidation: runtime != Runtime::Standalone,
                     ..Mir6502Config::optimized()
                 };
+                let original = mir6502::generate_output_with_config_and_runtime(
+                    &input, origin, &config, runtime,
+                )
+                .unwrap();
+                config.enable_late_spill_pruning = true;
                 let mut plain = Mir6502Trace::default();
                 let before = mir6502::generate_output_with_trace(
                     &input, origin, &config, runtime, &mut plain,

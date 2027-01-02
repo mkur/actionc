@@ -594,6 +594,7 @@ impl Generator {
                 self.collect_modern_hidden_expr(selector);
                 for arm in arms { if let Some(guard) = &arm.guard { self.collect_modern_hidden_expr(guard); } self.collect_modern_hidden_stmt_list(&arm.body); }
             }
+            Stmt::Handler { body, .. } => self.collect_modern_hidden_stmt_list(std::slice::from_ref(body)),
             Stmt::LexicalBlock { body, .. } => self.collect_modern_hidden_stmt_list(body),
             Stmt::Assign { target, value, .. } => {
                 self.collect_modern_hidden_expr(target);
@@ -609,7 +610,7 @@ impl Generator {
             | Stmt::Exit { .. }
             | Stmt::MachineBlock { .. }
             | Stmt::InlineAsm { .. } => {}
-            Stmt::Call { expr, .. } => self.collect_modern_hidden_expr(expr),
+            Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => self.collect_modern_hidden_expr(expr),
             Stmt::If {
                 branches,
                 else_body,
@@ -643,7 +644,7 @@ impl Generator {
                 body,
                 span,
             } => {
-                self.collect_modern_for_end_cache(target, end, step.as_ref(), *span);
+                self.collect_modern_for_end_cache(target, end, *span);
                 self.collect_modern_hidden_expr(target);
                 self.collect_modern_hidden_expr(start);
                 self.collect_modern_hidden_expr(end);
@@ -673,7 +674,7 @@ impl Generator {
                     .string_literals
                     .insert(key, address);
             }
-            ExprKind::Unary { expr, .. } => self.collect_modern_hidden_expr(expr),
+            ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } => self.collect_modern_hidden_expr(expr),
             ExprKind::Cast { expr, .. } => self.collect_modern_hidden_expr(expr),
             ExprKind::Binary { left, right, .. } => {
                 self.collect_modern_hidden_expr(left);
@@ -692,7 +693,7 @@ impl Generator {
             }
             ExprKind::CString(_)
             | ExprKind::Number(_)
-            | ExprKind::TypeRef(_)
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Char(_)
             | ExprKind::Name(_)
             | ExprKind::CurrentLocation
@@ -702,34 +703,27 @@ impl Generator {
         }
     }
 
-    fn collect_modern_for_end_cache(
-        &mut self,
-        target: &Expr,
-        end: &Expr,
-        step: Option<&Expr>,
-        span: Span,
-    ) {
-        let Some(width) = self.modern_for_end_cache_width(target, end, step) else {
-            return;
-        };
+    fn collect_modern_for_end_cache(&mut self, target: &Expr, end: &Expr, span: Span) {
         let key = SpanKey::from(span);
-        if self
-            .current_modern_routine_layout
-            .for_end_caches
-            .contains_key(&key)
+        if !self.for_limit_needs_storage(end)
+            || self
+                .current_modern_routine_layout
+                .for_end_caches
+                .contains_key(&key)
         {
             return;
         }
+        let Some(width) = self.expr_size(target) else {
+            return;
+        };
         let cache = match width {
-            1 => ModernForEndCache::Byte(self.emit_modern_hidden_slot(
-                1,
-                "modern hidden FOR end cache",
-                span,
-            )),
-            2 => ModernForEndCache::Word {
-                low: self.emit_modern_hidden_slot(1, "modern hidden FOR end cache low", span),
-                high: self.emit_modern_hidden_slot(1, "modern hidden FOR end cache high", span),
-            },
+            1 | 4 => self.emit_hidden_slot(width, "modern hidden FOR end cache", span),
+            2 => {
+                // Keep the individual byte ranges visible in the source map.
+                let low = self.emit_hidden_slot(1, "modern hidden FOR end cache low", span);
+                self.emit_hidden_slot(1, "modern hidden FOR end cache high", span);
+                low.with_size(2)
+            }
             _ => return,
         };
         self.current_modern_routine_layout
@@ -737,7 +731,7 @@ impl Generator {
             .insert(key, cache);
     }
 
-    fn emit_modern_hidden_slot(&mut self, size: u16, name: &str, span: Span) -> StorageSlot {
+    pub(super) fn emit_hidden_slot(&mut self, size: u16, name: &str, span: Span) -> StorageSlot {
         let start = self.current_absolute_address();
         self.emitter.emit_zeroes(size);
         let end = self.current_absolute_address();
@@ -893,11 +887,12 @@ fn stmt_contains_string_literal(stmt: &Stmt) -> bool {
         Stmt::Let { value, .. } => expr_contains_string_literal(value),
         Stmt::Case { selector, arms, .. } => expr_contains_string_literal(selector)
             || arms.iter().any(|arm| arm.guard.as_ref().is_some_and(expr_contains_string_literal) || stmt_list_contains_string_literal(&arm.body)),
+        Stmt::Handler { body, .. } => stmt_list_contains_string_literal(std::slice::from_ref(body)),
         Stmt::LexicalBlock { body, .. } => stmt_list_contains_string_literal(body),
         Stmt::Assign { target, value, .. } | Stmt::CompoundAssign { target, value, .. } => {
             expr_contains_string_literal(target) || expr_contains_string_literal(value)
         }
-        Stmt::Return { value: Some(expr), .. } | Stmt::Call { expr, .. } => expr_contains_string_literal(expr),
+        Stmt::Return { value: Some(expr), .. } | Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => expr_contains_string_literal(expr),
         Stmt::If {
             branches,
             else_body,
@@ -945,7 +940,7 @@ fn expr_contains_string_literal(expr: &Expr) -> bool {
         ExprKind::Selection(selection) => selection.expressions().into_iter().any(expr_contains_string_literal),
         ExprKind::Prepared { statements, value } => stmt_list_contains_string_literal(statements) || expr_contains_string_literal(value),
         ExprKind::String(_) | ExprKind::CString(_) => true,
-        ExprKind::Unary { expr, .. } => expr_contains_string_literal(expr),
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } => expr_contains_string_literal(expr),
         ExprKind::Cast { expr, .. } => expr_contains_string_literal(expr),
         ExprKind::Binary { left, right, .. } => {
             expr_contains_string_literal(left) || expr_contains_string_literal(right)
@@ -958,7 +953,7 @@ fn expr_contains_string_literal(expr: &Expr) -> bool {
             expr_contains_string_literal(base) || expr_contains_string_literal(index)
         }
         ExprKind::Number(_)
-        | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Char(_)
         | ExprKind::Name(_)
         | ExprKind::CurrentLocation

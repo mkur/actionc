@@ -15,33 +15,37 @@ use crate::mir6502::rewrite::context::{MirExitStateChange, PostHomeRewriteContex
 use crate::mir6502::rewrite::plan::MirPostHomeRewritePlan;
 use crate::mir6502::rewrite::posthome::structural_plan;
 
-pub(super) fn select_absolute_word_sub_indirect_store_consumer(
+// The fused store has a layout-dependent destination proof. Recognize
+// the same operands before scheduling a frame, without emitting the store.
+pub(in crate::mir6502) fn may_fuse_absolute_word_sub(
+    program: &MirProgram,
+    routine: &MirRoutine,
+) -> bool {
+    use crate::mir6502::analysis::known_callees::fixed_storage_address;
+    routine.blocks.iter().any(|block| {
+        block.ops.iter().enumerate().any(|(i, op)| {
+            matches!(op, MirOp::Load { width: MirWidth::Word, .. })
+                && absolute_word_sub_operands(&block.ops, i).is_some_and(|(source, ..)| {
+                    matches!(source, MirMem::Absolute(_) | MirMem::Global { .. })
+                        && fixed_storage_address(program, source).is_some_and(|a| a != u16::MAX)
+                })
+        })
+    })
+}
+
+fn absolute_word_sub_operands(
     ops: &[MirOp],
     index: usize,
-    routine_id: RoutineId,
-    layout: &MaterializeLayout,
-    out: &mut Vec<MirOp>,
-) -> usize {
+) -> Option<(&MirMem, &MirMem, u16, usize)> {
     let Some(MirOp::Load {
         dst: source_dst,
         src: MirAddr::Direct(source_mem),
         width: MirWidth::Word,
     }) = ops.get(index)
     else {
-        return 0;
+        return None;
     };
-    let Some(source_temp) = split_def_as_temp(source_dst) else {
-        return 0;
-    };
-    if !layout.mem_has_absolute_backing(source_mem) {
-        return 0;
-    }
-    let Some(source_address) = layout.mem_address(routine_id, source_mem) else {
-        return 0;
-    };
-    if source_address == u16::MAX {
-        return 0;
-    }
+    let source_temp = split_def_as_temp(source_dst)?;
     let mut cursor = index + 1;
     let rhs_load = match ops.get(cursor) {
         Some(MirOp::Load {
@@ -65,13 +69,11 @@ pub(super) fn select_absolute_word_sub_indirect_store_consumer(
         carry_out: MirCarryOut::Ignore,
     }) = ops.get(cursor)
     else {
-        return 0;
+        return None;
     };
-    let Some(result_temp) = split_def_as_temp(dst) else {
-        return 0;
-    };
+    let result_temp = split_def_as_temp(dst)?;
     if *left != source_temp {
-        return 0;
+        return None;
     }
 
     let Some(MirOp::Store {
@@ -84,7 +86,7 @@ pub(super) fn select_absolute_word_sub_indirect_store_consumer(
         width: MirWidth::Word,
     }) = ops.get(cursor + 1)
     else {
-        return 0;
+        return None;
     };
     if *stored != result_temp
         || *destination_offset > u16::from(u8::MAX - 1)
@@ -93,7 +95,7 @@ pub(super) fn select_absolute_word_sub_indirect_store_consumer(
             MirMem::Local { .. } | MirMem::Param { .. } | MirMem::Spill { .. }
         )
     {
-        return 0;
+        return None;
     }
     let right_matches = match (rhs_load, right) {
         (Some((rhs_temp, rhs_mem)), MirValue::Def(MirDef::VTemp(right))) => {
@@ -103,9 +105,31 @@ pub(super) fn select_absolute_word_sub_indirect_store_consumer(
         _ => false,
     };
     if !right_matches {
-        return 0;
+        return None;
     }
 
+    Some((source_mem, ptr, *destination_offset, cursor + 2 - index))
+}
+
+pub(super) fn select_absolute_word_sub_indirect_store_consumer(
+    ops: &[MirOp],
+    index: usize,
+    routine_id: RoutineId,
+    layout: &MaterializeLayout,
+    out: &mut Vec<MirOp>,
+) -> usize {
+    let Some((source_mem, ptr, destination_offset, consumed)) =
+        absolute_word_sub_operands(ops, index)
+    else {
+        return 0;
+    };
+    if !layout.mem_has_absolute_backing(source_mem)
+        || layout
+            .mem_address(routine_id, source_mem)
+            .is_none_or(|a| a == u16::MAX)
+    {
+        return 0;
+    }
     out.push(MirOp::MaterializeAddress {
         consumer: DEFAULT_POINTER_PAIR,
         value: pointer_value_from_mem(ptr),
@@ -114,9 +138,9 @@ pub(super) fn select_absolute_word_sub_indirect_store_consumer(
         source: source_mem.clone(),
         rhs: ptr.clone(),
         destination: DEFAULT_POINTER_PAIR,
-        destination_offset: *destination_offset,
+        destination_offset,
     });
-    cursor + 2 - index
+    consumed
 }
 
 pub(super) fn select_word_arithmetic_pointer_store_consumer(

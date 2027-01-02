@@ -15,7 +15,7 @@ fn lower_source(source: &str) -> MirProgram {
     mir
 }
 
-#[test]
+#[atari_test::case]
 fn aligned_wide_shifts_use_byte_computation_and_keep_captured_loads() {
     for count in [4, 8, 12, 16, 20, 24, 28] {
         for operator in ["LSH", "RSH"] {
@@ -58,7 +58,7 @@ fn aligned_wide_shifts_use_byte_computation_and_keep_captured_loads() {
                 if count % 8 == 0 {
                     assert!(!ops.iter().any(|op| matches!(op, MirOp::Binary { .. })));
                 }
-                for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+                for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
                     for config in [
                         Mir6502Config::default(),
                         Mir6502Config::optimized(),
@@ -87,13 +87,13 @@ fn aligned_wide_shifts_use_byte_computation_and_keep_captured_loads() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aligned_wide_shift_narrow_probe_avoids_zero_merge_and_shift_result_staging() {
     let mir = lower_source(
         "LONGCARD input=$6E0 CARD result=$600\n\
          PROC Main() result=CARD(input RSH 12) DO OD RETURN",
     );
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let materialized = crate::mir6502::materialize_program_with_origin_and_runtime(
             mir.clone(),
             &Mir6502Config::optimized(),

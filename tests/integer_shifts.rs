@@ -24,7 +24,7 @@ impl Drop for Source {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn integer_shifts_import_and_compile_in_all_modes_and_runtimes() {
     for (import, alias) in [
         ("USE MATH.INTEGER", "INTEGER."),
@@ -41,7 +41,7 @@ fn integer_shifts_import_and_compile_in_all_modes_and_runtimes() {
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 compile_file(
                     &source.0,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),

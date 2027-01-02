@@ -60,6 +60,8 @@ fn compile(source: &str, opt: bool, rt: Runtime, origin: u16, enabled: bool) -> 
         &nir,
         origin,
         &Mir6502Config {
+            // Match the placement policy used by the linked byte comparison.
+            enable_placement_consolidation: false,
             enable_checked_range_pointer_retention: enabled,
             ..Mir6502Config::optimized()
         },
@@ -67,7 +69,7 @@ fn compile(source: &str, opt: bool, rt: Runtime, origin: u16, enabled: bool) -> 
     )
     .unwrap()
 }
-#[test]
+#[atari_test::case]
 fn checked_copy_pairs_preserve_order_overlap_boundaries_and_exit_state() {
     let lf = std::fs::read_to_string(root().join("fixtures/runtime/checked_pointer_ranges.act"))
         .unwrap()
@@ -75,7 +77,7 @@ fn checked_copy_pairs_preserve_order_overlap_boundaries_and_exit_state() {
     let mut total = 0;
     let mut measurements = String::new();
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for rt in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut images = BTreeMap::new();
                 let mut baseline = BTreeMap::new();

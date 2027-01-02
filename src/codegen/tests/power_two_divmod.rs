@@ -44,7 +44,7 @@ fn read(memory: &[u8], address: usize, width: usize) -> u32 {
     u32::from_le_bytes(bytes)
 }
 
-#[test]
+#[atari_test::case]
 fn unsigned_power_two_divmod_executes_at_source_width_in_both_backends() {
     for (ty, width) in [("BYTE", 1), ("CARD", 2), ("LONGCARD", 4)] {
         for shift in 0..width * 8 {
@@ -85,7 +85,7 @@ fn unsigned_power_two_divmod_executes_at_source_width_in_both_backends() {
                 .collect()
             };
             for mir in [false, true] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let output = compile(&source, mir, runtime, CodegenProfile::Modern);
                     assert!(
                         !has_divmod_helper(&output),
@@ -117,7 +117,7 @@ fn unsigned_power_two_divmod_executes_at_source_width_in_both_backends() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn power_two_divmod_preserves_calls_indirect_reads_and_in_place_results() {
     for ty in ["BYTE", "CARD", "LONGCARD"] {
         let width = match ty {
@@ -136,7 +136,7 @@ fn power_two_divmod_preserves_calls_indirect_reads_and_in_place_results() {
                  input=input/{divisor} RETURN"
             );
             for mir in [false, true] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let output = compile(&source, mir, runtime, CodegenProfile::Modern);
                     if runtime == Runtime::ActionCart {
                         continue;
@@ -159,7 +159,7 @@ fn power_two_divmod_preserves_calls_indirect_reads_and_in_place_results() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn signed_power_two_divmod_and_compatibility_keep_helpers() {
     for (ty, width, input, expected_q, expected_r, profile) in [
         (
@@ -184,7 +184,7 @@ fn signed_power_two_divmod_and_compatibility_keep_helpers() {
             if mir && profile == CodegenProfile::Compat {
                 continue;
             }
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let source = format!(
                     "{ty} input=$6E0,q=$600,r=$604 PROC Main() q=input/8 r=input MOD 8 RETURN"
                 );
@@ -206,7 +206,7 @@ fn signed_power_two_divmod_and_compatibility_keep_helpers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn power_two_divmod_uses_promoted_signedness_and_preserves_nested_values() {
     let source = "INT input=$6E0 CARD q=$600,r=$602,nested=$604\n\
         LONGCARD wideq=$608,wider=$60C BYTE byteq=$610,byter=$611\n\
@@ -234,7 +234,7 @@ fn power_two_divmod_uses_promoted_signedness_and_preserves_nested_values() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn power_two_divmod_accepts_named_and_folded_divisors() {
     let source = "CONST LONGCARD divisor=65536 CARD word=$6E0,q=$600,r=$602\n\
         LONGCARD wide=$6E4,wq=$604,wr=$608\n\
@@ -254,7 +254,7 @@ fn power_two_divmod_accepts_named_and_folded_divisors() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn power_two_divmod_keeps_complete_volatile_dividend_reads() {
     for (ty, width) in [("BYTE", 1), ("CARD", 2), ("LONGCARD", 4)] {
         for expression in ["input MOD 1", "input MOD 8", "input/CARD(256)"] {

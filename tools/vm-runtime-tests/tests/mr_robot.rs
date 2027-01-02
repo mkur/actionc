@@ -794,10 +794,15 @@ fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usi
 // Full PAL deadlines, including DMA, are tested separately in Atari800.
 #[test]
 fn practice_frame_cost() {
-    let image = Game::practice_image();
+    check_practice_frames(Game::practice_image());
+}
+
+fn check_practice_frames(image: &CompiledProgram) {
     let bytes = image.object_bytes().len();
     // Includes the disk-free title, checked Motion variants and game-over screen.
-    assert!(bytes <= 16_200, "practice XEX grew to {bytes} bytes");
+    // Collect both workloads even when a selection policy misses a limit.
+    let mut violations = Vec::new();
+    if bytes > 16_200 { violations.push(format!("practice XEX grew to {bytes} bytes")); }
     for (actors, play_limit, draw_limit, peak_limit) in [
         (false, 365_000, 130_000, 9_000),
         (true, 435_000, 540_000, 17_300),
@@ -873,17 +878,80 @@ fn practice_frame_cost() {
             assert_eq!(game.read(0xa400 + 58 * 8 + 3), 0xeb | 0x14);
             assert_eq!(game.read(0xa400 + 58 * 8 + 6), 0x28 | 0x7e);
         }
-        assert!(
-            logic <= play_limit,
-            "actors={actors}, play took {logic} cycles"
-        );
-        assert!(
-            draw <= draw_limit,
-            "actors={actors}, draw took {draw} cycles"
-        );
-        assert!(
-            peak <= peak_limit,
-            "actors={actors}, peak was {peak} cycles"
-        );
+        for (name, value, limit) in [("play", logic, play_limit),
+            ("draw", draw, draw_limit), ("peak", peak, peak_limit)] {
+            if value > limit {
+                violations.push(format!("actors={actors}, {name} took {value} cycles (limit {limit})"));
+            }
+        }
     }
+    assert!(violations.is_empty(), "{}", violations.join(", "));
+}
+
+#[path = "support/selection.rs"]
+mod selection;
+
+#[test]
+#[ignore = "requires a captured standalone practice image"]
+fn standalone_selected_practice_frames() {
+    check_practice_frames(&selection::image("robot-standalone"));
+}
+
+#[test]
+#[ignore = "requires a captured standalone full image"]
+fn standalone_selected_ladder_paths() {
+    let image = selection::image("robot-full");
+    // Enter through the actual tick so that the compiler owns the argument
+    // convention. Substitute the tile only after the room lookup.
+    for (tag, phase, stick, fire, tile, expected) in [
+        (WALKING, 0, 0, 0, 22, WALKING),
+        (WALKING, 0, 0, 1, 22, JUMPING),
+        (WALKING, 0, 1, 0, 22, 4), // TryClimb
+        (JUMPING, 8, 0, 0, 22, JUMPING),
+        (JUMPING, 8, 0, 0, 17, WALKING),
+        (JUMPING, 25, 0, 0, 17, JUMPING),
+    ] {
+        let mut game = Game::from_image(&image);
+        game.start_practice();
+        game.until("MACHINE.Sample");
+        game.input(7, stick, fire, 0);
+        game.until("PLAY.PlayTick");
+        game.set_motion(tag, phase);
+        game.write(game.addr("PLAY_held"), 0);
+        let name = if tag == WALKING { "PLAY.Walk" } else { "PLAY.Jump" };
+        game.until(name);
+        game.write(game.addr("PLAY_floor"), tile);
+        game.write(game.addr("PLAY_tick"), if stick == 1 { 4 } else { 1 });
+        let resume = game.return_pc();
+        let sp = game.vm.cpu().registers().sp;
+        let start = game.vm.cpu().cycles();
+        game.until_pc(resume);
+        let cycles = game.vm.cpu().cycles() - start;
+        println!("{name} phase={phase} stick={stick} fire={fire} tile={tile} cycles={cycles} state={:?}", game.motion());
+        assert_eq!(sp.wrapping_add(2), game.vm.cpu().registers().sp);
+        assert_eq!(game.motion().0, expected);
+    }
+}
+
+#[test]
+#[ignore = "requires the original packed levels, graphics and a captured standalone full image"]
+fn standalone_selected_full_frame() {
+    let image = selection::image("robot-full");
+    let mut game = Game::from_image(&image);
+    game.start_practice();
+    game.until("MACHINE.Sample");
+    let sp = game.vm.cpu().registers().sp;
+    game.input(7, 8, 0, 0);
+    game.until("PLAY.PlayTick");
+    let start = game.vm.cpu().cycles();
+    game.until("MACHINE.Paint");
+    let draw = game.vm.cpu().cycles();
+    game.until("MACHINE.Sample");
+    let end = game.vm.cpu().cycles();
+    assert_eq!(game.vm.cpu().registers().sp, sp);
+    assert_eq!(game.read(game.addr("PLAY_tick")), 1);
+    println!("full play={} draw={} state={:?}", draw-start, end-draw, [
+        game.word("PLAY_robot"), game.word("ROOM_remaining"),
+        game.word("PLAY_score"), u16::from(game.read(game.addr("ROOM_enemies"))),
+    ]);
 }

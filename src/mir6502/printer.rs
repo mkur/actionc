@@ -161,6 +161,9 @@ fn write_routine(out: &mut String, routine: &super::ir::MirRoutine) {
 
 fn global_init_summary(init: &MirGlobalInit) -> String {
     match init {
+        MirGlobalInit::Placed { address, image, descriptor } => format!(
+            " placed ${address:04X} bytes=[{}]{} descriptor={descriptor}", bytes_summary(&image.bytes), relocations_summary(image)
+        ),
         MirGlobalInit::Bytes {
             image,
             zero_fill,
@@ -396,7 +399,9 @@ fn op_summary(op: &MirOp) -> String {
             format!("{} ={} #{value}", def_summary(dst), width_suffix(*width))
         }
         MirOp::ReadVolatileByte { source } => format!("a =.b volatile-load {}", mem_summary(source)),
-        MirOp::WriteVolatileByte { destination } => format!("volatile-store.b {}, a", mem_summary(destination)),
+        MirOp::WriteVolatileByte { destination, source } => {
+            format!("volatile-store.b {}, {}", mem_summary(destination), reg_summary(*source))
+        }
         MirOp::Load { dst, src, width } => {
             format!(
                 "{} ={} load {}",

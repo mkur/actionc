@@ -1,0 +1,237 @@
+//! Exercise the embedded CIO module without the picture loader.
+use actionc::compiler::{CompileMode, Runtime, compile_file};
+use actionc_vm::{
+    CIO_COMMAND_CLOSE, CIO_COMMAND_GETCHR, CIO_COMMAND_OPEN, CIO_COMMAND_PUTCHR, CompilerVm,
+    ExecutionProfile, RunRequest, StopReason, VmRunner,
+};
+use std::path::Path;
+#[path = "support/io_modes.rs"]
+mod io_modes;
+
+fn run_fixture(
+    mir_standalone: bool,
+    name: &str,
+    check: impl Fn(&CompilerVm, &[u8], CompileMode, Runtime),
+) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name);
+    let mut file: Vec<u8> = (0..=255).collect();
+    file.extend([0, 0x0d, 0x0a, 0x88, 0xff]);
+
+    for (mode, runtime, options) in io_modes::cases(mir_standalone) {
+        let program = compile_file(&source, &options).unwrap();
+        let mut vm = CompilerVm::default();
+        let profile = if runtime == Runtime::Standalone {
+            ExecutionProfile::StandaloneObject
+        } else {
+            ExecutionProfile::CartridgeObject
+        };
+        vm.load_bundled_altirra_os().unwrap();
+        vm.load_atari_object_for_execution(profile, program.object_bytes())
+            .unwrap();
+        vm.add_host_file_bytes("D:BLOCK.BIN", file.clone());
+        vm.add_host_file_bytes("D:OTHER.BIN", vec![0x70, 0x71, 0x72]);
+        vm.add_host_output("D:COPY.BIN");
+        let ram = vm.bus_mut().ram_mut();
+        ram.map(0x0350, &[0x0f; 16]).unwrap(); // busy
+        ram.write(0x0360, 0xff); // free
+        ram.write(0x0370, 0xff); // free
+        ram.map(0x0380, &[0xff; 16]).unwrap(); // untouched channel
+        ram.map(0x0800, &[0x5a; 16]).unwrap();
+        ram.write(0x0800 + file.len() as u16, 0x5a);
+
+        let run = VmRunner::new(vm).run(RunRequest {
+            stop_after_pc: Some(0x07f0),
+            max_steps: 200_000,
+            ..Default::default()
+        });
+        assert_eq!(
+            run.stop_reason(),
+            StopReason::PcReached { pc: 0x07f0 },
+            "{mode:?} {runtime:?}"
+        );
+        check(&run.vm, &file, mode, runtime);
+    }
+}
+
+#[atari_test::case]
+fn binary_read_returns_the_count_even_at_eof() {
+    check_binary_read_returns_the_count_even_at_eof(false);
+}
+
+#[atari_test::case]
+fn binary_read_returns_the_count_even_at_eof_mir6502_standalone() {
+    check_binary_read_returns_the_count_even_at_eof(true);
+}
+
+fn check_binary_read_returns_the_count_even_at_eof(mir_standalone: bool) {
+    run_fixture(mir_standalone, "cio.act", |vm, file, mode, runtime| {
+        let bus = vm.bus();
+        let output = bus.decoded_cio_channel0_output();
+        assert_eq!(
+            output.lines().collect::<Vec<_>>(),
+            [
+                "129", "134", "134", "134", "OK", "DATA 0", "DATA 256", "EOF 5", "EOF 0", "OK",
+                "133"
+            ],
+            "{mode:?} {runtime:?}"
+        );
+        let ram = bus.ram();
+        for offset in 0..16 {
+            assert_eq!(ram.read(0x0350 + offset), 0x0f);
+            assert_eq!(ram.read(0x0380 + offset), 0xff);
+        }
+        for (i, &byte) in file.iter().enumerate() {
+            assert_eq!(ram.read(0x0800 + i as u16), byte, "byte {i}");
+        }
+        assert_eq!(ram.read(0x0800 + file.len() as u16), 0x5a);
+
+        // A zero-size block must not request a single character from CIO.
+        let calls: Vec<_> = bus
+            .cio_observations()
+            .iter()
+            .filter(|o| o.channel == Some(3))
+            .collect();
+        assert_eq!(
+            calls.iter().map(|o| o.command).collect::<Vec<_>>(),
+            [
+                CIO_COMMAND_OPEN,
+                CIO_COMMAND_GETCHR,
+                CIO_COMMAND_GETCHR,
+                CIO_COMMAND_GETCHR,
+                CIO_COMMAND_CLOSE,
+                CIO_COMMAND_GETCHR,
+            ]
+        );
+        assert_eq!((calls[0].aux1, calls[0].aux2), (4, 17));
+    });
+}
+
+#[atari_test::case]
+fn burst_io_copies_binary_data_including_the_partial_last_block() {
+    check_burst_io_copies_binary_data_including_the_partial_last_block(false);
+}
+
+#[atari_test::case]
+fn burst_io_copies_binary_data_including_the_partial_last_block_mir6502_standalone() {
+    check_burst_io_copies_binary_data_including_the_partial_last_block(true);
+}
+
+fn check_burst_io_copies_binary_data_including_the_partial_last_block(mir_standalone: bool) {
+    run_fixture(
+        mir_standalone,
+        "cio-burst.act",
+        |vm, file, mode, runtime| {
+            let output = vm.bus().decoded_cio_channel0_output();
+            assert_eq!(
+                output.lines().collect::<Vec<_>>(),
+                [
+                    "OK", "OK", "DATA 0", "OK", "DATA 256", "OK", "EOF 5", "OK", "OK", "OK", "133",
+                    "133", "134"
+                ],
+                "{mode:?} {runtime:?}"
+            );
+            assert_eq!(vm.host_file_bytes("D:COPY.BIN"), Some(file));
+
+            // Empty blocks bypass CIO. Each nonempty transfer uses one GET or PUT,
+            // including the two attempts on closed channels.
+            let transfers = vm
+                .bus()
+                .cio_observations()
+                .iter()
+                .filter(|o| matches!(o.channel, Some(2 | 3)))
+                .filter(|o| matches!(o.command, CIO_COMMAND_GETCHR | CIO_COMMAND_PUTCHR))
+                .map(|o| (o.command, o.length))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                transfers,
+                [
+                    (CIO_COMMAND_GETCHR, 256),
+                    (CIO_COMMAND_PUTCHR, 256),
+                    (CIO_COMMAND_GETCHR, 256),
+                    (CIO_COMMAND_PUTCHR, 5),
+                    (CIO_COMMAND_GETCHR, 1),
+                    (CIO_COMMAND_PUTCHR, 1),
+                ]
+            );
+        },
+    );
+}
+
+#[atari_test::case]
+fn buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels() {
+    check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(false);
+}
+
+#[atari_test::case]
+fn buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels_mir6502_standalone() {
+    check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(true);
+}
+
+fn check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(mir_standalone: bool) {
+    check_reader(mir_standalone, "cio-reader.act");
+}
+
+#[atari_test::case]
+fn typed_reader_mir6502_standalone() {
+    check_reader(true, "cio-typed.act");
+}
+
+fn check_reader(mir_standalone: bool, fixture: &str) {
+    run_fixture(mir_standalone, fixture, |vm, _, mode, runtime| {
+        let bus = vm.bus();
+        let output = bus.decoded_cio_channel0_output();
+        assert_eq!(
+            output.lines().collect::<Vec<_>>(),
+            ["133", "EOF", "EOF", "EOF"],
+            "{mode:?} {runtime:?}"
+        );
+
+        let expected = [
+            0, 61, 62, 63, 64, 65, 254, 255, 0, 13, 10, 255, 0x70, 0x71, 0x72, 0x5a,
+        ];
+        for (i, byte) in expected.into_iter().enumerate() {
+            assert_eq!(
+                bus.ram().read(0x0800 + i as u16),
+                byte,
+                "{mode:?} {runtime:?} byte {i}"
+            );
+        }
+
+        // Channel 2 has one failed GET before open and five refills. Channel 3
+        // reads three individual bytes and checks EOF once.
+        let requests = |channel| {
+            bus.cio_observations()
+                .iter()
+                .filter(|o| o.channel == Some(channel) && o.command == CIO_COMMAND_GETCHR)
+                .map(|o| o.length)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(requests(2), [64; 6]);
+        assert_eq!(requests(3), [1; 4]);
+    });
+}
+
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+
+#[atari_test::case]
+fn rejects_non_binary_checks_mir6502_standalone() {
+    let source = support::Source::new(
+        "MODULE BadChecks\nUSE ATARI.CIO\nCIO.Reader input BYTE ARRAY data(16)\nPROC Main()\n CIO.BGet(2,@data(0),16)?\n CIO.SkipBytes(@input,1)?\nRETURN\nENDMODULE",
+    );
+    let options = actionc::compiler::CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(Runtime::Standalone);
+    let error = compile_file(&source.0, &options).unwrap_err();
+    for ty in ["ReadResult", "Byte"] {
+        assert!(
+            error
+                .diagnostics()
+                .iter()
+                .any(|d| d.message.contains("? requires exactly") && d.message.contains(ty)),
+            "{error:?}"
+        );
+    }
+}

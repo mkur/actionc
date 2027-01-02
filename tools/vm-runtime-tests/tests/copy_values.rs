@@ -55,12 +55,12 @@ fn compile(
     mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn forwarded_returns_preserve_exposed_sources_and_both_overlap_directions() {
     // Exposure is deliberate. Forwarding keeps the original stores and uses
     // captured values, so it needs no assumption that the source is private.
     let source = "TYPE Value=[BYTE code CARD number]\nTYPE Pad=[BYTE ARRAY bytes(4)]\nBYTE POINTER exposed=$900\nValue FUNC Make()\nPad front\nValue piece\nPad back\nexposed=BYTE POINTER(@front)\nexposed=BYTE POINTER(@back)\nexposed=BYTE POINTER(@piece)\npiece.code=42\npiece.number=$1234\nRETURN(piece)\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let mut off_size = None;
             for enabled in [false, true] {
@@ -156,10 +156,10 @@ fn forwarded_returns_preserve_exposed_sources_and_both_overlap_directions() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn forwarded_variant_returns_keep_changing_payloads_and_zero_empty_arms() {
     let source = "TYPE Choice=VARIANT [EMPTY FOUND [CARD address]]\nChoice FUNC Make(CARD n)\nIF n=0 THEN RETURN(Choice.EMPTY) FI\nRETURN(Choice.FOUND(n))\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let before = compile(source, runtime, optimized, false);
             let after = compile(source, runtime, optimized, true);
@@ -222,7 +222,7 @@ fn forwarded_variant_returns_keep_changing_payloads_and_zero_empty_arms() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn forwarded_copy_limit_keeps_all_bytes_and_the_larger_fallback() {
     for size in [8, 9] {
         let writes = (0..size)
@@ -231,7 +231,7 @@ fn forwarded_copy_limit_keeps_all_bytes_and_the_larger_fallback() {
         let source = format!(
             "TYPE Value=[BYTE ARRAY bytes({size})]\nValue FUNC Make()\nValue piece\n{writes}RETURN(piece)\nPROC Main()\nRETURN\n"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for optimized in [false, true] {
                 let before = compile(&source, runtime, optimized, false);
                 let after = compile(&source, runtime, optimized, true);
@@ -268,7 +268,7 @@ fn forwarded_copy_limit_keeps_all_bytes_and_the_larger_fallback() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_fields_precede_the_tag_and_effectful_replacements_keep_transfer_order() {
     // Observe the two surrounding guards at every change of the object.
     struct Watch(u16, Vec<Vec<u8>>);
@@ -294,7 +294,7 @@ fn direct_fields_precede_the_tag_and_effectful_replacements_keep_transfer_order(
         PROC ReadOld() old=BYTE POINTER(@result.item) result.item=Choice.Found(Observe()) RETURN\n\
         PROC Whole() current=Choice.Found(31) second=first dst=src RETURN\n\
         PROC Main() RETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for enabled in [false, true] {
                 let out = compile(source, runtime, optimized, enabled);

@@ -1,7 +1,7 @@
 #[path = "support/variant_values.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn generic_types_sample_print_values_match_the_documented_results() {
     let sample = include_str!("../../../samples/generic-types.act");
     let source = sample
@@ -16,7 +16,7 @@ fn generic_types_sample_print_values_match_the_documented_results() {
     support::check(&source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn generic_types_option_result_and_aggregate_callbacks_compose() {
     let source = r#"
 TYPE Option<T>=VARIANT [NONE SOME [T value]]
@@ -50,7 +50,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn generic_types_recursive_pointer_instances_and_inline_record_arrays_execute() {
     let source = r#"
 TYPE Buffer<T>=[T ARRAY values(3)]
@@ -79,7 +79,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn generic_types_pointer_arguments_and_typed_pointer_results_execute() {
     let source = r#"
 TYPE Box<T>=[T value]

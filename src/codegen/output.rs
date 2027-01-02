@@ -93,6 +93,8 @@ impl Generator {
         // Uninitialized array homes follow every executable helper. Binding
         // them before helper emission makes input buffers overwrite helper code.
         if self.segment_storage { self.emit_array_backing_storage(); }
+        self.emit_placed_images();
+        if !self.diagnostics.is_empty() { return Err(self.diagnostics); }
 
         let origin = self.emitter.origin;
         let run_address = self
@@ -220,22 +222,22 @@ impl Generator {
             proofs: proofs.clone(),
             proof_attempts: proof_attempts.clone(),
         };
-        self.emitter.finish_with_relocations().map(|emission| {
-            (
-                CodegenOutput {
-                    bytes: emission.bytes,
-                    origin,
-                    run_address,
-                    relocations: emission.relocations,
-                    skipped_ranges,
-                    routine_addresses,
-                    optimizations,
-                    proofs,
-                    proof_attempts,
-                    map,
-                },
-                classic_runtime_requirements,
-            )
+        self.emitter.finish_with_relocations().and_then(|emission| {
+            let output = CodegenOutput {
+                additional: emission.additional,
+                bytes: emission.bytes,
+                origin,
+                run_address,
+                relocations: emission.relocations,
+                skipped_ranges,
+                routine_addresses,
+                optimizations,
+                proofs,
+                proof_attempts,
+                map,
+            };
+            output.validate_load_ranges().map_err(|e| vec![Diagnostic::new(Span::new(0,0),e)])?;
+            Ok((output, classic_runtime_requirements))
         })
     }
 }
@@ -325,13 +327,130 @@ pub fn format_hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
+/// The application starts after any launcher reserved at the load address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CodeOrigin {
+    pub(crate) load: u16,
+    pub(crate) program: u16,
+}
+
+impl From<u16> for CodeOrigin {
+    fn from(address: u16) -> Self {
+        Self {
+            load: address,
+            program: address,
+        }
+    }
+}
+
+/// Reserve the launcher before layout. Uninitialized arrays can occupy the
+/// addresses immediately following the last byte of the emitted program.
+pub(crate) struct WaitForKey(Emitter);
+
+impl WaitForKey {
+    const CH: u16 = 0x02FC;
+    const OVERFLOW: &'static str = "--wait-for-key and program exceed the 16-bit address space";
+
+    pub(crate) fn new(origin: u16) -> Self {
+        const NO_KEY: u8 = 0xFF;
+        let span = Span::new(0, 0);
+        let mut code = Emitter::with_origin(origin);
+        code.emit_jsr_label("entry", span);
+        code.emit_lda_imm(NO_KEY);
+        code.emit_sta_abs(Self::CH); // Discard input left by the program.
+        code.bind_label("poll", span).expect("unique poll label");
+        code.emit_cmp_abs(Self::CH);
+        code.emit_branch_label(opcode::BEQ_REL, "poll", span);
+        code.emit_sta_abs(Self::CH); // Consume the keystroke before returning to DOS.
+        code.emit_rts();
+        Self(code)
+    }
+
+    pub(crate) fn program_origin(&self) -> Result<CodeOrigin, &'static str> {
+        let load = self.0.origin;
+        let program = load
+            .checked_add(self.0.position() as u16)
+            .ok_or(Self::OVERFLOW)?;
+        Ok(CodeOrigin { load, program })
+    }
+
+    pub(crate) fn prepend(self, output: &mut CodegenOutput) -> Result<(), &'static str> {
+        let mut code = self.0;
+        let origin = code.origin;
+        let size = code.position() as u16;
+        let end = usize::from(output.origin) + output.bytes.len();
+        if end > 0x10000
+            || output
+                .skipped_ranges
+                .iter()
+                .any(|r| usize::from(r.start) + usize::from(r.len) > 0x10000)
+        {
+            return Err(Self::OVERFLOW);
+        }
+        let segment = usize::from(origin)..end;
+        if [RUNAD, RUNAD + 1, Self::CH]
+            .iter()
+            .any(|&addr| segment.contains(&usize::from(addr)))
+            || output.additional.segments.iter().any(|s| {
+                Self::CH >= s.origin && usize::from(Self::CH - s.origin) < s.bytes.len()
+            })
+        {
+            return Err(
+                "--wait-for-key load segment overlaps the Atari run vector or keyboard register",
+            );
+        }
+        let entry = output
+            .run_address
+            .checked_sub(origin)
+            .ok_or(Self::OVERFLOW)?;
+        code.bind_label_at_position("entry", usize::from(entry), Span::new(0, 0))
+            .expect("unique entry label");
+        let prefix = code.finish_with_relocations().map_err(|_| Self::OVERFLOW)?;
+
+        // The backends already used the final absolute addresses. Only offsets
+        // relative to the beginning of the load segment need adjustment.
+        for relocation in &mut output.relocations {
+            relocation.value_offset = relocation
+                .value_offset
+                .checked_add(size)
+                .ok_or(Self::OVERFLOW)?;
+            relocation.target_offset = relocation
+                .target_offset
+                .checked_add(size)
+                .ok_or(Self::OVERFLOW)?;
+        }
+        output.additional.prepend(size)?;
+        output.relocations.splice(..0, prefix.relocations);
+        output.bytes.splice(..0, prefix.bytes);
+        let routine = RoutineAddress {
+            name: "__actionc::wait_for_key".into(),
+            address: origin,
+        };
+        output.map.routine_ranges.insert(
+            0,
+            RoutineRange {
+                name: routine.name.clone(),
+                start: origin,
+                end: output.origin,
+            },
+        );
+        output.routine_addresses.insert(0, routine.clone());
+        output.map.routine_addresses.insert(0, routine);
+        output.origin = origin;
+        output.run_address = origin;
+        output.map.origin = origin;
+        output.map.run_address = origin;
+        Ok(())
+    }
+}
+
 /// One segment (marker, start and end) followed by the RUNAD segment.
 pub(crate) fn load_file_len(payload_len: usize) -> usize {
     6 + payload_len + 6
 }
 
 pub fn format_load_file(output: &CodegenOutput) -> Vec<u8> {
-    let mut load = Vec::with_capacity(load_file_len(output.bytes.len()));
+    let mut load = Vec::with_capacity(output.load_file_len());
     let end = output
         .origin
         .wrapping_add(output.bytes.len().saturating_sub(1) as u16);
@@ -340,6 +459,12 @@ pub fn format_load_file(output: &CodegenOutput) -> Vec<u8> {
     load.extend(output.origin.to_le_bytes());
     load.extend(end.to_le_bytes());
     load.extend(&output.bytes);
+    for segment in &output.additional.segments {
+        let end = (usize::from(segment.origin) + segment.bytes.len() - 1) as u16;
+        load.extend(segment.origin.to_le_bytes());
+        load.extend(end.to_le_bytes());
+        load.extend(&segment.bytes);
+    }
     load.extend(RUNAD.to_le_bytes());
     load.extend(RUNAD.wrapping_add(1).to_le_bytes());
     load.extend(output.run_address.to_le_bytes());

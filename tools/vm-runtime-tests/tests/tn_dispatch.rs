@@ -511,7 +511,7 @@ fn load_tn(compiled: &CompiledProgram) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_tn_toggles_tags_updates_panel_counts_and_copies_files() {
     let compiled = compile_file(
         root().join("samples/tn/modern/TN.ACT"),
@@ -519,6 +519,9 @@ fn standalone_tn_toggles_tags_updates_panel_counts_and_copies_files() {
     )
     .unwrap();
     check_placement_image(&compiled, false);
+    check_instr_reads(&compiled);
+    window::check_borders(&compiled);
+    menus::check_range(&compiled, load_tn);
     panels::check(&compiled, false);
     directory::check(&compiled, load_tn);
     copy::check(&compiled, false);
@@ -533,6 +536,7 @@ fn standalone_tndbg_preserves_panels_and_file_copy() {
     )
     .unwrap();
     check_placement_image(&compiled, true);
+    check_instr_reads(&compiled);
     panels::check(&compiled, true);
     directory::check(&compiled, load_tn);
     copy::check(&compiled, true);
@@ -608,16 +612,13 @@ fn check_guarded_reads(compiled: &CompiledProgram, listing: &str) {
             ram.map(address + 1, &data).unwrap();
         }
         for (name, start) in [("Print", 0), ("PrintFname", 2)] {
-            let mut expected = vec![];
+            // FOR reads s(0) once on entry, even when the loop has no iterations.
+            let mut expected = vec![Event::Read(address)];
             for (i, &byte) in data.iter().enumerate().skip(start) {
                 expected.extend([
-                    Event::Read(address),
                     Event::Read(address + 1 + i as u16),
                     Event::Output(byte),
                 ]);
-            }
-            if len != 255 {
-                expected.push(Event::Read(address));
             }
             trace.events.clear();
             vm = machine::call(
@@ -651,10 +652,10 @@ fn check_guarded_reads(compiled: &CompiledProgram, listing: &str) {
     assert_eq!(machine::bytes(&vm, fname, 6), b"\x05D:C.D".to_vec());
 }
 
-#[test]
+#[atari_test::case]
 fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
     for (mode, runtime) in [CompileMode::Optimized, CompileMode::Mir6502].into_iter()
-        .flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].map(|runtime| (mode, runtime))) {
+        .flat_map(|mode| atari_test::runtimes!(Runtime).map(|runtime| (mode, runtime))) {
         let compiled = compile_file(root().join("samples/tn/modern/TN.ACT"),
             &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         let listing = compiled.source_listing();
@@ -742,7 +743,7 @@ fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
     const FILENAME: u16 = 0x0712;
     const DEVICE: u16 = 0x0740;
@@ -781,7 +782,7 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
     }
 
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(root().join("samples/tn/modern/TN.ACT"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
             let listing = compiled.source_listing();
@@ -955,5 +956,53 @@ fn optimization_goal_directory_panel_and_copy_cycles() {
                 menus::check(&compiled, load_tn);
             }
         }
+    }
+}
+
+#[path = "support/selection.rs"]
+mod selection;
+
+#[test]
+#[ignore = "requires a captured standalone TN image"]
+fn standalone_selected_directory_panels_and_copy() {
+    let compiled = selection::image("tn-standalone");
+    check_instr_reads(&compiled);
+    window::check_borders(&compiled);
+    directory::check(&compiled, load_tn);
+    panels::check(&compiled, false);
+    copy::check(&compiled, false);
+    menus::check_range(&compiled, load_tn);
+}
+
+#[path = "support/window.rs"]
+mod window;
+
+fn check_instr_reads(compiled: &CompiledProgram) {
+    use actionc_vm::{AddressRange, BusAccess};
+    let instr = routine_address(&compiled.source_listing(), "Instr");
+    let mut vm = load_tn(compiled);
+    let start = 0x71feu16;
+    let [lo, hi] = start.to_le_bytes();
+    vm.bus_mut().add_watch_range(AddressRange {
+        start,
+        end: start + 255,
+    });
+    for (length, found) in [(0u8, 0u8), (1, 1), (16, 3), (254, 0), (255, 255), (255, 0)] {
+        let mut text = [b'A'; 256];
+        text[0] = length;
+        if found != 0 {
+            text[usize::from(found)] = b'B';
+        }
+        vm.bus_mut().ram_mut().map(start, &text).unwrap();
+        vm.bus_mut().clear_events();
+        vm = machine::call(vm, &mut Direct, instr, &[lo, hi, b'B']);
+        assert_eq!(vm.bus().ram().read(0xa0), found);
+        // Read the length once, then each character up to the match or end.
+        let last = if found == 0 { length } else { found };
+        let accesses = vm.bus().events().iter().map(|e| (e.access, e.address));
+        assert!(
+            accesses.eq((0..=last).map(|i| (BusAccess::Read, start + u16::from(i)))),
+            "Instr length {length}, match {found}"
+        );
     }
 }

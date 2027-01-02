@@ -12,6 +12,7 @@ struct MenuHooks {
     entries: BTreeMap<u16, &'static str>,
     input: VecDeque<Input>,
     limit: u8,
+    real_range: bool,
     lookups: Vec<u8>,
     bars: Vec<u8>,
 }
@@ -26,12 +27,19 @@ impl VmRunHooks for MenuHooks {
         match name {
             "FindItem" => self.lookups.push(vm.cpu().registers().y),
             "MoveMenuBar" => self.bars.push(vm.cpu().registers().y),
-            "Range" => {
-                assert_eq!(vm.cpu().registers().y, self.limit);
+            "Range" | "Getchar" => {
+                if name == "Range" {
+                    assert_eq!(vm.cpu().registers().y, self.limit);
+                    if self.real_range {
+                        return Ok(());
+                    }
+                }
                 let (key, selected) = self.input.pop_front().ok_or("unexpected menu input")?;
                 let ram = vm.bus_mut().ram_mut();
-                // Range returns a key and can update its selection parameter.
-                if let Some(selected) = selected {
+                // Only the simulated Range writes to the selected byte.
+                if name == "Range"
+                    && let Some(selected) = selected
+                {
                     let address = ram.read_word(0xA3);
                     ram.write(address, selected);
                 }
@@ -45,6 +53,14 @@ impl VmRunHooks for MenuHooks {
 }
 
 pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerVm) {
+    run(compiled, load, false);
+}
+
+pub fn check_range(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerVm) {
+    run(compiled, load, true);
+}
+
+fn run(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerVm, real_range: bool) {
     let listing = compiled.source_listing();
     let routine = |name| routine_address(&listing, name);
     let mut hooks = MenuHooks {
@@ -61,9 +77,13 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
         .collect(),
         input: VecDeque::new(),
         limit: 0,
+        real_range,
         lookups: vec![],
         bars: vec![],
     };
+    if real_range {
+        hooks.entries.insert(routine("Getchar"), "Getchar");
+    }
     let mut vm = load(compiled);
     // Keep PopUp's real Push/SavePos/RestorePos/Pull path active.
     vm.bus_mut()
@@ -146,18 +166,67 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
             bars: &[1],
         },
     ];
-    for case in cases {
+    // Range consumes a blocked key internally, without a new FindItem call.
+    let navigation = [
+        (
+            Some(b'+'),
+            Case {
+                menu: "density",
+                initial: 0,
+                input: &[(b'*', None), (155, None)],
+                result: b'M',
+                bars: &[0, 0, 1],
+            },
+        ),
+        (
+            Some(0x1F),
+            Case {
+                menu: "density",
+                initial: 4,
+                input: &[(b'+', None), (155, None)],
+                result: b'3',
+                bars: &[4, 4, 3],
+            },
+        ),
+        (
+            None,
+            Case {
+                menu: "density",
+                initial: 1,
+                input: &[(0x1F, None), (0x1E, None), (27, None)],
+                result: 27,
+                bars: &[1, 1, 2, 2, 1],
+            },
+        ),
+    ];
+    let timed = real_range && std::env::var_os("ACTIONC_TN_HOME_CYCLES").is_some();
+    let mut total = 0;
+    for (blocked, case) in cases
+        .into_iter()
+        .map(|case| (None, case))
+        .chain(navigation.into_iter().filter(|_| real_range))
+    {
         hooks.input = case.input.iter().copied().collect();
+        if let Some(key) = blocked {
+            hooks.input.push_front((key, None));
+        }
         hooks.limit = if case.menu == "density" { 4 } else { 1 };
         hooks.lookups.clear();
         hooks.bars.clear();
         let menu = global_address(&listing, case.menu);
-        vm = machine::call(
-            vm,
-            &mut hooks,
-            routine("PopUp"),
-            &[menu as u8, (menu >> 8) as u8, case.initial, 2],
-        );
+        let args = [menu as u8, (menu >> 8) as u8, case.initial, 2];
+        if timed {
+            let keys: Vec<_> = hooks.input.iter().map(|&(key, _)| key).collect();
+            let (after, cycles, _) = machine::timed_call(vm, &mut hooks, routine("PopUp"), &args);
+            vm = after;
+            eprintln!(
+                "TN PopUp {} {} {keys:02X?} {cycles} cycles",
+                case.menu, case.initial
+            );
+            total += cycles;
+        } else {
+            vm = machine::call(vm, &mut hooks, routine("PopUp"), &args);
+        }
         assert_eq!(
             vm.bus().ram().read(0xA0),
             case.result,
@@ -169,7 +238,7 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
         assert_eq!(
             hooks.lookups,
             case.input.iter().map(|&(key, _)| key).collect::<Vec<_>>(),
-            "one fresh lookup per input key"
+            "one fresh lookup per key returned by Range"
         );
         assert_eq!(hooks.bars, case.bars, "menu highlight transitions");
         assert_eq!(
@@ -182,5 +251,8 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
             position,
             "menu position restoration"
         );
+    }
+    if timed {
+        eprintln!("TN PopUp total {total} cycles");
     }
 }

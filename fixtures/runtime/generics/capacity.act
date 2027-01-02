@@ -1,0 +1,32 @@
+TYPE Stack<T,CONST BYTE N>=[BYTE count T ARRAY items(N)]
+Stack<BYTE,16> keys=$611
+Stack<CARD,8> words=$631
+TYPE Option<T>=VARIANT [NONE SOME [T value]]
+
+PROC ClearKey(Stack<BYTE,16> POINTER s)
+  s^.count=0
+RETURN
+BYTE FUNC PushKey(Stack<BYTE,16> POINTER s BYTE item)
+  IF s^.count>=16 THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+Option<BYTE> FUNC PopKey(Stack<BYTE,16> POINTER s)
+  IF s^.count=0 THEN RETURN(Option<BYTE>.NONE) FI
+  s^.count==-1
+RETURN(Option<BYTE>.SOME(s^.items(s^.count)))
+
+PROC ClearWord(Stack<CARD,8> POINTER s)
+  s^.count=0
+RETURN
+BYTE FUNC PushWord(Stack<CARD,8> POINTER s CARD item)
+  IF s^.count>=8 THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+Option<CARD> FUNC PopWord(Stack<CARD,8> POINTER s)
+  IF s^.count=0 THEN RETURN(Option<CARD>.NONE) FI
+  s^.count==-1
+RETURN(Option<CARD>.SOME(s^.items(s^.count)))
+
+INCLUDE "exercise.act"

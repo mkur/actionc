@@ -3,7 +3,8 @@
 MODULE VBXE_GRADIENT
 
 USE ATARI.OS
-USE SHARED.SCREEN AS VIDEO
+USE ATARI.VBXE.FRAMEBUFFER AS VIDEO
+USE ATARI.VBXE.SR320 AS Display
 USE SYS
 
 STRING missing(0)="VBXE FX 1.2x is required."
@@ -13,6 +14,49 @@ PROC WaitKey()
   OS.CH=OS.NO_KEY
   WHILE OS.CH=OS.NO_KEY
   DO
+  OD
+RETURN
+
+BYTE FUNC Blend(BYTE lo,hi,pos,span)
+  CARD value
+
+  value=hi
+  value=value-lo
+  value=value*pos
+  value=value/span
+RETURN(lo+BYTE(value))
+
+PROC SetSteelPalette()
+  BYTE color,pos,red,green,blue
+
+  Display.SelectColor(0)
+  color=0
+  DO
+    IF color<64 THEN
+      pos=color
+      red=Blend(0,16,pos,64)
+      green=Blend(4,29,pos,64)
+      blue=Blend(10,42,pos,64)
+    ELSEIF color<128 THEN
+      pos=color-64
+      red=Blend(16,78,pos,64)
+      green=Blend(29,102,pos,64)
+      blue=Blend(42,117,pos,64)
+    ELSEIF color<192 THEN
+      pos=color-128
+      red=Blend(78,178,pos,64)
+      green=Blend(102,195,pos,64)
+      blue=Blend(117,204,pos,64)
+    ELSE
+      pos=color-192
+      red=Blend(178,255,pos,63)
+      green=Blend(195,255,pos,63)
+      blue=Blend(204,255,pos,63)
+    FI
+
+    Display.RGB(red,green,blue)
+    color==+1
+  UNTIL color=0
   OD
 RETURN
 
@@ -53,6 +97,8 @@ PROC Main()
   FI
 
   SYS.PrintE(keyText)
+  SetSteelPalette()
+  VIDEO.Show()
   DrawGradient()
   WaitKey()
   VIDEO.Shutdown()

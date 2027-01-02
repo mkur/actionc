@@ -94,7 +94,7 @@ Build the standalone VBXE variant from the repository root:
 
 ```sh
 cargo run --bin actionc -- --mode mir6502 --runtime standalone \
-  --module-path samples/vbxe samples/graphics/mandelbrot/mbfixed-vbxe.act
+  samples/graphics/mandelbrot/mbfixed-vbxe.act
 ```
 
 Load `mbfixed-vbxe.xex` with a VBXE FX 1.2x device enabled, at either `$D640` or
@@ -125,11 +125,15 @@ There is no dithering, row replication or resampling.
 Both renderers draw progressively and leave the completed image on screen;
 the general LONGINT arithmetic makes a full render slow on a 6502.
 
-The shared [VBXE screen layer](../../vbxe/shared/screen.act) uses a 512-byte
-stride and twelve 8KB banks, mapped through the CPU's `$A000-$BFFF` window.
+The embedded [VBXE framebuffer](../../../embedded/modules/atari/vbxe/framebuffer.act)
+uses a 512-byte stride and twelve 8 KiB bands mapped through the CPU's
+`$A000-$BFFF` window.
 It disables BASIC ROM before mapping that window. Build tests keep all program
 segments outside it. The framebuffer occupies VBXE local `$04000-$1BFFF`,
-including 192 padding bytes per row; the XDL lives at local address zero.
+including 192 padding bytes per row. The display list and a fill command use
+`$00000-$00024`. The blitter clears only the 320 visible pixels in each row.
+The program installs palette entries 0 through 32 before showing the overlay
+and leaves the remaining entries untouched.
 
 ## Validation
 
@@ -151,9 +155,9 @@ backends. Palette bytes are checked against the saved preview colors in
 `fixtures/runtime/oscar64/mbfixed-vbxe-palettes.txt`; image tests supply a fixed
 random byte to retain reproducible Current-palette artifacts. A bus-event model
 checks actual register accesses, palette autoincrement, MEMAC banking, XDL bytes,
-every framebuffer byte, row padding, and untouched local memory. It models the
-8KB MEMAC window used here, not VBXE scanout, blitting or interrupts. An actual
-VBXE emulator/hardware display run remains a separate manual check.
+the fill command, every framebuffer byte, row padding, and untouched local
+memory. The model applies constant fills and tracks the blitter busy flag.
+Checking scanout and hardware timing requires a VBXE emulator or hardware.
 
 A manual full render also completed in Atari800 with XL hardware, the bundled
 AltirraOS ROM, and BASIC disabled, using the real OS graphics routines. All

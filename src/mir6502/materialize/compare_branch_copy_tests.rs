@@ -365,7 +365,7 @@ fn compare_branch_copy_runs_before_value_expansion_and_respects_configuration() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn compare_branch_copy_source_probe_emits_a_direct_predicate_branch() {
     let tokens = crate::lexer::tokenize(include_str!(
         "../../../fixtures/mir6502/compare_branch_copy.act"
@@ -384,7 +384,7 @@ fn compare_branch_copy_source_probe_emits_a_direct_predicate_branch() {
             .flat_map(|r| &r.blocks)
             .any(|b| compare_branch_copy_candidate(b).is_some())
     );
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for config in [Mir6502Config::default(), Mir6502Config::optimized()] {
             let program = crate::mir6502::materialize_program_with_origin_and_runtime(
                 raw.clone(),

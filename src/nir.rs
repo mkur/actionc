@@ -1,10 +1,12 @@
 mod aggregate_forwarding;
 mod analysis;
+pub(crate) mod checked_results;
 mod classifier;
 mod facts;
 mod home_elision;
 pub(crate) mod interprocedural;
 mod ir;
+pub(crate) mod known_callbacks;
 mod lowerer;
 mod optimizer;
 mod printer;
@@ -134,8 +136,10 @@ fn optimize_storage_values(program: &NirProgram) -> Result<NirProgram, Vec<NirDi
         .sum::<usize>();
     let mut optimized = program.clone();
     for _ in 0..=budget {
-        let next = aggregate_forwarding::forward_program(&optimized)?;
-        let next = subregion_constants::propagate_program(&next)?;
+        // Interpret checks while selected fields still have exact private
+        // snapshots. Forwarding may turn them into reads of a mutable source.
+        let next = subregion_constants::propagate_program(&optimized)?;
+        let next = aggregate_forwarding::forward_program(&next)?;
         let next = storage_optimizer::propagate_program(&next)?;
         let next = home_elision::elide_program(&next)?;
         let next = optimizer::optimize_program(&next)?;

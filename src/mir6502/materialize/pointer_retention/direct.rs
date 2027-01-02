@@ -84,21 +84,161 @@ fn controlled(
         && control(&low)
 }
 
-fn resident_pair(
+/// A high byte captured with STX may also supply the scratch high lane.
+/// Check actual addresses because a different storage name can alias it.
+/// Only immediate A loads and independent byte stores may intervene.
+fn high_still_in_x(
+    prefix: &[MirOp],
+    high: &MirMem,
+    id: RoutineId,
+    map: &MirPhysicalMemory,
+) -> bool {
+    let Some(address) = map.address(id, high) else {
+        return false;
+    };
+    for op in prefix.iter().rev() {
+        match op {
+            MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::A),
+                width: MirWidth::Byte,
+                ..
+            } => {}
+            MirOp::Store {
+                dst: MirAddr::Direct(mem),
+                src: MirValue::Def(MirDef::Reg(reg)),
+                width: MirWidth::Byte,
+            } => {
+                if mem == high {
+                    return *reg == MirReg::X;
+                }
+                if map.address(id, mem).is_none_or(|a| a == address) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// A leaf may keep the high byte supplied in X throughout an indexed
+/// scan. Require an entry capture and check every path, including the
+/// backedge. A different name can still write the physical high byte.
+fn invariant_high_in_x(r: &MirRoutine, high: &MirMem, map: &MirPhysicalMemory) -> bool {
+    let Some(address) = map.address(r.id, high) else {
+        return false;
+    };
+    let capture = |op: &MirOp| {
+        matches!(
+            op,
+            MirOp::Store {
+                dst: MirAddr::Direct(mem),
+                src: MirValue::Def(MirDef::Reg(MirReg::X)),
+                width: MirWidth::Byte,
+            } if mem == high
+        )
+    };
+    r.blocks[0].ops.iter().any(capture)
+        && r.blocks.iter().flat_map(|b| &b.ops).all(|op| match op {
+            MirOp::Store {
+                dst: MirAddr::Direct(mem),
+                src: MirValue::Def(MirDef::Reg(_)),
+                width: MirWidth::Byte,
+            }
+            | MirOp::UpdateMem {
+                mem,
+                width: MirWidth::Byte,
+                ..
+            } => capture(op) || map.address(r.id, mem).is_some_and(|a| a != address),
+            MirOp::Load {
+                dst: MirDef::Reg(_),
+                ..
+            }
+            | MirOp::LoadImm {
+                dst: MirDef::Reg(_),
+                ..
+            }
+            | MirOp::LoadIndirect {
+                dst: MirDef::Reg(_),
+                ..
+            }
+            | MirOp::Compare {
+                dst: MirCondDest::Flags,
+                ..
+            } => !crate::mir6502::analysis::effects::classify_op(op)
+                .may_clobber_reg_compat(MirReg::X),
+            _ => false,
+        })
+}
+
+fn resident_setup(
     r: &MirRoutine,
     map: &MirPhysicalMemory,
-    setup: &[MirOp],
-) -> Option<MirFixedZpSlot> {
-    if record_bases::setup_pair(setup)? != POINTER_SCRATCH_LO {
-        return None;
+    b: &MirBlock,
+    at: usize,
+) -> Option<(MirFixedZpSlot, usize)> {
+    let setup = b.ops.get(at..at + 4)?;
+    if record_bases::setup_pair(setup) == Some(POINTER_SCRATCH_LO) {
+        let MirValue::PointerCell(low) = record_bases::load_source(&setup[0])? else {
+            return None;
+        };
+        let MirValue::PointerCell(high) = record_bases::load_source(&setup[2])? else {
+            return None;
+        };
+        return Some((owned_pair(r, map, &low, &high)?, 4));
     }
-    let MirValue::PointerCell(low) = record_bases::load_source(&setup[0])? else {
+    // Both supported reads replace A and N/Z. X is unchanged.
+    let [
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(low),
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(POINTER_SCRATCH_LO))),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(POINTER_SCRATCH_HI))),
+            src: MirValue::Def(MirDef::Reg(MirReg::X)),
+            width: MirWidth::Byte,
+        },
+        next,
+    ] = setup
+    else {
         return None;
     };
-    let MirValue::PointerCell(high) = record_bases::load_source(&setup[2])? else {
-        return None;
+    let high = offset_mem(low, 1);
+    let home = owned_pair(r, map, low, &high)?;
+    let valid = match next {
+        MirOp::LoadIndirect {
+            consumer: DEFAULT_POINTER_PAIR,
+            dst: MirDef::Reg(MirReg::A),
+            offset: 0,
+        } => high_still_in_x(&b.ops[..at], &high, r.id, map),
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::Direct(index),
+            width: MirWidth::Byte,
+        } if independent(index, r.id, map)
+            && b.id != r.blocks[0].id
+            && matches!(
+                b.ops.get(at + 4),
+                Some(MirOp::Load {
+                    dst: MirDef::Reg(MirReg::A),
+                    src: MirAddr::FixedIndirectIndexedY {
+                        zp: MirFixedZpSlot(POINTER_SCRATCH_LO)
+                    },
+                    width: MirWidth::Byte,
+                })
+            ) =>
+        {
+            invariant_high_in_x(r, &high, map)
+        }
+        _ => false,
     };
-    owned_pair(r, map, &low, &high)
+    valid.then_some((home, 3))
 }
 
 pub(super) fn owned_pair(
@@ -395,18 +535,19 @@ fn plan(
     private: bool,
     control: &impl Fn(&MirMem) -> bool,
 ) -> Option<MirPostHomeRewritePlan> {
-    let lo = resident_pair(r, map, b.ops.get(i..i + 4)?)?;
-    let ops = &b.ops[i + 4..];
+    let (lo, setup) = resident_setup(r, map, b, i)?;
+    if setup == 3 && !controlled(b, i, map, control) {
+        return None;
+    }
+    let ops = &b.ops[i + setup..];
     let (len, replacement) = complete_byte_access(ops, lo, r.id, map)
         .or_else(|| access(ops, lo))
-        .or_else(|| {
-            simple_store(ops, lo, r.id, map).filter(|_| controlled(b, i, map, control))
-        })?;
-    let end = i + 4 + len;
+        .or_else(|| simple_store(ops, lo, r.id, map).filter(|_| controlled(b, i, map, control)))?;
+    let end = i + setup + len;
     if let MirOp::Load {
         src: MirAddr::Direct(mem),
         ..
-    } = &b.ops[i + 4]
+    } = &b.ops[i + setup]
         && !independent(mem, r.id, map)
     {
         return None;
@@ -436,8 +577,8 @@ fn plan(
         stat: "pointer-direct-home",
         observations: vec![],
         family_priority: 0,
-        estimated_byte_saving: 8,
-        estimated_cycle_saving: 12,
+        estimated_byte_saving: setup as u16 * 2,
+        estimated_cycle_saving: setup as u16 * 3,
     })
 }
 

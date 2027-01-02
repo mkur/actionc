@@ -49,9 +49,13 @@ impl Analyzer {
             self.analyze_variant_case(scope, &selector.ty, arms, span, context);
             return;
         }
+        let mut pending = HashSet::new();
         self.analyze_scalar_case(scope, &selector.ty, arms.iter(), span, |analyzer, index| {
-            analyzer.analyze_statements(scope, &arms[index].body, context);
+            analyzer.analyze_branch(scope, &arms[index].body, context, &mut pending);
         });
+        if let Some(flow) = &mut self.handler_flow && arms.iter().any(|arm| arm.labels.is_none()) {
+            flow.pending = pending;
+        }
     }
 
     /// The same checked intervals and guards serve statement and value bodies.
@@ -182,7 +186,7 @@ impl Analyzer {
         selector_type: &ValueType,
         scalar: ScalarType,
     ) -> Option<i64> {
-        let value = self.lower_expr(scope, expr);
+        let value = self.lower_expr_for_expected_type(scope, expr, Some(selector_type));
         if selector_type.as_enum().is_some() || value.ty.as_enum().is_some() {
             if &value.ty != selector_type {
                 self.diagnostics.push(Diagnostic::new(

@@ -1,3 +1,4 @@
+pub(super) mod table_indices;
 pub(super) mod rotated;
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::counted_loops::{
@@ -178,6 +179,9 @@ pub(super) fn select_counted_loop_latches_with_report(
         };
         if !applied {
             break;
+        }
+        if let CountedLoopLatchPlan::RotatedHeadTested(rotated) = plan {
+            table_indices::reuse_tested_index(routine, rotated);
         }
         report.selected += 1;
         report.selected_exact_rotation += usize::from(exact_rotation);

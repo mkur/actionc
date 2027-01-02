@@ -37,7 +37,7 @@ fn run(output: &CodegenOutput, runtime: Runtime, name: &str) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn private_word_survives_an_ordinary_array_store_with_a_runtime_index() {
     for statement in ["table(idx)=42", "Write(idx)", "Relay(idx)"] {
         let source = format!(
@@ -48,7 +48,7 @@ fn private_word_survives_an_ordinary_array_store_with_a_runtime_index() {
             PROC Runner(CARD keep) {statement} seen=keep next=keep+1 RETURN
             PROC Main() Runner(1) RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let placed = build(&source, runtime, true);
             if statement != "table(idx)=42" {
                 let inline = build(&source, runtime, false);
@@ -69,7 +69,7 @@ fn private_word_survives_an_ordinary_array_store_with_a_runtime_index() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn runtime_subscript_uses_the_actual_pointer_from_each_caller() {
     let source = "BYTE ARRAY table(512), ptr
         CARD seen=$0900, next=$0902, idx=$0904
@@ -82,7 +82,7 @@ fn runtime_subscript_uses_the_actual_pointer_from_each_caller() {
           ptr=table Relay(idx) seen=keep next=keep+1
         RETURN
         PROC Main() Numeric(2) Runner(1) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let placed = build(source, runtime, true);
         let numeric = placed
             .map
@@ -109,7 +109,7 @@ fn runtime_subscript_uses_the_actual_pointer_from_each_caller() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn repeated_stores_check_the_reload_and_both_lanes_before_sharing() {
     for (width, statements, arguments, expected) in [
         ("BYTE", "ptr(i)=21 ptr(j)=42", "1,idx", [42, 0]),
@@ -124,7 +124,7 @@ fn repeated_stores_check_the_reload_and_both_lanes_before_sharing() {
             RETURN
             PROC Main() Runner(1) RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let placed = build(&source, runtime, true);
             assert!(home(&placed) < 255, "{width} {runtime:?}");
             let table = placed
@@ -149,7 +149,7 @@ fn repeated_stores_check_the_reload_and_both_lanes_before_sharing() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn byte_swap_needs_a_proven_reload_after_the_first_store() {
     for (args, resident) in [("1,idx", true), ("idx,1", false)] {
         let source = format!(
@@ -165,7 +165,7 @@ fn byte_swap_needs_a_proven_reload_after_the_first_store() {
             RETURN
             PROC Main() Runner(1) RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let placed = build(&source, runtime, true);
             assert_eq!(home(&placed) < 255, resident, "{runtime:?} {args}");
             let table = placed
@@ -182,7 +182,7 @@ fn byte_swap_needs_a_proven_reload_after_the_first_store() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordinary_write_preserves_later_descendant_conflicts_and_sibling_exposure() {
     for (after, opaque) in [
         ("PROC After() Poke($A3) RETURN", false),
@@ -205,7 +205,7 @@ fn ordinary_write_preserves_later_descendant_conflicts_and_sibling_exposure() {
             RETURN
             PROC Main() Runner(1) RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let placed = build(&source, runtime, true);
             let addr = |name| {
                 placed
@@ -227,7 +227,7 @@ fn ordinary_write_preserves_later_descendant_conflicts_and_sibling_exposure() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn numeric_pointer_read_protects_the_byte_even_after_caller_locals_die() {
     // The destination is reloaded from program state. The literal in Work
     // independently identifies the byte that must survive caller placement.
@@ -246,7 +246,7 @@ fn numeric_pointer_read_protects_the_byte_even_after_caller_locals_die() {
           seen=x+y+z
           Work()
         RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(
             &nir(source),
             0x3000,
@@ -272,7 +272,7 @@ fn numeric_pointer_read_protects_the_byte_even_after_caller_locals_die() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_buffer_homes_depend_on_the_pointer_origin() {
     // Same reviewed copy as the Toolkit. The raw pointer can observe a
     // preceding caller store even though the caller locals are dead.
@@ -316,7 +316,7 @@ fn reviewed_buffer_homes_depend_on_the_pointer_origin() {
               Work()
             RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = build(&source, runtime, true);
             let z = output
                 .map
@@ -346,7 +346,7 @@ fn reviewed_buffer_homes_depend_on_the_pointer_origin() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn read_only_numeric_pointers_protect_memory_supplied_by_the_environment() {
     for (reader, call, on_zero) in [
         ("Work() BYTE POINTER p p=start result=p^", "Work()", 77),
@@ -370,7 +370,7 @@ fn read_only_numeric_pointers_protect_memory_supplied_by_the_environment() {
               {call}
             RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = mir6502::generate_output_with_config_and_runtime(
                 &nir(&source),
                 0x3000,

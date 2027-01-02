@@ -1,0 +1,27 @@
+TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]]
+BYTE failAt=$0600,reads=$0601,out=$0602,progress=$0603
+BYTE FUNC POINTER callback(BYTE value)
+PROC Done=$07F0()
+
+BYTE FUNC Saved(BYTE value)
+RETURN(value+10)
+BYTE FUNC Other(BYTE value)
+RETURN(value+20)
+
+R FUNC Next()
+  callback=Other
+  reads==+1
+  IF reads=failAt THEN RETURN(R.FAILED(40+reads)) FI
+RETURN(R.OK(reads))
+
+BYTE FUNC Check()
+  ON BYTE(e) RETURN(e)
+  callback=Saved
+  out=callback(Next()?)
+RETURN(0&Next()?)
+
+PROC Main()
+  reads=0 out=0
+  progress=Check()
+  Done()
+RETURN

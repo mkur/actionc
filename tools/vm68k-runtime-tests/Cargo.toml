@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-actionc = { path = "../.." }
+actionc = { path = "../..", default-features = false }
 r68k = "=0.2.2"
 
 [dev-dependencies]

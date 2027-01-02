@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, Runtime, compile_file};
 use actionc_vm::{
     CIO_COMMAND_OPEN, CIOV, CompilerVm, ExecutionProfile, IOCB_BUFFER_BASE, IOCB_COMMAND_BASE,
 };
@@ -13,8 +13,28 @@ const ROW_BYTES: u16 = 32;
 const SCREEN_BYTES: usize = 4096;
 const KEYBOARD_IOCB: u16 = 0x70;
 
-#[test]
+#[atari_test::case]
 fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
+    check_kalscope(
+        &[
+            (Runtime::ActionCart, ExecutionProfile::CartridgeObject),
+            (Runtime::Standalone, ExecutionProfile::StandaloneObject),
+        ],
+        CompileOptions::for_mode(CompileMode::Mir6502),
+    );
+}
+
+#[atari_test::case]
+fn standalone_size_kalscope_preserves_the_display_and_joystick_across_calls() {
+    check_kalscope(
+        &[(Runtime::Standalone, ExecutionProfile::StandaloneObject)],
+        CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_origin(0x5000)
+            .with_optimization_goal(OptimizationGoal::Size),
+    );
+}
+
+fn check_kalscope(targets: &[(Runtime, ExecutionProfile)], options: CompileOptions) {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/toolkit/modern/KALSCOPE.DEM");
     let (plotted, erased) = reference_frames();
@@ -23,15 +43,12 @@ fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
         "the first GenE must clear visible pixels"
     );
 
-    for (runtime, profile) in [
-        (Runtime::ActionCart, ExecutionProfile::CartridgeObject),
-        (Runtime::Standalone, ExecutionProfile::StandaloneObject),
-    ] {
-        let compiled = compile_file(
-            &source,
-            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
-        )
-        .unwrap_or_else(|error| panic!("compile KALSCOPE for {runtime:?}: {error}"));
+    for &(runtime, profile) in targets {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
+        let compiled = compile_file(&source, &options.clone().with_runtime(runtime))
+            .unwrap_or_else(|error| panic!("compile KALSCOPE for {runtime:?}: {error}"));
         let listing = compiled.source_listing();
         let gen_p = symbols::routine_address(&listing, "GenP");
         let gen_e = symbols::routine_address(&listing, "GenE");

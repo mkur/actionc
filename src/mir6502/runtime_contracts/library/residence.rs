@@ -178,9 +178,10 @@ pub(in crate::mir6502) fn native_io_entry_at(
     site: MirSite,
     call: &MirOp,
     origin: u16,
+    scheduled: Option<&MirKnownCalleeSummaries>,
 ) -> Option<InvocationEntry> {
     use crate::codegen::runtime_zp::{BRKKEY, DEVICE};
-    super::super::native_decimal::native_io_return_writes(program, caller, site, call, Some(origin))?;
+    super::super::native_decimal::native_io_return_writes(program, caller, site, call, Some(origin), scheduled)?;
     // Keep result definitions conservative for the selected native body.
     entry_from_lanes(call, [BRKKEY.address() as u8, DEVICE.address() as u8], &[])
 }
@@ -212,11 +213,11 @@ pub(in crate::mir6502) fn writes_at(
     }
     if let Some(writes) = formatted::formatted_return_writes(program, caller, site, call, origin, known)
         .or_else(|| file_cio::file_return_writes(program, caller, site, call, origin, known))
-        .or_else(|| super::super::native_decimal::native_io_return_writes(program, caller, site, call, origin))
+        .or_else(|| super::super::native_decimal::native_io_return_writes(program, caller, site, call, origin, Some(known)))
     {
         return Some(writes);
     }
-    let invocation = super::library_invocation_at(program, caller, site, call, origin)?;
+    let invocation = super::invocation_with_homes(program, caller, site, call, origin, Some(known))?;
     let values = super::super::buffers::argument_values(program, caller);
     Some(invocation.normal_writes(program, call, values.as_ref().map(|values| (values, site))))
 }

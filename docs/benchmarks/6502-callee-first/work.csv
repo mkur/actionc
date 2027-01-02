@@ -1,0 +1,13 @@
+case,build,zp_program_scans,zp_decisions,zp_verified_images,form_selection_passes,plan_layout_solves,byte_encodings,materializations,procedure_binding_replays,procedure_tail_replays,regional_core_measurements,regional_expansions,selection_batches,zp_fallbacks,routines_lowered,callee_first_bindings,callee_first_visits,callee_first_publications,callee_analysis_visits,core_callee_summary_builds,zp_cross_call_spills,regional_relinks,late_cleanup_entries,callee_first_late_checks,callee_first_late_rejections,regional_invalidations,planned_inline_groups,planned_inline_sites,planned_structural_routines,planned_ordinary_products,planned_ordinary_aggregates,ordered_unused_spill_lanes,late_cleanup_preservation_replays,regional_acceptances,proposed,lost,new,unbounded_writes,extra_register,buffer_staging
+tn-standalone,base,2,1,1,1,1,1,1,1,1,1,56,0,0,97,0,0,0,5871,2,0,9,1,0,0,0,0,0,0,0,0,0,15,8,31,0,0,1,0,0
+tn-standalone,order,1,1,1,1,1,1,1,0,0,0,0,0,0,97,0,0,0,5136,2,0,7,1,0,0,0,0,0,3,1,1,893,9,6,23,18,10,48,17,0
+tn-standalone,named,1,1,1,1,1,1,1,0,0,0,0,0,0,97,97,97,97,5133,2,0,7,1,0,0,0,0,0,3,1,1,845,15,7,40,5,14,30,0,3
+tn-standalone,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,97,97,97,97,6666,2,0,7,1,6,0,0,0,0,3,1,1,845,15,7,40,5,14,30,0,3
+robot-full,base,5,1,1,1,1,1,1,1,4,2,75,2,0,101,0,0,0,5146,2,0,8,1,0,0,0,0,0,0,0,0,0,9,6,34,0,0,3,0,0
+robot-full,order,1,1,1,1,1,1,1,0,0,0,0,0,0,101,0,0,0,4446,2,0,6,1,0,0,0,3,0,3,1,1,1372,13,6,29,10,5,27,6,0
+robot-full,named,1,1,1,1,1,1,1,0,0,0,0,0,0,101,101,101,101,3717,2,0,5,1,0,0,0,3,0,3,1,1,1356,9,5,33,7,6,26,0,0
+robot-full,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,101,101,101,101,4777,2,0,5,1,4,0,0,3,0,3,1,1,1356,9,5,33,7,6,26,0,0
+robot-standalone,base,5,1,1,1,1,1,1,1,4,2,71,2,0,99,0,0,0,5214,2,0,8,1,0,0,0,0,0,0,0,0,0,10,6,32,0,0,3,0,0
+robot-standalone,order,1,1,1,1,1,1,1,0,0,0,0,0,0,99,0,0,0,4544,2,0,6,1,0,0,0,3,0,3,1,1,1375,14,6,27,10,5,27,6,0
+robot-standalone,named,1,1,1,1,1,1,1,0,0,0,0,0,0,99,99,99,99,3817,2,0,5,1,0,0,0,3,0,3,1,1,1359,10,5,31,7,6,27,0,0
+robot-standalone,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,99,99,99,99,4862,2,0,5,1,4,0,0,3,0,3,1,1,1359,10,5,31,7,6,27,0,0

@@ -17,7 +17,7 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_asm_parameters_use_the_abi_without_reserving_inline_bytes() {
     use actionc::codegen::CodegenSymbolScope;
     let source = format!(
@@ -28,7 +28,7 @@ fn reviewed_asm_parameters_use_the_abi_without_reserving_inline_bytes() {
     let no_entry_fact = source
         .replace(";@actionc abi-inputs-only", "")
         .replace(";@actionc entry-reads abi", "");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut image_sizes = Vec::new();
         for (src, expected_bytes) in [(&source, 0), (&stale, 3), (&no_entry_fact, 3)] {
             let output = mir6502::generate_output_with_config_and_runtime(
@@ -117,10 +117,60 @@ fn reviewed_asm_parameter_with_a_data_relocation_keeps_its_home() {
     assert_eq!(leaf.frame.params[0].base, MirStorageBase::Param(id));
 }
 
+#[atari_test::case]
+fn scheduled_unused_capture_requires_a_private_unobserved_cell() {
+    if option_env!("ACTIONC_MIR6502_SELECTION").is_some()
+        || option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") == Some("1")
+    {
+        return;
+    }
+    // Reserve the optional pool and use the live argument in two blocks so
+    // neither ZP placement nor a single register consumer removes the cell.
+    for (body, extra, omit) in [
+        ("", "", true),
+        ("saved=@unused", "", false),
+        ("", "BYTE reservedByte=$3002", false),
+        ("", "PROC Inspect() [$AD $02 $30] RETURN", false),
+        ("", "PROC Opaque() [$02] RETURN", false),
+    ] {
+        let input = nir(&format!(
+            "BYTE ARRAY reserved(80)=$A0 BYTE sink=$1200 CARD saved=$1210
+             PROC Store(BYTE value, CARD unused) IF value THEN sink=value FI {body} RETURN
+             {extra}
+             PROC Main() Store(1,$ABCD) RETURN"
+        ));
+        let mut trace = Mir6502Trace::default();
+        let output = mir6502::generate_output_with_trace(
+            &input, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone, &mut trace,
+        ).unwrap();
+        let manifest = trace.manifest();
+        let work = &manifest["work"];
+        assert_eq!(manifest["selection_policy"], "CalleeFirst");
+        assert_eq!(work["materializations"], 1);
+        assert!(work["zp_fallbacks"].is_null());
+        assert_eq!(work["scheduled_unused_captures"].as_u64().unwrap_or(0), u64::from(omit));
+        let has_cell = |name| output.map.storage_symbols.iter().any(|s| {
+            s.scope == actionc::codegen::CodegenSymbolScope::Routine("Store".into())
+                && s.name == name
+        });
+        assert!(has_cell("value"));
+        assert_eq!(has_cell("unused"), !omit, "{body} {extra}");
+    }
+}
+
+#[atari_test::case]
+fn register_parameters_save_final_bytes_without_upstream_search_standalone() {
+    check_register_parameters_save_final_bytes_without_upstream_search(&[Runtime::Standalone]);
+}
+
 #[test]
-fn register_parameters_save_final_bytes_without_upstream_search() {
+fn register_parameters_save_final_bytes_without_upstream_search_cartridge() {
+    check_register_parameters_save_final_bytes_without_upstream_search(&[Runtime::ActionCart]);
+}
+
+fn check_register_parameters_save_final_bytes_without_upstream_search(runtimes: &[Runtime]) {
     let n = nir(include_str!("../fixtures/runtime/parameter_registers.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x41c7] {
             let mut config = Mir6502Config {
                 enable_parameter_home_selection: false,
@@ -205,10 +255,10 @@ fn unsupported_register_lifetimes_keep_complete_fallback() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mutable_word_uses_a_reserved_pair_without_inline_storage() {
     let n = nir(include_str!("../fixtures/runtime/parameter_scalars.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut config = Mir6502Config {
                 enable_parameter_home_selection: false,

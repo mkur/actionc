@@ -108,7 +108,7 @@ impl Drop for TemporarySource {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sha_full_state_and_schedule_match_c_in_both_backends_and_runtimes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let temporary = TemporarySource::new();
@@ -116,7 +116,7 @@ fn sha_full_state_and_schedule_match_c_in_both_backends_and_runtimes() {
     let vectors_lf = VECTORS.replace("\r\n", "\n");
     let mut failures = Vec::new();
     for mode in [CompileMode::Mir6502, CompileMode::Optimized] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             // Both newline conventions pass through the actual source compiler,
             // vector parser, and VM execution, without touching the checkout.
             let (source, vectors) = if runtime == Runtime::ActionCart {

@@ -1,0 +1,30 @@
+title: Modern Action!
+subtitle: Programmer’s Manual
+tagline: For Atari 8-bit computers
+edition: Preview edition
+sources:
+  - guide.md
+  - contents.md
+  - chapters/04-structure.md
+  - chapters/05-variables.md
+  - chapters/06-expressions.md
+  - chapters/07-control.md
+  - chapters/08-routines.md
+  - chapters/09-arrays.md
+  - chapters/10-pointers.md
+  - chapters/11-records.md
+  - chapters/12-source-files.md
+  - advanced.md
+  - chapters/13-numbers.md
+  - chapters/14-arrays.md
+  - chapters/15-unions.md
+  - chapters/16-variants.md
+  - chapters/17-generics.md
+  - chapters/18-errors.md
+  - chapters/19-modules.md
+  - chapters/20-interfaces.md
+  - outline.md
+  - chapters/27-machine-code.md
+  - reference.md
+  - action-36.md
+  - resources.md

@@ -590,9 +590,29 @@ impl Generator {
         self.generate_assignment(target, start, span);
         let test = self.next_label("long-for:test");
         let done = self.next_label("long-for:done");
+        let captured = if self.for_limit_needs_storage(end) {
+            let Some(slot) = self.capture_for_limit_slot(end, 4, span) else {
+                return;
+            };
+            Some(slot)
+        } else {
+            None
+        };
         self.bind_codegen_label(test.clone(), span);
         let limit = if down { BinaryOp::Ge } else { BinaryOp::Le };
-        if !self.emit_branch_if_false_compare(limit, target, end, &done, span) {
+        if let Some(slot) = captured {
+            if !self.emit_integer_value(target) {
+                self.diagnostics.push(Diagnostic::new(
+                    target.span,
+                    "codegen could not load LONG FOR counter",
+                ));
+                return;
+            }
+            let body_label = self.next_label("long-for:body");
+            self.emit_for_limit_branch(RESULT.signed(signed), slot, down, &body_label, span);
+            self.emit_jmp_label(done.clone(), span);
+            self.bind_codegen_label(body_label, span);
+        } else if !self.emit_branch_if_false_compare(limit, target, end, &done, span) {
             self.diagnostics.push(Diagnostic::new(
                 span,
                 "codegen could not compare LONG FOR bounds",

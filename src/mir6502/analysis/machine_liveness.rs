@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use crate::analysis::dataflow::{DataflowDirection, DataflowProblem, solve_dataflow};
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::effects::{
-    MirFlagSet, MirMachineEffects, MirOpKind, MirTerminatorEffectSummary, classify_op,
-    classify_terminator,
+    MirFlagSet, MirMachineEffects, MirOpEffectSummary, MirOpKind, MirTerminatorEffectSummary,
+    classify_op, classify_terminator,
 };
 use crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries;
 use crate::mir6502::analysis::sites::MirSite;
@@ -178,6 +178,34 @@ impl MirMachineLiveness {
     ) -> Option<MirMachineLiveSet> {
         Self::analyze_with_policy(routine, cfg, MirRegisterSet::default(),
             &MirKnownCalleeSummaries::default(), true, Some(calls)).live_in(cfg.entry()?)
+    }
+
+    /// For local index selection a byte move from a virtual value defines
+    /// its destination even when placement later coalesces the move. No
+    /// claim about physical flag writes or register contents across a fence.
+    pub(in crate::mir6502) fn for_index_selection(routine: &MirRoutine, cfg: &MirCfg) -> Self {
+        use crate::mir6502::ir::{MirDef, MirValue, MirWidth};
+        let transfer = |op: &MirOp| {
+            let MirOp::Move {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirValue::Def(MirDef::VTemp(_) | MirDef::VTempByte { .. }),
+                width: MirWidth::Byte,
+            } = op
+            else {
+                return None;
+            };
+            let mut writes = MirMachineLiveSet::default();
+            writes.registers.a = true;
+            Some((MirMachineLiveSet::default(), writes))
+        };
+        Self::analyze_with_policy(
+            routine,
+            cfg,
+            MirRegisterSet::default(),
+            &MirKnownCalleeSummaries::default(),
+            false,
+            Some(&transfer),
+        )
     }
 
     /// Liveness across a pre-home Boolean split. No operations move across
@@ -447,7 +475,14 @@ impl DataflowProblem<MirCfg> for MachineLivenessProblem<'_> {
 }
 
 fn op_transfer(op: &MirOp, known_callees: &MirKnownCalleeSummaries) -> MirMachineTransfer {
-    let effects = classify_op(op);
+    transfer_from_effects(op, &classify_op(op), known_callees)
+}
+
+fn transfer_from_effects(
+    op: &MirOp,
+    effects: &MirOpEffectSummary,
+    known_callees: &MirKnownCalleeSummaries,
+) -> MirMachineTransfer {
     let mut reads = machine_reads(&effects.machine);
     let mut writes = machine_writes(&effects.machine);
     if let MirOp::Call {
@@ -482,7 +517,7 @@ fn op_transfer(op: &MirOp, known_callees: &MirKnownCalleeSummaries) -> MirMachin
 // May-clobbers are not certified definitions for incoming flag proofs.
 fn entry_flag_transfer(op: &MirOp) -> MirMachineTransfer {
     let effects = classify_op(op);
-    let mut transfer = op_transfer(op, &MirKnownCalleeSummaries::default());
+    let mut transfer = transfer_from_effects(op, &effects, &MirKnownCalleeSummaries::default());
     if effects.machine.unknown_flag_or_a_effects
         || effects.machine.opaque_flag_or_a_effects
         || matches!(op, MirOp::Call {..} | MirOp::RuntimeHelper {..} | MirOp::SArgsCapture { .. } | MirOp::Barrier {..} | MirOp::MachineBlock {..})
@@ -642,6 +677,24 @@ mod tests {
             dst: MirDef::Reg(reg),
             value,
             width: MirWidth::Byte,
+        }
+    }
+
+    #[test]
+    fn entry_transfers_keep_the_same_flag_inputs_for_block_and_routine_queries() {
+        let opaque = MirOp::MachineBlock {
+            id: MirMachineBlockId(0),
+            effects: MirEffects { opaque: true, ..Default::default() },
+        };
+        let load = load_imm(MirReg::A, 42);
+        for (ops, expected) in [
+            (vec![opaque.clone()], MirFlagSet::all()),
+            (vec![load, opaque], MirFlagSet { c: true, v: true, ..Default::default() }),
+        ] {
+            assert_eq!(MirMachineLiveness::flags_observed_before_tail(&ops, &MirTerminator::Return), expected);
+            let r = routine(vec![block(0, ops, MirTerminator::Return)]);
+            let cfg = MirCfg::from_routine(&r).unwrap();
+            assert_eq!(MirMachineLiveness::entry_flag_inputs(&r, &cfg), Some(expected));
         }
     }
 

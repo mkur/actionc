@@ -1,0 +1,27 @@
+# Paths are relative to samples/. Entries appear in this order on the landing page.
+[[demo]]
+name = "Kefrens Bars"
+source = "demoscene/kefrens.act"
+
+[[demo]]
+name = "Unlimited Bobs"
+source = "demoscene/unlimited-bobs.act"
+
+[[demo]]
+name = "Unlimited Bobs for VBXE"
+source = "demoscene/unlimited-bobs-vbxe.act"
+module_path = "."
+hardware = "VBXE FX 1.2x, optional stereo POKEY"
+
+[[demo]]
+name = "Plasma"
+source = "demoscene/plasma.act"
+
+[[demo]]
+name = "Landscape"
+source = "graphics/landscape.act"
+
+[[demo]]
+name = "Spheres Ray Tracer"
+source = "vbxe/raytracer/spheres/spheres_raytracer.act"
+hardware = "VBXE FX 1.2x"

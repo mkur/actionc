@@ -1,3 +1,4 @@
+mod byte_loops;
 mod static_arguments;
 use super::*;
 
@@ -883,7 +884,7 @@ fn lexical_blocks_lower_shadowed_storage_by_stable_local_id() {
     }));
 }
 
-#[test]
+#[atari_test::case]
 fn focused_lexical_declaration_fixtures_preserve_storage_and_type_facts() {
     let storage_program =
         lower_modern_source(include_str!("../../fixtures/nir/local_storage_views.act"));
@@ -1003,23 +1004,30 @@ fn focused_lexical_declaration_fixtures_preserve_storage_and_type_facts() {
         .collect::<Vec<_>>();
     assert_eq!(item_sizes, [ByteSize::ONE, ByteSize::new(2)]);
 
-    let output = crate::mir6502::generate_output(&scopes_program, crate::codegen::CODE_ORIGIN)
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
+        let output = crate::mir6502::generate_output_with_config_and_runtime(
+            &scopes_program,
+            crate::codegen::CODE_ORIGIN,
+            &crate::mir6502::Mir6502Config::default(),
+            runtime,
+        )
         .expect("MIR6502 should emit duplicate lexical display names by stable local ID");
-    let item_addresses = output
-        .map
-        .storage_symbols
-        .iter()
-        .filter(|symbol| {
-            display_name_leaf(&symbol.name).eq_ignore_ascii_case("item")
-                && matches!(
-                    &symbol.scope,
-                    crate::codegen::CodegenSymbolScope::Routine(routine)
-                        if routine == "Main"
-                )
-        })
-        .map(|symbol| symbol.address)
-        .collect::<BTreeSet<_>>();
-    assert_eq!(item_addresses.len(), 2, "item storage addresses");
+        let item_addresses = output
+            .map
+            .storage_symbols
+            .iter()
+            .filter(|symbol| {
+                display_name_leaf(&symbol.name).eq_ignore_ascii_case("item")
+                    && matches!(
+                        &symbol.scope,
+                        crate::codegen::CodegenSymbolScope::Routine(routine)
+                            if routine == "Main"
+                    )
+            })
+            .map(|symbol| symbol.address)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(item_addresses.len(), 2, "item storage addresses");
+    }
 }
 
 #[test]

@@ -20,11 +20,11 @@ fn compile(
     mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, config, runtime)
 }
 
-#[test]
+#[atari_test::case]
 fn parent_gates_isolate_register_value_reuse() {
     assert!(!Mir6502Config::default().enable_register_value_reuse);
     assert!(Mir6502Config::optimized().enable_register_value_reuse);
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for mut config in [
             Mir6502Config {
                 enable_peepholes: false,
@@ -47,9 +47,9 @@ fn parent_gates_isolate_register_value_reuse() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn only_the_aligned_base_allows_both_y_transfers() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_register_value_reuse: false,
             ..Mir6502Config::optimized()

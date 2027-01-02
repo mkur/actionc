@@ -94,7 +94,7 @@ fn interior_hole_moves_one_private_byte_with_bounded_costing() {
     assert_eq!(manifest["work"]["emission_invocations"], 2);
 }
 
-#[test]
+#[atari_test::case]
 fn movement_diagnostic_reports_later_frames_without_changing_selection_or_work() {
     use crate::mir6502::trace::TraceOptions;
     let mut p = program(vec![load(MirMem::Spill {
@@ -108,10 +108,7 @@ fn movement_diagnostic_reports_later_frames_without_changing_selection_or_work()
     next.abi = MirRoutineAbi::Action;
     next.frame.spills.remove(0);
     p.routines.push(next);
-    for runtime in [
-        crate::runtime::Runtime::ActionCart,
-        crate::runtime::Runtime::Standalone,
-    ] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for origin in [0x3000u16, 0x41c7] {
             let mut work = None;
             for census in [false, true] {
@@ -478,10 +475,10 @@ fn emit_output(
     crate::mir6502::codegen_output(emission, origin, summary, runtime, p)
 }
 
-#[test]
+#[atari_test::case]
 fn pruned_tail_executes_all_byte_inputs_in_both_runtimes_and_origins() {
     use crate::runtime::Runtime;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let p = oracle_program();
             let selected = select(

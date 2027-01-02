@@ -9,8 +9,7 @@ enum ForStep {
 enum ForEndCache {
     ByteLabel(String),
     WordLabels { low: String, high: String },
-    ByteSlot(StorageSlot),
-    WordSlots { low: StorageSlot, high: StorageSlot },
+    Slot(StorageSlot),
 }
 
 impl ForStep {
@@ -71,23 +70,21 @@ fn for_bound_is_at_or_below(slot: StorageSlot, bound: u16, threshold: u16) -> bo
     }
 }
 
-fn for_guard_constant(value: u16, width: u16, span: Span) -> Expr {
-    let text = if width == 1 {
-        format!("${:02X}", value as u8)
-    } else {
-        format!("${value:04X}")
+fn for_guard_constant(value: u16, counter: StorageSlot, span: Span) -> Expr {
+    // A CARD threshold would promote a signed comparison to unsigned.
+    let ty = match (counter.size, counter.signed) {
+        (1, _) => ScalarType::Byte,
+        (_, true) => ScalarType::Int,
+        (_, false) => ScalarType::Card,
     };
+    let number = crate::semantic::ConstValue {
+        ty,
+        bits: u64::from(value),
+    }
+    .number_literal();
     Expr {
-        kind: ExprKind::Number(crate::lexer::NumberLiteral {
-            text: text.clone(),
-            kind: if width == 1 {
-                crate::lexer::NumberKind::Byte
-            } else {
-                crate::lexer::NumberKind::Card
-            },
-            value: Some(u64::from(value)),
-        }),
-        text,
+        text: number.text.clone(),
+        kind: ExprKind::Number(number),
         span,
     }
 }
@@ -234,7 +231,8 @@ impl Generator {
                     || reads_volatile(end)
                     || step.as_ref().is_some_and(reads_volatile)
             }
-            Stmt::Call { expr, .. } => reads_volatile(expr),
+            Stmt::Call { expr, .. } | Stmt::Check { expr, .. } => reads_volatile(expr),
+            Stmt::Handler { .. } => false,
             Stmt::UseVariant { .. } | Stmt::Define(_)
             | Stmt::Exit { .. }
             | Stmt::MachineBlock { .. }
@@ -454,7 +452,7 @@ impl Generator {
     fn next_y_constant_store_in_straight_line(&self, body: &[Stmt]) -> Option<u8> {
         for stmt in body {
             match stmt {
-                Stmt::Case { .. } => return None,
+                Stmt::Handler { .. } | Stmt::Check { .. } | Stmt::Case { .. } => return None,
                 Stmt::UseVariant { .. } | Stmt::Define(_) => continue,
                 Stmt::LexicalBlock { body, .. } => {
                     if let Some(value) = self.next_y_constant_store_in_straight_line(body) {
@@ -781,7 +779,15 @@ impl Generator {
             self.bind_codegen_label(end_label, span);
             return;
         }
-        let cached_end = self.emit_compatible_for_end_cache(end, slot, step, span);
+        let down = matches!(step, ForStep::Down(_));
+        let cached_end = if self.for_limit_needs_storage(end) {
+            let Some(limit) = self.capture_for_limit(end, slot, down, span) else {
+                return;
+            };
+            Some(limit)
+        } else {
+            None
+        };
 
         self.bind_codegen_label(start_label.clone(), span);
         if let Some(cached_end) = cached_end {
@@ -809,20 +815,8 @@ impl Generator {
                     self.bind_codegen_label(high, span);
                     self.emitter.emit_u8(0);
                 }
-                ForEndCache::ByteSlot(cache) => {
-                    self.emit_lda_slot_byte(cache, 0);
-                    self.emit_cmp_slot_byte(slot, 0);
-                    self.emitter
-                        .emit_branch_label(opcode::BCS_REL, &body_label, span);
-                    self.emit_jmp_label(&end_label, span);
-                }
-                ForEndCache::WordSlots { low, high } => {
-                    self.emit_lda_slot_byte(low, 0);
-                    self.emit_cmp_slot_byte(slot, 0);
-                    self.emit_lda_slot_byte(high, 0);
-                    self.emit_sbc_slot_byte(slot, 1);
-                    self.emitter
-                        .emit_branch_label(opcode::BCS_REL, &body_label, span);
+                ForEndCache::Slot(limit) => {
+                    self.emit_for_limit_branch(slot, limit, down, &body_label, span);
                     self.emit_jmp_label(&end_label, span);
                 }
             }
@@ -863,7 +857,7 @@ impl Generator {
             }
         };
         if let Some((compare, threshold, failure)) = wrap_guard {
-            let threshold = for_guard_constant(threshold, slot.size, span);
+            let threshold = for_guard_constant(threshold, slot, span);
             if !self.emit_branch_if_true_compare(compare, target, &threshold, &end_label, span) {
                 self.diagnostics.push(Diagnostic::new(
                     span,
@@ -877,146 +871,106 @@ impl Generator {
         self.bind_codegen_label(end_label, span);
     }
 
-    fn emit_compatible_for_end_cache(
+    pub(super) fn for_limit_needs_storage(&self, end: &Expr) -> bool {
+        !matches!(end.kind, ExprKind::Number(_)) && self.constant_u16(end).is_none()
+    }
+
+    fn capture_for_limit(
         &mut self,
         end: &Expr,
-        target: StorageSlot,
-        step: ForStep,
+        counter: StorageSlot,
+        down: bool,
         span: Span,
     ) -> Option<ForEndCache> {
-        if (self.profile.enables_modern_optimizations() || self.preserve_modern_routine_layout)
-            && let Some(cache) = self
-                .current_modern_routine_layout
-                .for_end_caches
-                .get(&SpanKey::from(span))
-                .copied()
+        let width = counter.size;
+        // Keep the cartridge's inline cache for indexed ascending limits.
+        if self.segment_storage
+            && !self.profile.enables_modern_optimizations()
+            && !self.preserve_modern_routine_layout
+            && !counter.signed
+            && !down
         {
-            return self.emit_modern_for_end_cache(end, cache, span);
-        }
-
-        if !self.segment_storage
-            || !matches!(step, ForStep::Up(_))
-            || self.constant_u16(end).is_some()
-        {
-            return None;
-        }
-
-        if target.size == 2
-            && self.expr_size(end) == Some(2)
-            && let Some(cache) = self.emit_compatible_word_for_end_sub_cache(end, span)
-        {
-            return Some(cache);
-        }
-
-        match target.size {
-            1 if self.expr_size(end) == Some(1) && self.is_index_expr(end) => {
-                let cache_label = self.next_label("for:end-cache");
-                if !self.emit_load_simple_byte(end, 0) {
-                    return None;
-                }
-                self.emit_sta_absolute_label(cache_label.clone(), span);
-                Some(ForEndCache::ByteLabel(cache_label))
-            }
-            2 if self.expr_size(end) == Some(2)
-                && (Self::compare_operand_needs_materialization(end)
-                    || self.is_index_expr(end)) =>
+            if width == 2
+                && self.expr_size(end) == Some(2)
+                && let Some(cache) = self.emit_compatible_word_for_end_sub_cache(end, span)
             {
-                let low = self.next_label("for:end-cache-low");
-                let high = self.next_label("for:end-cache-high");
-                let temp = StorageSlot::zero_page(runtime_zp::ADDR.address(), 2);
-                if !self.emit_expr_to_slot(end, temp) {
-                    return None;
-                }
-                self.emit_lda_slot_byte(temp, 0);
-                self.emit_sta_absolute_label(low.clone(), span);
-                self.emit_lda_slot_byte(temp, 1);
-                self.emit_sta_absolute_label(high.clone(), span);
-                Some(ForEndCache::WordLabels { low, high })
+                return Some(cache);
             }
-            _ => None,
-        }
-    }
-
-    pub(super) fn modern_for_end_cache_width(
-        &self,
-        target: &Expr,
-        end: &Expr,
-        step: Option<&Expr>,
-    ) -> Option<u16> {
-        if !self.segment_storage
-            || !self.profile.enables_modern_optimizations()
-            || !matches!(
-                step.map_or(Some(ForStep::Up(1)), constant_for_step)?,
-                ForStep::Up(_)
-            )
-            || self.constant_u16(end).is_some()
-        {
-            return None;
-        }
-        let ExprKind::Name(name) = &target.kind else {
-            return None;
-        };
-        let target = self.lookup_slot(name)?;
-        if target.size == 2
-            && self.expr_size(end) == Some(2)
-            && self.word_for_end_sub_cache_is_supported(end)
-        {
-            return Some(2);
-        }
-        match target.size {
-            1 if self.expr_size(end) == Some(1) && self.is_index_expr(end) => Some(1),
-            2 if self.expr_size(end) == Some(2)
-                && (Self::compare_operand_needs_materialization(end)
-                    || self.is_index_expr(end)) =>
+            if width == 1
+                && self.expr_size(end) == Some(1)
+                && self.is_index_expr(end)
+                && self.emit_load_simple_byte(end, 0)
             {
-                Some(2)
+                let cache = self.next_label("for:end-cache");
+                self.emit_sta_absolute_label(cache.clone(), span);
+                return Some(ForEndCache::ByteLabel(cache));
             }
-            _ => None,
         }
+        self.capture_for_limit_slot(end, width, span)
+            .map(ForEndCache::Slot)
     }
 
-    fn word_for_end_sub_cache_is_supported(&self, end: &Expr) -> bool {
-        let ExprKind::Binary {
-            op: BinaryOp::Sub,
-            left,
-            right,
-        } = &end.kind
-        else {
-            return false;
-        };
-        self.constant_u16(right).is_some()
-            && self.expr_size(left) == Some(2)
-            && self.is_index_expr(left)
-    }
-
-    fn emit_modern_for_end_cache(
+    pub(super) fn capture_for_limit_slot(
         &mut self,
         end: &Expr,
-        cache: ModernForEndCache,
-        _span: Span,
-    ) -> Option<ForEndCache> {
-        match cache {
-            ModernForEndCache::Byte(slot) => {
-                if !self.emit_load_simple_byte(end, 0) {
-                    return None;
-                }
-                self.emit_sta_slot_byte(slot, 0);
-                Some(ForEndCache::ByteSlot(slot))
+        width: u16,
+        span: Span,
+    ) -> Option<StorageSlot> {
+        // A limit must survive calls, nested loops and every backedge. Routines
+        // without a modern preamble keep the storage inline behind a jump.
+        let cache = match self
+            .current_modern_routine_layout
+            .for_end_caches
+            .get(&SpanKey::from(span))
+            .copied()
+        {
+            Some(slot) => slot,
+            None => {
+                let init = self.next_label("for:capture");
+                self.emit_jmp_label(init.clone(), span);
+                let slot = self.emit_hidden_slot(width, "FOR end cache", span);
+                self.bind_codegen_label(init, span);
+                slot
             }
-            ModernForEndCache::Word { low, high } => {
-                if self.emit_word_for_end_sub_cache_to_slots(end, low, high) {
-                    return Some(ForEndCache::WordSlots { low, high });
-                }
-                let temp = StorageSlot::zero_page(runtime_zp::ADDR.address(), 2);
-                if !self.emit_expr_to_slot(end, temp) {
-                    return None;
-                }
-                self.emit_lda_slot_byte(temp, 0);
-                self.emit_sta_slot_byte(low, 0);
-                self.emit_lda_slot_byte(temp, 1);
-                self.emit_sta_slot_byte(high, 0);
-                Some(ForEndCache::WordSlots { low, high })
-            }
+        };
+        debug_assert_eq!(cache.size, width);
+        if (width == 2 && self.emit_word_for_end_sub_cache_to_slot(end, cache))
+            || self.emit_expr_to_slot(end, cache)
+        {
+            Some(cache)
+        } else {
+            self.diagnostics.push(Diagnostic::new(
+                end.span,
+                "codegen could not capture FOR limit",
+            ));
+            None
+        }
+    }
+
+    pub(super) fn emit_for_limit_branch(
+        &mut self,
+        counter: StorageSlot,
+        limit: StorageSlot,
+        down: bool,
+        body: &str,
+        span: Span,
+    ) {
+        // Up continues for limit >= counter, down for counter >= limit.
+        let (left, right) = if down {
+            (counter, limit)
+        } else {
+            (limit, counter)
+        };
+        self.emit_lda_slot_byte(left, 0);
+        self.emit_cmp_slot_byte(right, 0);
+        for byte in 1..counter.size {
+            self.emit_lda_slot_byte(left, byte);
+            self.emit_sbc_slot_byte(right, byte);
+        }
+        if counter.signed {
+            self.emit_signed_subtract_branch(opcode::BPL_REL, body, span);
+        } else {
+            self.emitter.emit_branch_label(opcode::BCS_REL, body, span);
         }
     }
 
@@ -1055,12 +1009,7 @@ impl Generator {
         Some(ForEndCache::WordLabels { low, high })
     }
 
-    fn emit_word_for_end_sub_cache_to_slots(
-        &mut self,
-        end: &Expr,
-        low: StorageSlot,
-        high: StorageSlot,
-    ) -> bool {
+    fn emit_word_for_end_sub_cache_to_slot(&mut self, end: &Expr, cache: StorageSlot) -> bool {
         let ExprKind::Binary {
             op: BinaryOp::Sub,
             left,
@@ -1087,10 +1036,10 @@ impl Generator {
         self.emit_sec();
         self.emit_lda_slot_byte(source, 0);
         self.emit_sbc_immediate(immediate, 0);
-        self.emit_sta_slot_byte(low, 0);
+        self.emit_sta_slot_byte(cache, 0);
         self.emit_lda_slot_byte(source, 1);
         self.emit_sbc_immediate(immediate, 1);
-        self.emit_sta_slot_byte(high, 0);
+        self.emit_sta_slot_byte(cache, 1);
         true
     }
 

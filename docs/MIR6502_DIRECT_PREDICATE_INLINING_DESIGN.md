@@ -349,14 +349,16 @@ placement trial or alter the original function's retention.
   a trial. Keep `INLINE` priority and the existing search limits.
 - Compare linked bytes, occupied extent and cycles at the actual origin.
   Preserve region and exit correspondence, ordered calls and helper
-  effects, surrounding-routine checks, branch reach and page penalties.
-  Include the original JSR, executed leaf and RTS. Require the existing
-  timing proof for every affected region. Report the first failing
-  region and exit when timing is uncertain, including changes outside
-  the call block. Do not relax the proof to force a win.
+  effects, surrounding-routine checks and branch reach. Use the
+  [inline timing contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining).
+  Include the original JSR, executed leaf and RTS. Count two cycles for
+  untaken relative branches and three for taken branches. Report actual
+  page crossings separately in [linked measurements](benchmarks/6502-inline-profitability/README.md).
+  Pair unchanged regions and proved common mask tests. After a local miss,
+  require a complete acyclic path proof, including every bypass.
 - Apply the [common policy](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#scalar-leaf-inlining)
   on both runtimes. `-Os` rejects image or occupied growth. `-O2` requires
-  the balanced saving of four cycles per site in the affected region.
+  the balanced saving of four cycles per executed site on each path.
   `-O3` can accept growth for a proved speed gain within budget. The
   eight-byte example alone cannot establish a size win.
 - Keep proofs local to the current program and generation. Recompute

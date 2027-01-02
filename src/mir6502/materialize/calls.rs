@@ -3375,6 +3375,36 @@ fn replace_call_target_temp(
     }
 }
 
+/// Plain values go through materialize_call, which stores the fixed tail
+/// and loads A/X/Y directly for both library and user routines. Match
+/// adjacent producers in argument order.
+/// A repeated argument can share one producer even when folding is blocked.
+pub(in crate::mir6502) fn direct_action_call_setup(before: &[MirOp], call: &MirOp) -> bool {
+    let MirOp::Call {
+        target: MirCallTarget::Routine(_),
+        args,
+        ..
+    } = call
+    else {
+        return false;
+    };
+    if !canonical_action_arg_homes(args) {
+        return false;
+    }
+    let mut producers = before.iter().rev().map_while(call_arg_producer_value);
+    let mut previous = None;
+    args.iter().rev().all(|arg| match arg.value {
+        MirValue::ConstU8(_) | MirValue::ConstU16(_) => true,
+        MirValue::Def(MirDef::VTemp(temp)) => {
+            if previous != Some(temp) {
+                previous = producers.next().map(|(id, _)| id);
+            }
+            previous == Some(temp)
+        }
+        _ => false,
+    })
+}
+
 fn call_arg_producer_value(op: &MirOp) -> Option<(MirTempId, MirValue)> {
     match op {
         MirOp::LoadImm { dst, value, width } => {

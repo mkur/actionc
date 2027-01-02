@@ -1,0 +1,3 @@
+pypandoc_binary==1.15
+PyYAML==6.0.2
+typst==0.13.7

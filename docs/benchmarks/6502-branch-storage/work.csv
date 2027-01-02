@@ -1,0 +1,13 @@
+case,build,zp_program_scans,zp_decisions,zp_verified_images,form_selection_passes,plan_layout_solves,byte_encodings,materializations,procedure_binding_replays,procedure_tail_replays,regional_core_measurements,regional_expansions,selection_batches,zp_fallbacks,planned_inline_groups,planned_inline_sites,planned_structural_routines,planned_ordinary_products,planned_ordinary_aggregates,routines_lowered,callee_first_bindings,callee_first_visits,callee_first_publications,callee_analysis_visits,core_callee_summary_builds,zp_cross_call_spills,regional_relinks,callee_first_late_checks,callee_first_late_rejections,ordered_unused_spill_lanes,unknown,proposed,producers,eligible_queries
+tn-standalone,base,2,1,1,1,1,1,1,1,1,1,56,0,0,0,0,0,0,0,97,0,0,0,5871,2,0,9,0,0,0,1,31,,
+tn-standalone,control,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,3,1,1,97,97,97,97,6666,2,0,7,6,0,845,30,40,,
+tn-standalone,capture,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,3,1,1,97,97,97,97,6667,2,0,7,6,0,840,30,41,152,29
+tn-standalone,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,3,1,1,97,97,97,97,6667,2,0,7,6,0,838,3,42,114,0
+robot-full,base,5,1,1,1,1,1,1,1,4,2,75,2,0,0,0,0,0,0,101,0,0,0,5146,2,0,8,0,0,0,3,34,,
+robot-full,control,1,1,1,1,1,1,1,0,0,0,0,0,0,3,0,3,1,1,101,101,101,101,4777,2,0,5,4,0,1356,26,33,,
+robot-full,capture,1,1,1,1,1,1,1,0,0,0,0,0,0,3,0,3,1,1,101,101,101,101,4777,2,0,5,4,0,1356,26,33,281,26
+robot-full,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,3,0,3,1,1,101,101,101,101,4778,2,0,5,4,0,1346,1,36,281,0
+robot-standalone,base,5,1,1,1,1,1,1,1,4,2,71,2,0,0,0,0,0,0,99,0,0,0,5214,2,0,8,0,0,0,3,32,,
+robot-standalone,control,1,1,1,1,1,1,1,0,0,0,0,0,0,3,0,3,1,1,99,99,99,99,4862,2,0,5,4,0,1359,27,31,,
+robot-standalone,capture,1,1,1,1,1,1,1,0,0,0,0,0,0,3,0,3,1,1,99,99,99,99,4863,2,0,5,4,0,1349,27,32,258,27
+robot-standalone,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,3,0,3,1,1,99,99,99,99,4864,2,0,5,4,0,1339,1,35,258,0

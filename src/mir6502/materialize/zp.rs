@@ -2,9 +2,9 @@ use super::offset_mem;
 use crate::mir6502::ir::{
     MirAddr, MirAddressConsumer, MirCallTarget, MirFixedZpSlot, MirFrame, MirMem,
     MirMemoryEffect, MirMemoryRegionKind, MirOp, MirPointerPair, MirProgram, MirRoutine, MirValue,
-    MirZpAllocation,
+    MirZpAllocation, RoutineId,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn reserve_pointer_scratch_slots(program: &mut MirProgram) {
     for routine in &mut program.routines {
@@ -171,7 +171,7 @@ pub(super) fn reserve_used_fixed_zero_page_slots(routine: &mut MirRoutine) {
 fn collect_op_fixed_zero_page(op: &MirOp, slots: &mut Vec<MirFixedZpSlot>) {
     match op {
         MirOp::ReadVolatileByte { source: mem }
-        | MirOp::WriteVolatileByte { destination: mem }
+        | MirOp::WriteVolatileByte { destination: mem, .. }
         | MirOp::Load {
             src: MirAddr::Direct(mem),
             ..
@@ -416,27 +416,67 @@ fn collect_fixed_zero_page_slot(slot: MirFixedZpSlot, slots: &mut Vec<MirFixedZp
     }
 }
 
-pub(super) fn allocate_zero_page_slots(program: &mut MirProgram) {
-    let source_zero_page = source_zero_page_slots(program);
+pub(super) fn allocate_zero_page_slots(program: &mut MirProgram, source_zero_page: &[MirFixedZpSlot]) {
     for routine in &mut program.routines {
-        let mut available = free_scratch_bytes(&routine.frame, &source_zero_page, &[]);
-        for slot in &routine.frame.virtual_zero_page {
-            if routine
-                .frame
-                .zero_page_allocations
-                .iter()
-                .any(|allocation| allocation.slot == *slot)
-            {
-                continue;
-            }
-            let Some(start) = available.next() else { break };
-            routine.frame.zero_page_allocations.push(MirZpAllocation {
-                slot: *slot,
-                start: MirFixedZpSlot(start),
-                size: 1,
-            });
-        }
+        assign_scratch(&mut routine.frame, source_zero_page);
     }
+}
+
+pub(super) fn assign_scratch(frame: &mut MirFrame, source_zero_page: &[MirFixedZpSlot]) {
+    let mut available = free_scratch_bytes(frame, source_zero_page, &[]);
+    for slot in &frame.virtual_zero_page {
+        if frame
+            .zero_page_allocations
+            .iter()
+            .any(|allocation| allocation.slot == *slot)
+        {
+            continue;
+        }
+        let Some(start) = available.next() else { break };
+        frame.zero_page_allocations.push(MirZpAllocation {
+            slot: *slot,
+            start: MirFixedZpSlot(start),
+            size: 1,
+        });
+    }
+}
+
+/// Only these additional bytes were advertised to callers during scheduling.
+/// An unscheduled routine has no entry. An empty mask forbids new local spills.
+#[derive(Default)]
+pub(in crate::mir6502) struct SpillReservations(BTreeMap<RoutineId, u16>);
+
+impl SpillReservations {
+    pub(in crate::mir6502) fn reserve(
+        &mut self,
+        routine: &MirRoutine,
+        source: &[MirFixedZpSlot],
+        count: usize,
+        subtree: &mut BTreeSet<u8>,
+    ) {
+        let mut mask = 0;
+        for byte in spill_reservations(&routine.frame, source, count) {
+            mask |= 1 << (byte - 0xe0);
+            subtree.insert(byte);
+        }
+        self.0.insert(routine.id, mask);
+    }
+
+    pub(super) fn available(
+        &self,
+        routine: &MirRoutine,
+        source: &[MirFixedZpSlot],
+    ) -> impl Iterator<Item = u8> + use<> {
+        let mask = self.0.get(&routine.id).copied().unwrap_or(u16::MAX);
+        free_scratch_bytes(&routine.frame, source, &[])
+            .filter(move |&byte| mask & (1 << (byte - 0xe0)) != 0)
+    }
+}
+
+pub(super) fn spill_reservations(
+    frame: &MirFrame, source: &[MirFixedZpSlot], remaining_spills: usize,
+) -> impl Iterator<Item = u8> + use<> {
+    free_scratch_bytes(frame, source, &[]).take(remaining_spills)
 }
 
 fn free_scratch_bytes(
@@ -461,6 +501,7 @@ pub(in crate::mir6502) fn displaced_scratch_bytes(
     input: &MirProgram,
     selected: &MirFrame,
     proposed: &MirFrame,
+    source: Option<&[MirFixedZpSlot]>,
 ) -> Vec<u8> {
     let named = &proposed.named_zp_reservations;
     let mut displaced = 0;
@@ -480,9 +521,15 @@ pub(in crate::mir6502) fn displaced_scratch_bytes(
         }
     }
     if displaced != 0 {
-        replacements.extend(
-            free_scratch_bytes(selected, &source_zero_page_slots(input), named).take(displaced)
-        );
+        let ordinary;
+        let slots = match source {
+            Some(bytes) => bytes,
+            None => {
+                ordinary = source_zero_page_slots(input);
+                &ordinary
+            }
+        };
+        replacements.extend(free_scratch_bytes(selected, slots, named).take(displaced));
     }
     replacements
 }
@@ -501,7 +548,7 @@ fn provider_displacement_includes_reused_scratch_after_the_first_collision() {
         });
     }
     let mut proposed = MirFrame::default();
-    let affected = |p: &MirFrame| displaced_scratch_bytes(&program, &selected, p);
+    let affected = |p: &MirFrame| displaced_scratch_bytes(&program, &selected, p, None);
     assert!(affected(&proposed).is_empty());
     proposed.reserve_named_lane(MirFixedZpSlot(0xe1));
     assert_eq!(affected(&proposed), [0xe2, 0xe3]);
@@ -637,11 +684,39 @@ pub(super) fn mark_zp_range(used: &mut [bool; 256], start: u8, size: u8) {
     }
 }
 
-pub(super) fn find_zp_range(used: &[bool; 256], start: u8, end: u8, size: u8) -> Option<u8> {
-    if size == 0 {
-        return None;
-    }
-    let last = end.checked_sub(size - 1)?;
-    (start..=last)
-        .find(|candidate| (0..size).all(|offset| !used[candidate.wrapping_add(offset) as usize]))
+#[cfg(test)]
+#[atari_test::case]
+fn standalone_program_pool_follows_the_retained_core() {
+    use crate::mir6502::{self as mir, ir::MirZpSlot, trace::Trace};
+    let n = mir::selection::transaction_tests::source(
+        "CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
+         CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
+         PROC Legacy() CARD saved=$E1 [$A5 $E0 $85 $E4] RETURN
+         PROC Main() Legacy() Hold(1) RETURN",
+    );
+    let cfg = mir::Mir6502Config { enable_small_leaf_inlining: false, ..mir::Mir6502Config::optimized() };
+    let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+    let mut trace = Trace::with_counts(counts.clone());
+    trace.initial_zp = true;
+    let input = mir::lower_program(&n).unwrap();
+    let mut trial = super::prefix::Trial::new(crate::runtime::Runtime::Standalone, None, false);
+    let (expanded, retained) = super::materialize_prepared(
+        &mut trial, input, &cfg, 0x3000, false, &trace,
+    ).unwrap();
+    let prepared = mir::preparation::PreparedProgram::new(expanded, retained);
+    let cp = prepared.checkpoint().unwrap();
+    let pool = cp.input.pool.as_ref().unwrap();
+    let slots = pool.scratch.as_deref().unwrap();
+    assert!([0xe0, 0xe1, 0xe2, 0xe4].into_iter().all(|b| pool.contains(b)));
+    let mut scratch = cp.input.program.clone();
+    scratch.routines[0].frame = MirFrame::default();
+    scratch.routines[0].frame.virtual_zero_page.push(MirZpSlot(0));
+    allocate_zero_page_slots(&mut scratch, slots);
+    let frame = &scratch.routines[0].frame;
+    assert_eq!(frame.zero_page_allocations[0].start.0, 0xe3);
+    let mut proposed = frame.clone();
+    proposed.reserve_named_lane(MirFixedZpSlot(0xe3));
+    assert_eq!(displaced_scratch_bytes(&scratch, frame, &proposed, Some(slots)), [0xe5]);
+    assert!(mir::parameter_homes::early::predict(&cp, &cfg, 0x3000).unwrap().is_some());
+    assert_eq!(counts.borrow()["zp_program_scans"], 1);
 }

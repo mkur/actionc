@@ -130,12 +130,12 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_load_sharing_observes_runtime_arguments_and_reads_with_lf_and_crlf() {
     let lf =
         include_str!("../../../fixtures/runtime/pointer_load_sharing.act").replace("\r\n", "\n");
     for optimized in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut baseline = BTreeMap::new();
                 for enabled in [false, true] {
@@ -329,11 +329,11 @@ fn pointer_load_sharing_observes_runtime_arguments_and_reads_with_lf_and_crlf() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_load_sharing_preserves_indirect_aliases_of_abi_scratch_and_parameters() {
     let text =
         include_str!("../../../fixtures/runtime/pointer_load_sharing.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41C7] {
             let mut baseline: BTreeMap<
                 usize,
@@ -444,11 +444,11 @@ fn pointer_load_sharing_preserves_indirect_aliases_of_abi_scratch_and_parameters
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_load_sharing_composes_with_pointer_increment_fusion() {
     let text =
         include_str!("../../../fixtures/runtime/pointer_load_sharing.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut sizes = BTreeMap::new();
         for fusion in [false, true] {
             for sharing in [false, true] {

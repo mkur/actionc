@@ -1,0 +1,44 @@
+MODULE BURST_TEST
+USE ATARI.CIO
+USE SYS
+
+STRING source="D:BLOCK.BIN",target="D:COPY.BIN"
+BYTE ARRAY buffer(256)
+PROC Finished=$07F0()
+
+PROC Report(CIO.Result outcome)
+  CASE outcome OF
+    WHEN CIO.Result.OK THEN SYS.PrintE("OK")
+    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(status)
+  ESAC
+RETURN
+
+PROC CopyBlock(CARD size)
+  CASE CIO.BGET(2,@buffer(0),size) OF
+    WHEN CIO.ReadResult.DATA(n) THEN
+      SYS.Print("DATA ") SYS.PrintCE(n)
+      Report(CIO.BPUT(3,@buffer(0),n))
+    WHEN CIO.ReadResult.END_OF_FILE(n) THEN
+      SYS.Print("EOF ") SYS.PrintCE(n)
+      Report(CIO.BPUT(3,@buffer(0),n))
+    WHEN CIO.ReadResult.ERROR(status) THEN
+      SYS.PrintBE(status)
+  ESAC
+RETURN
+
+PROC Main()
+  Report(CIO.Open(2,source,CIO.READ_ONLY,0))
+  Report(CIO.Open(3,target,CIO.WRITE_ONLY,0))
+  CopyBlock(0)
+  CopyBlock(256)
+  CopyBlock(256)
+  Report(CIO.Close(3))
+  Report(CIO.Close(2))
+
+  ; A closed channel and an invalid channel have different statuses.
+  CopyBlock(1)
+  Report(CIO.BPut(3,@buffer(0),1))
+  Report(CIO.BPut(8,@buffer(0),1))
+  Finished()
+RETURN
+ENDMODULE

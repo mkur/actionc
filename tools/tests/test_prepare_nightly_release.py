@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 
 import hashlib
-from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
-
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PACKAGER = REPO_ROOT / "tools/package-nightly.py"
@@ -26,6 +28,44 @@ PACKAGE_NAMES = {
     "actionc-nightly-x86_64-apple-darwin.tar.gz",
 }
 ACTION_SOURCE_NAME = "action-3.6-source-0b8bcedb.tar.gz"
+with patch.object(sys, "path", [str(REPO_ROOT / "tools"), *sys.path]):
+    BUILDER = runpy.run_path(str(REPO_ROOT / "tools/build-demos.py"))
+
+
+class DemoManifestTests(unittest.TestCase):
+    def test_incomplete_load_files_are_rejected(self) -> None:
+        for data in (b"", bytes.fromhex("ff ff 00 30 00 30 60"), bytes.fromhex("ff ff e2 02 e3 02 00")):
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, "XEX"):
+                BUILDER["validate_xex"]("incomplete.xex", data)
+
+    def test_readme_generation_preserves_line_endings_and_surrounding_text(self) -> None:
+        demos = BUILDER["load_demos"]()
+        render = BUILDER["render_readme"]
+        for newline in ("\n", "\r\n"):
+            original = newline.join(
+                ["Intro", "<!-- demos:start -->", "stale", "<!-- demos:end -->", "End"]
+            )
+            result = render(original, demos)
+            self.assertEqual(result, render(result, demos))
+            self.assertTrue(result.startswith("Intro" + newline))
+            self.assertTrue(result.endswith(newline + "End"))
+            self.assertNotIn("stale", result)
+            self.assertNotIn("\n", result.replace(newline, ""))
+            for name in [BUILDER["ARCHIVE"], *(d.output for d in demos)]:
+                self.assertEqual(result.count(f"/releases/download/nightly/{name})"), 1)
+
+    def test_duplicate_download_names_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "file.act").touch()
+            manifest = root / "demos.toml"
+            manifest.write_text(
+                '[[demo]]\nname="One"\nsource="file.act"\n'
+                '[[demo]]\nname="Two"\nsource="file.act"\noutput="FILE.xex"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate demo filename"):
+                BUILDER["load_demos"](manifest)
 
 
 class NightlyReleasePreparationTests(unittest.TestCase):
@@ -38,9 +78,25 @@ class NightlyReleasePreparationTests(unittest.TestCase):
         self.output_dir = self.root / "output"
         self.input_dir.mkdir()
         self.make_packages(COMMIT)
+        self.demos = BUILDER["load_demos"]()
+        self.demo_zip = self.input_dir / BUILDER["ARCHIVE"]
+        self.make_demos(COMMIT)
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def make_demos(self, commit: str) -> None:
+        def compile_demo(command, *, check):
+            self.assertTrue(check)
+            self.assertIn("mir6502", command)
+            self.assertIn("standalone", command)
+            path = command[command.index("-o") + 1]
+            # One RTS at $3000 followed by the entry vector.
+            path.write_bytes(bytes.fromhex("ff ff 00 30 00 30 60 e2 02 e3 02 00 30"))
+
+        with patch.object(subprocess, "run", side_effect=compile_demo):
+            BUILDER["build"](self.demos, Path("actionc"), self.root / "demos", commit)
+        (self.root / "demos" / self.demo_zip.name).replace(self.demo_zip)
 
     def make_packages(self, commit: str) -> None:
         for target in TARGETS:
@@ -68,8 +124,8 @@ class NightlyReleasePreparationTests(unittest.TestCase):
                     "--rustc-version",
                     "rustc 1.95.0 (release preparation test)",
                 ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                check=False,
+                capture_output=True,
                 text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -91,8 +147,8 @@ class NightlyReleasePreparationTests(unittest.TestCase):
                 commit,
                 *extra,
             ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            check=False,
+            capture_output=True,
             text=True,
         )
 
@@ -101,15 +157,24 @@ class NightlyReleasePreparationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(Path(result.stdout.strip()), self.output_dir.resolve())
 
-        expected = PACKAGE_NAMES | {ACTION_SOURCE_NAME, "SHA256SUMS"}
+        expected = PACKAGE_NAMES | {ACTION_SOURCE_NAME, "SHA256SUMS", self.demo_zip.name}
+        expected.update(demo.output for demo in self.demos)
         self.assertEqual({path.name for path in self.output_dir.iterdir()}, expected)
+        self.assertEqual(
+            (self.output_dir / self.demo_zip.name).read_bytes(), self.demo_zip.read_bytes()
+        )
+        with zipfile.ZipFile(self.demo_zip) as archive:
+            for demo in self.demos:
+                self.assertEqual(
+                    (self.output_dir / demo.output).read_bytes(), archive.read(demo.output)
+                )
         self.assertEqual(
             (self.output_dir / ACTION_SOURCE_NAME).read_bytes(),
             ACTION_SOURCE.read_bytes(),
         )
 
         checksum_lines = (self.output_dir / "SHA256SUMS").read_text().splitlines()
-        self.assertEqual(len(checksum_lines), 5)
+        self.assertEqual(len(checksum_lines), len(expected) - 1)
         for line in checksum_lines:
             digest, name = line.split("  ", 1)
             self.assertEqual(
@@ -132,6 +197,21 @@ class NightlyReleasePreparationTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("inconsistent BUILD-INFO.txt", result.stderr)
+        self.assertFalse(self.output_dir.exists())
+
+    def test_rejects_demos_from_another_commit(self) -> None:
+        self.make_demos("f" * 40)
+        result = self.run_preparer()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("inconsistent commit", result.stderr)
+        self.assertFalse(self.output_dir.exists())
+
+    def test_rejects_unlisted_demo(self) -> None:
+        with zipfile.ZipFile(self.demo_zip, "a") as archive:
+            archive.writestr("extra.xex", b"unexpected")
+        result = self.run_preparer()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("inventory mismatch", result.stderr)
         self.assertFalse(self.output_dir.exists())
 
 

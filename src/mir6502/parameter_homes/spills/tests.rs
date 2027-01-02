@@ -364,3 +364,25 @@ fn one_frame_shares_only_disjoint_spill_local_and_parameter_lanes() {
         assert!(verify_at(&homes, &old, &bad, &old.program, &old, 0x3000).is_err(), "{kind}");
     }
 }
+
+#[atari_test::case]
+fn standalone_program_pool_constrains_loop_spills_and_keeps_helper_scratch() {
+    use crate::mir6502::{self as mir, trace::Trace};
+    let trace = Trace::disabled();
+    for (count, expected) in [(2, Some(0xe2)), (16, None)] {
+        let n = nir_with_caller(&format!("\nPROC Legacy() BYTE ARRAY cells({count})=$E0 RETURN"));
+        let input = mir::lower_program(&n).unwrap();
+        let pool = Pool::shared(&input, &trace);
+        let mut expanded = mir::materialize_program_with_origin_and_runtime(
+            input, &mir::Mir6502Config { enable_small_leaf_inlining: false, ..mir::Mir6502Config::optimized() },
+            0x3000, crate::runtime::Runtime::Standalone,
+        ).unwrap();
+        let homes = discover_with_pool(&expanded, true, 0x3000, Some(&pool));
+        assert_eq!(homes.first().map(|h| h.fixed.0), expected);
+        install(&mut expanded, &homes, &trace);
+        mir::verify_program(&expanded, MirPhase::PostMaterialization).unwrap();
+        let hold = expanded.routines.iter().find(|r| r.name == "Hold").unwrap();
+        assert_eq!(hold.frame.spill_zp_slots.len(), usize::from(expected.is_some()));
+        assert!(hold.frame.zero_page_allocations.iter().all(|a| !pool.contains(a.start.0)));
+    }
+}

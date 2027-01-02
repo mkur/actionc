@@ -120,3 +120,54 @@ pub fn check_print<H: VmRunHooks<Error = String>>(
     assert_eq!(vm.bus().ram().read(0xfe), 1);
     vm
 }
+
+// The pinned VM charges taken branches but omits their page-cross cycle.
+// Exclude the caller in page six from timings.
+struct Timed<'a, H> {
+    hooks: &'a mut H,
+    previous: u64,
+    cycles: u64,
+    initial_sp: u8,
+    peak_stack: u8,
+}
+
+impl<H: VmRunHooks<Error = String>> VmRunHooks for Timed<'_, H> {
+    type Error = String;
+
+    fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+        self.hooks.before_step(vm)
+    }
+
+    fn after_step(&mut self, _: &CompilerVm, step: &actionc_vm::CpuStep) -> Result<(), String> {
+        let depth = self.initial_sp.wrapping_sub(step.registers_after.sp);
+        self.peak_stack = self.peak_stack.max(depth);
+        let elapsed = step.cycles - self.previous;
+        self.previous = step.cycles;
+        if !(ENTRY..=STOP).contains(&step.pc) {
+            self.cycles += elapsed;
+            if step.opcode & 0x1f == 0x10
+                && (step.pc.wrapping_add(2) ^ step.registers_after.pc) & 0xff00 != 0
+            {
+                self.cycles += 1;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn timed_call<H: VmRunHooks<Error = String>>(
+    vm: CompilerVm,
+    hooks: &mut H,
+    address: u16,
+    arguments: &[u8],
+) -> (CompilerVm, u64, u8) {
+    let mut timed = Timed {
+        hooks,
+        previous: vm.cpu().cycles(),
+        initial_sp: vm.cpu().registers().sp,
+        peak_stack: 0,
+        cycles: 0,
+    };
+    let vm = call(vm, &mut timed, address, arguments);
+    (vm, timed.cycles, timed.peak_stack)
+}

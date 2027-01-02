@@ -95,7 +95,7 @@ fn linked_layout_tracks_final_transfers_at_each_origin() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn tail_call_and_empty_fallthrough_have_distinct_evidence() {
     let n = nir("BYTE result=$0600\nPROC Leaf() result==+1 RETURN\nPROC Main() Leaf() RETURN\n");
     let config = Mir6502Config {
@@ -381,7 +381,7 @@ fn validate_real_permutations_and_refuse_bad_fixups_or_unrelated_changes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn one_attempt_for_two_loops_and_exact_rollback_on_failure() {
     let n = nir(r#"
 BYTE ARRAY flags(8192)=$8000

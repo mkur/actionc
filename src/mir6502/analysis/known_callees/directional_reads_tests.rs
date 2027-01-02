@@ -17,7 +17,7 @@ fn read_facts(op: MirOp) -> (MirKnownMemoryReads, MirKnownMemoryWrites) {
 #[test]
 fn ordered_ram_store_excludes_only_its_written_byte_from_private_homes() {
     let destination = absolute_mem(0xe4);
-    let p = program(vec![routine(0, vec![MirOp::WriteVolatileByte { destination }],
+    let p = program(vec![routine(0, vec![MirOp::WriteVolatileByte { destination, source: MirReg::A }],
         MirTerminator::Return)], vec![]);
     let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
     let writes = known.get(RoutineId(0)).unwrap().writes();

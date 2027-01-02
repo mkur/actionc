@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="207" viewBox="0 0 968 207">
+  <title>Reading two scores from three bytes</title>
+  <desc>The first pair, 1 and 44, makes 300. Only the high byte of the second pair is present. Offset 3 is outside the array.</desc>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="28" fill="#1d1b19" text-anchor="middle">
+    <text x="356" y="28">score 1</text>
+    <text x="750" y="28">score 2</text>
+    <path d="M170 58V42h372v16 M564 58V42h372v16" stroke="#1d1b19" stroke-width="3" fill="none"/>
+    <path d="M170 69h372v64H170Z" fill="#073a84"/>
+    <path d="M356 69v64" stroke="white" stroke-width="2"/>
+    <path d="M564 69h186v64H564Z" fill="#eae5d8" stroke="#1d1b19" stroke-width="2"/>
+    <path d="M750 69h186v64H750" stroke="#1d1b19" stroke-width="2" stroke-dasharray="9 6" fill="none"/>
+    <text x="131" y="111" text-anchor="end">byte</text>
+    <text x="263" y="111" fill="white">1</text>
+    <text x="449" y="111" fill="white">44</text>
+    <text x="657" y="111">2</text>
+    <text x="843" y="111">missing</text>
+    <text x="131" y="178" text-anchor="end">offset</text>
+    <text x="263" y="178">0</text>
+    <text x="449" y="178">1</text>
+    <text x="657" y="178">2</text>
+    <text x="843" y="178">3</text>
+  </g>
+</svg>

@@ -1,0 +1,7 @@
+case,run,samples,malloc_leaf,malloc_stack,dataflow,dataflow_malloc,classify_op,classify_op_malloc,verify,verify_malloc,expand,expand_malloc,nir,nir_malloc,reaching_defs,machine_values,home_definitions
+tn-standalone,0,1183,427,482,358,147,148,53,213,77,510,257,19,10,126,110,53
+tn-standalone,1,1201,468,518,367,144,143,28,224,82,510,274,19,8,133,111,50
+tn-standalone,2,1199,488,555,352,157,118,39,214,82,524,297,19,9,136,105,52
+robot-full,0,2267,800,916,460,174,255,85,338,138,1077,477,298,124,56,135,142
+robot-full,1,2339,892,991,473,190,261,101,337,134,1108,525,321,150,67,142,165
+robot-full,2,2342,866,991,497,204,245,82,346,153,1112,510,294,136,63,162,150

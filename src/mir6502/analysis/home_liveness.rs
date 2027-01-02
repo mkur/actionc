@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::analysis::dataflow::{DataflowDirection, DataflowProblem, solve_dataflow};
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::effects::{
-    MirHomeByte, MirHomeEffects, MirOpEffectSummary, classify_posthome_op, classify_terminator,
+    MirHomeByte, MirHomeEffects, classify_posthome_op, classify_terminator,
 };
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
@@ -112,9 +112,8 @@ impl MirHomeLiveness {
     /// Keep the reaching physical values live up to those particular calls.
     pub(in crate::mir6502) fn with_entry_reads(routine: &MirRoutine, cfg: &MirCfg,
         reads: &BTreeMap<(MirBlockId, usize), BTreeSet<MirHomeByte>>) -> Self {
-        let mut universe = collect_home_universe(routine);
-        universe.extend(reads.values().flatten().copied());
-        let mut transfers = collect_home_transfers(routine, &universe);
+        let (universe, mut transfers) =
+            collect_home_inputs(routine, reads.values().flatten().copied());
         for (&(block, index), inputs) in reads {
             transfers.get_mut(&block).expect("call belongs to the routine").ops[index].reads.extend(inputs);
         }
@@ -246,24 +245,31 @@ impl MirHomeLiveness {
         let live_out = self
             .live_out(site.block())
             .ok_or(MirHomeLivenessError::UnknownBlock(site.block()))?;
-        let live_after = match site {
+        match site {
             MirSite::BlockEntry { .. } => {
                 return Ok(self
                     .live_in(site.block())
                     .is_some_and(|live| live.contains(home)));
             }
-            MirSite::Terminator { .. } => live_out.clone(),
+            MirSite::Terminator { .. } => {}
             MirSite::Op { op_index, block } => {
                 self.validate_op_index(block, op_index, transfers.ops.len())?;
-                let mut live = live_out.clone();
-                live = transfers.terminator.apply(&live);
-                for transfer in transfers.ops[op_index + 1..].iter().rev() {
-                    live = transfer.apply(&live);
+                // For one byte the first read or definite definition decides
+                // the answer. A read-modify-write consumes the old value.
+                for transfer in transfers.ops[op_index + 1..]
+                    .iter()
+                    .chain(std::iter::once(&transfers.terminator))
+                {
+                    if transfer.reads.contains(&home) {
+                        return Ok(true);
+                    }
+                    if transfer.writes.contains(&home) {
+                        return Ok(false);
+                    }
                 }
-                live
             }
-        };
-        Ok(live_after.contains(home))
+        }
+        Ok(live_out.contains(home))
     }
 
     fn block_transfers(
@@ -331,30 +337,23 @@ impl DataflowProblem<MirCfg> for HomeLivenessProblem<'_> {
     }
 }
 
-pub(in crate::mir6502) fn collect_home_universe(routine: &MirRoutine) -> MirHomeLiveSet {
+/// Collect the routine's homes and transfers in one classification pass.
+/// Caller-supplied entry reads also belong to the observable universe.
+pub(super) fn collect_home_inputs(
+    routine: &MirRoutine,
+    extra: impl IntoIterator<Item = MirHomeByte>,
+) -> (MirHomeLiveSet, BTreeMap<MirBlockId, MirHomeBlockTransfers>) {
     let mut universe = MirHomeLiveSet::default();
-    for block in &routine.blocks {
-        for op in &block.ops {
-            let effects = classify_posthome_op(op);
-            universe.extend(effects.homes.reads);
-            universe.extend(effects.homes.writes);
-            universe.extend(effects.addresses.pair_reads);
-            universe.extend(effects.addresses.pair_writes);
-        }
-        let effects = classify_terminator(&block.terminator);
-        universe.extend(effects.homes.reads);
-        universe.extend(effects.homes.writes);
-        universe.extend(projected_condition_home_reads(&block.terminator));
-    }
-    if routine.blocks.iter().any(|block| {
-        matches!(
-            block.terminator,
-            MirTerminator::Return | MirTerminator::Exit
-        )
-    }) {
+    universe.extend(extra);
+    if routine
+        .blocks
+        .iter()
+        .any(|b| matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit))
+    {
         universe.union_with(&routine_return_home_uses(routine));
     }
-    universe
+    let transfers = build_transfers(routine, HomeUniverse::Collect(&mut universe));
+    (universe, transfers)
 }
 
 /// Keep the existing conservative two-byte boundary for narrow/unknown entries,
@@ -444,84 +443,99 @@ fn collect_projected_condition_home_reads(value: &MirValue, reads: &mut BTreeSet
     }
 }
 
+/// Specialized clients can supply a narrower set of observable homes.
 pub(in crate::mir6502) fn collect_home_transfers(
     routine: &MirRoutine,
     universe: &MirHomeLiveSet,
 ) -> BTreeMap<MirBlockId, MirHomeBlockTransfers> {
-    routine
-        .blocks
-        .iter()
-        .map(|block| {
-            let ops = block
-                .ops
-                .iter()
-                .map(|op| op_transfer(&classify_posthome_op(op), universe))
-                .collect();
-            let terminator = home_transfer(
-                &classify_terminator(&block.terminator).homes,
-                projected_condition_home_reads(&block.terminator),
-                BTreeSet::new(),
-                universe,
-            );
-            (block.id, MirHomeBlockTransfers { ops, terminator })
-        })
-        .collect()
+    build_transfers(routine, HomeUniverse::Supplied(universe))
 }
 
-fn op_transfer(effects: &MirOpEffectSummary, universe: &MirHomeLiveSet) -> MirHomeTransfer {
-    let mut transfer = home_transfer(
-        &effects.homes,
-        effects.addresses.pair_reads.clone(),
-        effects.addresses.pair_writes.clone(),
-        universe,
-    );
-    // Compare-to-temp is the remaining post-home logical definition: emission
-    // writes its canonical Boolean to the deterministic projected spill byte.
-    // Do not treat an arbitrary pre-home temp definition as a physical write.
-    if matches!(
-        effects.kind,
-        super::effects::MirOpKind::Compare | super::effects::MirOpKind::CompareIndirectBytes
-    ) {
-        transfer
-            .writes
-            .extend(
-                effects
-                    .projected_spill_byte_writes
-                    .iter()
-                    .map(|byte| MirHomeByte::Spill {
-                        id: byte.id,
-                        offset: byte.offset,
-                    }),
+enum HomeUniverse<'a> {
+    Collect(&'a mut MirHomeLiveSet),
+    Supplied(&'a MirHomeLiveSet),
+}
+
+fn build_transfers(
+    routine: &MirRoutine,
+    mut universe: HomeUniverse<'_>,
+) -> BTreeMap<MirBlockId, MirHomeBlockTransfers> {
+    let mut transfers = BTreeMap::new();
+    let mut unknown = Vec::new();
+    for block in &routine.blocks {
+        let mut transfer = |index: Option<usize>,
+                            homes: MirHomeEffects,
+                            pair_reads: BTreeSet<MirHomeByte>,
+                            pair_writes: BTreeSet<MirHomeByte>| {
+            if let HomeUniverse::Collect(set) = &mut universe {
+                set.extend(homes.reads.iter().chain(&homes.writes).copied());
+                set.extend(pair_reads.iter().chain(&pair_writes).copied());
+            }
+            if homes.unknown_reads {
+                unknown.push((block.id, index));
+            }
+            // Possible writes belong to the universe but never kill a definition.
+            let mut reads = homes.reads;
+            let mut writes = homes.definite_writes;
+            reads.extend(pair_reads);
+            writes.extend(pair_writes);
+            MirHomeTransfer { reads, writes }
+        };
+        let mut ops = Vec::with_capacity(block.ops.len());
+        for (index, op) in block.ops.iter().enumerate() {
+            let effects = classify_posthome_op(op);
+            let mut item = transfer(
+                Some(index),
+                effects.homes,
+                effects.addresses.pair_reads,
+                effects.addresses.pair_writes,
             );
+            // Compare-to-temp writes its projected spill byte at emission.
+            // This projection is not a new externally observable home.
+            if matches!(
+                effects.kind,
+                super::effects::MirOpKind::Compare
+                    | super::effects::MirOpKind::CompareIndirectBytes
+            ) {
+                item.writes
+                    .extend(effects.projected_spill_byte_writes.into_iter().map(|byte| {
+                        MirHomeByte::Spill {
+                            id: byte.id,
+                            offset: byte.offset,
+                        }
+                    }));
+            }
+            ops.push(item);
+        }
+        let terminator = transfer(
+            None,
+            classify_terminator(&block.terminator).homes,
+            projected_condition_home_reads(&block.terminator),
+            BTreeSet::new(),
+        );
+        transfers.insert(block.id, MirHomeBlockTransfers { ops, terminator });
     }
-    transfer
-}
 
-fn home_transfer(
-    effects: &MirHomeEffects,
-    pair_reads: BTreeSet<MirHomeByte>,
-    pair_writes: BTreeSet<MirHomeByte>,
-    universe: &MirHomeLiveSet,
-) -> MirHomeTransfer {
-    let mut reads = effects.reads.clone();
-    reads.extend(pair_reads);
-    if effects.unknown_reads {
-        // Spill and virtual-zero-page identities are compiler-private: their
-        // addresses cannot escape into source expressions or machine blocks.
-        // An opaque memory reader can still observe fixed zero-page ABI and
-        // machine locations, but it must not keep unrelated transient
-        // definitions in compiler-generated scratch homes alive.
-        reads.extend(
-            universe
-                .iter()
-                .filter(|home| matches!(home, MirHomeByte::FixedZeroPage(_))),
+    // An early opaque read may observe a fixed slot mentioned only later.
+    // Compiler-private spills and virtual zero-page homes never escape.
+    let set = match universe {
+        HomeUniverse::Collect(set) => &*set,
+        HomeUniverse::Supplied(set) => set,
+    };
+    for (id, index) in unknown {
+        let block = transfers
+            .get_mut(&id)
+            .expect("transfer belongs to this block");
+        let item = match index {
+            Some(i) => &mut block.ops[i],
+            None => &mut block.terminator,
+        };
+        item.reads.extend(
+            set.iter()
+                .filter(|h| matches!(h, MirHomeByte::FixedZeroPage(_))),
         );
     }
-    let mut writes = effects.definite_writes.clone();
-    writes.extend(pair_writes);
-    // Neither finite possible writes nor `unknown_writes` are definite kills.
-    // The old value can survive them and remain observable at a later read.
-    MirHomeTransfer { reads, writes }
+    transfers
 }
 
 fn block_uses_and_defs(transfers: &MirHomeBlockTransfers) -> MirHomeBlockFacts {
@@ -611,6 +625,45 @@ mod tests {
     fn analyze(routine: &MirRoutine) -> MirHomeLiveness {
         let cfg = MirCfg::from_routine(routine).unwrap();
         MirHomeLiveness::analyze(routine, &cfg)
+    }
+
+    #[test]
+    fn single_byte_queries_match_the_full_backward_walk() {
+        let id = MirBlockId(0);
+        let routine = routine(vec![block(
+            0,
+            vec![load(3), store(0, 1), store(1, 2), load(1)],
+            MirTerminator::Jump(MirEdge {
+                target: id,
+                args: vec![],
+            }),
+        )]);
+        let cfg = MirCfg::from_routine(&routine).unwrap();
+        let transfer = |reads: &[u32], writes: &[u32]| MirHomeTransfer {
+            reads: reads.iter().copied().map(spill).collect(),
+            writes: writes.iter().copied().map(spill).collect(),
+        };
+        // Include a read-modify-write, a kill before the next read, a
+        // terminator use and a value carried through the loop backedge.
+        let block = MirHomeBlockTransfers {
+            ops: vec![
+                transfer(&[3], &[]),
+                transfer(&[0], &[0]),
+                transfer(&[], &[1]),
+                transfer(&[1], &[]),
+            ],
+            terminator: transfer(&[2], &[]),
+        };
+        let live = MirHomeLiveness::analyze_transfers(&routine, &cfg, [(id, block)].into());
+        live.visit_sites(|site, _, after| {
+            for byte in (0..5).map(spill) {
+                assert_eq!(
+                    live.live_after(byte, site),
+                    Ok(after.contains(byte)),
+                    "{byte:?} {site:?}"
+                );
+            }
+        });
     }
 
     #[test]
@@ -791,6 +844,50 @@ mod tests {
         let live_out = liveness.live_out(MirBlockId(0)).unwrap();
         assert!(live_out.contains(lo));
         assert!(live_out.contains(hi));
+    }
+
+    #[test]
+    fn early_opaque_read_sees_later_and_extra_fixed_homes_only_in_the_requested_scope() {
+        let late = MirFixedZpSlot(0x90);
+        let extra = MirHomeByte::FixedZeroPage(MirFixedZpSlot(0x98));
+        let r = routine(vec![
+            block(
+                1,
+                vec![MirOp::Barrier {
+                    effects: MirEffects {
+                        memory_reads: MirMemoryEffect::Unknown,
+                        ..Default::default()
+                    },
+                }],
+                MirTerminator::Jump(MirEdge::plain(MirBlockId(1))),
+            ),
+            block(
+                3,
+                vec![
+                    store(0, 7),
+                    MirOp::Store {
+                        dst: MirAddr::Direct(MirMem::FixedZeroPage(late)),
+                        src: MirValue::ConstU8(3),
+                        width: MirWidth::Byte,
+                    },
+                ],
+                MirTerminator::Return,
+            ),
+        ]);
+        let (universe, transfers) = collect_home_inputs(&r, [extra]);
+        assert!(universe.contains(spill(0)));
+        let early = &transfers[&MirBlockId(1)].ops[0];
+        assert!(!early.reads.contains(&spill(0)));
+        assert!(early.reads.contains(&extra));
+        assert!(early.reads.contains(&MirHomeByte::FixedZeroPage(late)));
+        assert!(
+            early
+                .reads
+                .contains(&MirHomeByte::FixedZeroPage(MirFixedZpSlot(0xa0)))
+        );
+        assert_eq!(transfers, collect_home_transfers(&r, &universe));
+        let private = collect_home_transfers(&r, &MirHomeLiveSet::default());
+        assert!(!private[&MirBlockId(1)].ops[0].reads.contains(&extra));
     }
 
     #[test]

@@ -25,11 +25,24 @@ impl VmRunHooks for Observe {
     }
 }
 
+// The first two images measure cleanup alone. Check the same VM state
+// under the default standalone scheduler as well.
+fn cleanup_configs(runtime: Runtime) -> impl Iterator<Item = Mir6502Config> {
+    let linked = [false, true].map(|enabled| Mir6502Config {
+        enable_placement_consolidation: runtime != Runtime::Standalone,
+        enable_late_private_store_cleanup: enabled,
+        ..Mir6502Config::optimized()
+    });
+    linked
+        .into_iter()
+        .chain((runtime == Runtime::Standalone).then(Mir6502Config::optimized))
+}
+
 fn compile(
     text: &str,
     origin: u16,
     runtime: Runtime,
-    enabled: bool,
+    config: &Mir6502Config,
 ) -> actionc::codegen::CodegenOutput {
     let source = support::Source::new(text);
     let loaded = actionc::includes::load_program_with_expanded_source(&source.0).unwrap();
@@ -42,26 +55,17 @@ fn compile(
         &actionc::semantic::ir::lower_program(&loaded.program, &model),
     ))
     .unwrap();
-    mir6502::generate_output_with_config_and_runtime(
-        &input,
-        origin,
-        &Mir6502Config {
-            enable_late_private_store_cleanup: enabled,
-            ..Mir6502Config::optimized()
-        },
-        runtime,
-    )
-    .unwrap()
+    mir6502::generate_output_with_config_and_runtime(&input, origin, config, runtime).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
     let text = include_str!("../../../fixtures/runtime/argument_staging.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut baseline = BTreeMap::new();
             let mut images = Vec::new();
-            for enabled in [false, true] {
+            for config in cleanup_configs(runtime) {
                 let mut lf = None;
                 for crlf in [false, true] {
                     let text = if crlf {
@@ -70,7 +74,7 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
                         text.clone()
                     };
                     // Exercise CRLF through an actual source file and include loader.
-                    let output = compile(&text, origin, runtime, enabled);
+                    let output = compile(&text, origin, runtime, &config);
                     let image = actionc::codegen::format_load_file(&output);
                     if let Some(lf) = &lf {
                         assert_eq!(lf, &image);
@@ -120,7 +124,7 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
                             let r = vm.cpu().registers();
                             let state = (writes, r.a, r.x, r.y, r.sp, r.status);
                             let key = (name, first);
-                            if !enabled && !crlf {
+                            if !config.enable_late_private_store_cleanup && !crlf {
                                 baseline.insert(key, state);
                             } else {
                                 assert_eq!(
@@ -138,7 +142,7 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn caller_pointer_observes_source_and_abi_storage_after_a_generated_routine_returns() {
     // Give the observed pool bytes source ownership. Undeclared compiler
     // temporaries have no source-visible value after their definition dies.
@@ -152,7 +156,7 @@ fn caller_pointer_observes_source_and_abi_storage_after_a_generated_routine_retu
     };
     let text = instrument(&fixture);
     assert_eq!(text, instrument(&fixture.replace('\n', "\r\n")));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let source = if crlf {
                 text.replace('\n', "\r\n")
@@ -160,8 +164,8 @@ fn caller_pointer_observes_source_and_abi_storage_after_a_generated_routine_retu
                 text.clone()
             };
             let mut expected = None;
-            for enabled in [false, true] {
-                let output = compile(&source, 0x41c7, runtime, enabled);
+            for config in cleanup_configs(runtime) {
+                let output = compile(&source, 0x41c7, runtime, &config);
                 let entry = output
                     .routine_addresses
                     .iter()

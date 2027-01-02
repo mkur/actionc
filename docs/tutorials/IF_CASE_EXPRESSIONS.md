@@ -110,11 +110,12 @@ A comparison result has source type BYTE and can join another BYTE arm.
 
 Earlier operands and call arguments survive later selection effects. Indexed
 assignment destinations are captured before the RHS; compound assignments
-retain their existing load/store order. Loop conditions re-evaluate selections
-on every test. FOR evaluates its start once and its end on each test. MIR6502
-also supports selections in a runtime STEP, evaluated after each body; the
-classic backend retains its constant-only STEP requirement. Unused results
-still preserve calls, volatile reads, guards and selected-arm effects.
+retain their existing load/store order. WHILE and UNTIL re-evaluate selections
+on every test. FOR assigns its start, then evaluates its inclusive limit
+once per entry, even when the body runs zero times. MIR6502 evaluates a
+selection in a runtime STEP after each pass through the body. The classic
+backend requires a constant STEP. Unused results still preserve calls,
+volatile reads, guards and selected-arm effects.
 
 Selections are rvalues: they cannot be assigned to or have their storage
 address taken. They are runtime expressions, so evaluated uses in CONST,

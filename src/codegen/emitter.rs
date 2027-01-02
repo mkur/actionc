@@ -1,8 +1,13 @@
 use super::*;
+mod forms;
+pub(crate) use forms::FormReader;
+use forms::{Form, Forms};
 
 // Extracted from src/codegen.rs: emitter
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Emitter {
+    pub(super) additional: LoadRanges,
+    forms: Option<Box<Forms>>,
     pub(super) origin: u16,
     pub(super) bytes: Vec<u8>,
     pub(super) labels: HashMap<String, usize>,
@@ -67,18 +72,35 @@ impl Emitter {
     }
 
     pub fn position(&self) -> usize {
-        self.bytes.len()
+        self.forms.as_ref().map_or_else(|| self.bytes.len(), |f| f.cursor)
     }
 
     pub(super) fn label_position(&self, label: &str) -> Option<usize> {
         self.labels.get(label).copied()
     }
 
+    #[inline]
+    fn opcode(&mut self, opcode: u8) {
+        if let Some(forms) = &mut self.forms {
+            forms.push(Form::Opcode(opcode));
+        } else {
+            self.bytes.push(opcode);
+        }
+    }
+
     pub fn emit_u8(&mut self, byte: u8) {
+        if let Some(forms) = &mut self.forms {
+            forms.push(Form::Byte(byte));
+            return;
+        }
         self.bytes.push(byte);
     }
 
     pub fn emit_u16_le(&mut self, value: u16) {
+        if let Some(forms) = &mut self.forms {
+            forms.push(Form::Word(value));
+            return;
+        }
         self.bytes.extend(value.to_le_bytes());
     }
 
@@ -94,6 +116,16 @@ impl Emitter {
             addend,
             kind,
         };
+        if let Some(forms) = &mut self.forms {
+            if kind == CodegenRelocationKind::Relative8
+                || i32::from(target_address).checked_add(addend).and_then(|v| u16::try_from(v).ok()).is_none()
+            {
+                return Err(());
+            }
+            forms.push(Form::Reference(kind));
+            self.resolved_references.push(reference);
+            return Ok(());
+        }
         let mut buffer = [0; 2];
         let operand = &mut buffer[..usize::from(kind.width())];
         reference.encode(operand)?;
@@ -151,7 +183,7 @@ impl Emitter {
     }
 
     pub fn emit_lda_label_low(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::LDA_IMM);
+        self.opcode(opcode::LDA_IMM);
         let offset = self.position();
         self.emit_u8(0);
         self.patches.push(Patch {
@@ -164,7 +196,7 @@ impl Emitter {
     }
 
     pub fn emit_lda_label_high(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::LDA_IMM);
+        self.opcode(opcode::LDA_IMM);
         let offset = self.position();
         self.emit_u8(0);
         self.patches.push(Patch {
@@ -177,36 +209,40 @@ impl Emitter {
     }
 
     pub fn emit_ldx_label_low(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::LDX_IMM);
+        self.opcode(opcode::LDX_IMM);
         self.emit_u8_label_low(label, span);
     }
 
     pub fn emit_ldx_label_high(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::LDX_IMM);
+        self.opcode(opcode::LDX_IMM);
         self.emit_u8_label_high(label, span);
     }
 
     pub fn emit_ldy_label_low(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::LDY_IMM);
+        self.opcode(opcode::LDY_IMM);
         self.emit_u8_label_low(label, span);
     }
 
     pub fn emit_ldy_label_high(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::LDY_IMM);
+        self.opcode(opcode::LDY_IMM);
         self.emit_u8_label_high(label, span);
     }
 
     pub fn emit_zeroes(&mut self, count: u16) {
+        if let Some(forms) = &mut self.forms {
+            forms.push(Form::Zeroes(count));
+            return;
+        }
         self.bytes
             .extend(std::iter::repeat_n(0, usize::from(count)));
     }
 
     pub fn emit_rts(&mut self) {
-        self.emit_u8(opcode::RTS);
+        self.opcode(opcode::RTS);
     }
 
     pub fn emit_lda_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::LDA_IMM);
+        self.opcode(opcode::LDA_IMM);
         self.emit_u8(value);
     }
 
@@ -215,7 +251,7 @@ impl Emitter {
     }
 
     fn emit_immediate_operand(&mut self, opcode: u8, immediate: Immediate, byte_index: u16) {
-        self.emit_u8(opcode);
+        self.opcode(opcode);
         if immediate.is_output_relative() && byte_index < 2 {
             let kind = if byte_index == 0 {
                 CodegenRelocationKind::Low8
@@ -229,37 +265,47 @@ impl Emitter {
     }
 
     pub fn emit_lda_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::LDA_ABS);
+        self.opcode(opcode::LDA_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_lda_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::LDA_ABS);
+        self.opcode(opcode::LDA_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_lda_abs_x(&mut self, address: u16) {
-        self.emit_u8(opcode::LDA_ABS_X);
+        self.opcode(opcode::LDA_ABS_X);
         self.emit_u16_le(address);
     }
 
     pub fn emit_lda_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::LDA_ABS_X);
+        self.opcode(opcode::LDA_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_lda_abs_y(&mut self, address: u16) {
-        self.emit_u8(opcode::LDA_ABS_Y);
+        self.opcode(opcode::LDA_ABS_Y);
         self.emit_u16_le(address);
     }
 
     pub fn emit_lda_absolute_y(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::LDA_ABS_Y);
+        self.opcode(opcode::LDA_ABS_Y);
         self.emit_absolute_operand(absolute);
     }
 
+    pub(crate) fn emit_ldx_absolute_y(&mut self, absolute: Absolute) {
+        self.opcode(opcode::LDX_ABS_Y);
+        self.emit_absolute_operand(absolute);
+    }
+
+    pub(crate) fn emit_ldy_absolute_x(&mut self, absolute: AbsoluteX) {
+        self.opcode(opcode::LDY_ABS_X);
+        self.emit_absolute_operand(absolute.absolute());
+    }
+
     pub fn emit_lda_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::LDA_ZP);
+        self.opcode(opcode::LDA_ZP);
         self.emit_u8(address);
     }
 
@@ -268,7 +314,7 @@ impl Emitter {
     }
 
     pub fn emit_lda_zp_x(&mut self, address: u8) {
-        self.emit_u8(opcode::LDA_ZP_X);
+        self.opcode(opcode::LDA_ZP_X);
         self.emit_u8(address);
     }
 
@@ -277,17 +323,17 @@ impl Emitter {
     }
 
     pub fn emit_lda_indexed_indirect_x(&mut self, indexed: IndexedIndirectX) {
-        self.emit_u8(opcode::LDA_IZX);
+        self.opcode(opcode::LDA_IZX);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_lda_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::LDA_IZY);
+        self.opcode(opcode::LDA_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_ldy_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::LDY_IMM);
+        self.opcode(opcode::LDY_IMM);
         self.emit_u8(value);
     }
 
@@ -296,7 +342,7 @@ impl Emitter {
     }
 
     pub fn emit_ldx_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::LDX_IMM);
+        self.opcode(opcode::LDX_IMM);
         self.emit_u8(value);
     }
 
@@ -305,69 +351,69 @@ impl Emitter {
     }
 
     pub fn emit_ldx_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::LDX_ABS);
+        self.opcode(opcode::LDX_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_ldx_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::LDX_ABS);
+        self.opcode(opcode::LDX_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_ldy_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::LDY_ABS);
+        self.opcode(opcode::LDY_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_ldy_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::LDY_ABS);
+        self.opcode(opcode::LDY_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_ldx_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::LDX_ZP);
+        self.opcode(opcode::LDX_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_ldy_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::LDY_ZP);
+        self.opcode(opcode::LDY_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_tax(&mut self) {
-        self.emit_u8(opcode::TAX);
+        self.opcode(opcode::TAX);
     }
 
     pub fn emit_tay(&mut self) {
-        self.emit_u8(opcode::TAY);
+        self.opcode(opcode::TAY);
     }
 
     pub fn emit_inx(&mut self) {
-        self.emit_u8(opcode::INX);
+        self.opcode(opcode::INX);
     }
 
     pub fn emit_iny(&mut self) {
-        self.emit_u8(opcode::INY);
+        self.opcode(opcode::INY);
     }
 
     pub fn emit_dey(&mut self) {
-        self.emit_u8(opcode::DEY);
+        self.opcode(opcode::DEY);
     }
 
     pub fn emit_dex(&mut self) {
-        self.emit_u8(opcode::DEX);
+        self.opcode(opcode::DEX);
     }
 
     pub fn emit_txa(&mut self) {
-        self.emit_u8(opcode::TXA);
+        self.opcode(opcode::TXA);
     }
 
     pub fn emit_tya(&mut self) {
-        self.emit_u8(opcode::TYA);
+        self.opcode(opcode::TYA);
     }
 
     pub fn emit_adc_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::ADC_IMM);
+        self.opcode(opcode::ADC_IMM);
         self.emit_u8(value);
     }
 
@@ -376,42 +422,42 @@ impl Emitter {
     }
 
     pub fn emit_adc_label_low(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::ADC_IMM);
+        self.opcode(opcode::ADC_IMM);
         self.emit_u8_label_low(label, span);
     }
 
     pub fn emit_adc_label_high(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::ADC_IMM);
+        self.opcode(opcode::ADC_IMM);
         self.emit_u8_label_high(label, span);
     }
 
     pub fn emit_adc_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::ADC_ABS);
+        self.opcode(opcode::ADC_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_adc_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::ADC_ABS);
+        self.opcode(opcode::ADC_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_adc_abs_x(&mut self, address: u16) {
-        self.emit_u8(opcode::ADC_ABS_X);
+        self.opcode(opcode::ADC_ABS_X);
         self.emit_u16_le(address);
     }
 
     pub fn emit_adc_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::ADC_ABS_X);
+        self.opcode(opcode::ADC_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_adc_absolute_y(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::ADC_ABS_Y);
+        self.opcode(opcode::ADC_ABS_Y);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_adc_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::ADC_ZP);
+        self.opcode(opcode::ADC_ZP);
         self.emit_u8(address);
     }
 
@@ -420,17 +466,17 @@ impl Emitter {
     }
 
     pub fn emit_adc_indexed_indirect_x(&mut self, indexed: IndexedIndirectX) {
-        self.emit_u8(opcode::ADC_IZX);
+        self.opcode(opcode::ADC_IZX);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_adc_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::ADC_IZY);
+        self.opcode(opcode::ADC_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_and_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::AND_IMM);
+        self.opcode(opcode::AND_IMM);
         self.emit_u8(value);
     }
 
@@ -439,22 +485,22 @@ impl Emitter {
     }
 
     pub fn emit_and_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::AND_ABS);
+        self.opcode(opcode::AND_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_and_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::AND_ABS);
+        self.opcode(opcode::AND_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_and_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::AND_ABS_X);
+        self.opcode(opcode::AND_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_and_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::AND_ZP);
+        self.opcode(opcode::AND_ZP);
         self.emit_u8(address);
     }
 
@@ -463,12 +509,12 @@ impl Emitter {
     }
 
     pub fn emit_and_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::AND_IZY);
+        self.opcode(opcode::AND_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_ora_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::ORA_IMM);
+        self.opcode(opcode::ORA_IMM);
         self.emit_u8(value);
     }
 
@@ -477,22 +523,22 @@ impl Emitter {
     }
 
     pub fn emit_ora_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::ORA_ABS);
+        self.opcode(opcode::ORA_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_ora_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::ORA_ABS);
+        self.opcode(opcode::ORA_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_ora_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::ORA_ABS_X);
+        self.opcode(opcode::ORA_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_ora_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::ORA_ZP);
+        self.opcode(opcode::ORA_ZP);
         self.emit_u8(address);
     }
 
@@ -501,12 +547,12 @@ impl Emitter {
     }
 
     pub fn emit_ora_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::ORA_IZY);
+        self.opcode(opcode::ORA_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_eor_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::EOR_IMM);
+        self.opcode(opcode::EOR_IMM);
         self.emit_u8(value);
     }
 
@@ -515,22 +561,22 @@ impl Emitter {
     }
 
     pub fn emit_eor_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::EOR_ABS);
+        self.opcode(opcode::EOR_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_eor_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::EOR_ABS);
+        self.opcode(opcode::EOR_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_eor_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::EOR_ABS_X);
+        self.opcode(opcode::EOR_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_eor_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::EOR_ZP);
+        self.opcode(opcode::EOR_ZP);
         self.emit_u8(address);
     }
 
@@ -539,12 +585,12 @@ impl Emitter {
     }
 
     pub fn emit_eor_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::EOR_IZY);
+        self.opcode(opcode::EOR_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_sbc_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::SBC_IMM);
+        self.opcode(opcode::SBC_IMM);
         self.emit_u8(value);
     }
 
@@ -553,17 +599,17 @@ impl Emitter {
     }
 
     pub fn emit_sbc_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::SBC_ABS);
+        self.opcode(opcode::SBC_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_sbc_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::SBC_ABS);
+        self.opcode(opcode::SBC_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_sbc_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::SBC_ZP);
+        self.opcode(opcode::SBC_ZP);
         self.emit_u8(address);
     }
 
@@ -572,27 +618,37 @@ impl Emitter {
     }
 
     pub fn emit_sbc_indexed_indirect_x(&mut self, indexed: IndexedIndirectX) {
-        self.emit_u8(opcode::SBC_IZX);
+        self.opcode(opcode::SBC_IZX);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_sbc_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::SBC_IZY);
+        self.opcode(opcode::SBC_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_cmp_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::CMP_IMM);
+        self.opcode(opcode::CMP_IMM);
         self.emit_u8(value);
     }
 
     pub fn emit_cpy_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::CPY_IMM);
+        self.opcode(opcode::CPY_IMM);
         self.emit_u8(value);
     }
 
+    pub(crate) fn emit_cpx_absolute(&mut self, address: Absolute) {
+        self.opcode(opcode::CPX_ABS);
+        self.emit_absolute_operand(address);
+    }
+
+    pub(crate) fn emit_cpx_zero_page(&mut self, address: ZeroPage) {
+        self.opcode(opcode::CPX_ZP);
+        self.emit_u8(address.address());
+    }
+
     pub fn emit_cpx_imm(&mut self, value: u8) {
-        self.emit_u8(opcode::CPX_IMM);
+        self.opcode(opcode::CPX_IMM);
         self.emit_u8(value);
     }
 
@@ -601,27 +657,27 @@ impl Emitter {
     }
 
     pub fn emit_cmp_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::CMP_ABS);
+        self.opcode(opcode::CMP_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_cmp_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::CMP_ABS);
+        self.opcode(opcode::CMP_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_cmp_absolute_y(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::CMP_ABS_Y);
+        self.opcode(opcode::CMP_ABS_Y);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_cmp_absolute_x(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::CMP_ABS_X);
+        self.opcode(opcode::CMP_ABS_X);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_cmp_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::CMP_ZP);
+        self.opcode(opcode::CMP_ZP);
         self.emit_u8(address);
     }
 
@@ -630,42 +686,42 @@ impl Emitter {
     }
 
     pub fn emit_cmp_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::CMP_IZY);
+        self.opcode(opcode::CMP_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_sta_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::STA_ABS);
+        self.opcode(opcode::STA_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_sta_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::STA_ABS);
+        self.opcode(opcode::STA_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_sta_abs_x(&mut self, address: u16) {
-        self.emit_u8(opcode::STA_ABS_X);
+        self.opcode(opcode::STA_ABS_X);
         self.emit_u16_le(address);
     }
 
     pub fn emit_sta_abs_y(&mut self, address: u16) {
-        self.emit_u8(opcode::STA_ABS_Y);
+        self.opcode(opcode::STA_ABS_Y);
         self.emit_u16_le(address);
     }
 
     pub fn emit_sta_absolute_y(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::STA_ABS_Y);
+        self.opcode(opcode::STA_ABS_Y);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_sta_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::STA_ABS_X);
+        self.opcode(opcode::STA_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_sta_zp(&mut self, address: u8) {
-        self.emit_u8(opcode::STA_ZP);
+        self.opcode(opcode::STA_ZP);
         self.emit_u8(address);
     }
 
@@ -674,7 +730,7 @@ impl Emitter {
     }
 
     pub fn emit_sta_zp_x(&mut self, address: u8) {
-        self.emit_u8(opcode::STA_ZP_X);
+        self.opcode(opcode::STA_ZP_X);
         self.emit_u8(address);
     }
 
@@ -683,156 +739,156 @@ impl Emitter {
     }
 
     pub fn emit_stx_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::STX_ABS);
+        self.opcode(opcode::STX_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_stx_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::STX_ABS);
+        self.opcode(opcode::STX_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_stx_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::STX_ZP);
+        self.opcode(opcode::STX_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_sty_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::STY_ABS);
+        self.opcode(opcode::STY_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_sty_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::STY_ABS);
+        self.opcode(opcode::STY_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_sty_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::STY_ZP);
+        self.opcode(opcode::STY_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_inc_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::INC_ABS);
+        self.opcode(opcode::INC_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_inc_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::INC_ABS_X);
+        self.opcode(opcode::INC_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_inc_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::INC_ZP);
+        self.opcode(opcode::INC_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_dec_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::DEC_ABS);
+        self.opcode(opcode::DEC_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_dec_absolute_x(&mut self, absolute_x: AbsoluteX) {
-        self.emit_u8(opcode::DEC_ABS_X);
+        self.opcode(opcode::DEC_ABS_X);
         self.emit_absolute_operand(absolute_x.absolute());
     }
 
     pub fn emit_dec_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::DEC_ZP);
+        self.opcode(opcode::DEC_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_sta_indexed_indirect_x(&mut self, indexed: IndexedIndirectX) {
-        self.emit_u8(opcode::STA_IZX);
+        self.opcode(opcode::STA_IZX);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_sta_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
-        self.emit_u8(opcode::STA_IZY);
+        self.opcode(opcode::STA_IZY);
         self.emit_u8(indexed.pointer().address());
     }
 
     pub fn emit_clc(&mut self) {
-        self.emit_u8(opcode::CLC);
+        self.opcode(opcode::CLC);
     }
 
     pub fn emit_cld(&mut self) {
-        self.emit_u8(opcode::CLD);
+        self.opcode(opcode::CLD);
     }
 
     pub fn emit_sec(&mut self) {
-        self.emit_u8(opcode::SEC);
+        self.opcode(opcode::SEC);
     }
 
     pub fn emit_php(&mut self) {
-        self.emit_u8(opcode::PHP);
+        self.opcode(opcode::PHP);
     }
 
     pub fn emit_plp(&mut self) {
-        self.emit_u8(opcode::PLP);
+        self.opcode(opcode::PLP);
     }
 
     pub fn emit_pha(&mut self) {
-        self.emit_u8(opcode::PHA);
+        self.opcode(opcode::PHA);
     }
 
     pub fn emit_pla(&mut self) {
-        self.emit_u8(opcode::PLA);
+        self.opcode(opcode::PLA);
     }
 
     pub fn emit_asl_a(&mut self) {
-        self.emit_u8(opcode::ASL_A);
+        self.opcode(opcode::ASL_A);
     }
 
     pub fn emit_asl_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::ASL_ZP);
+        self.opcode(opcode::ASL_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_asl_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::ASL_ABS);
+        self.opcode(opcode::ASL_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_lsr_a(&mut self) {
-        self.emit_u8(opcode::LSR_A);
+        self.opcode(opcode::LSR_A);
     }
 
     pub fn emit_lsr_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::LSR_ZP);
+        self.opcode(opcode::LSR_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_lsr_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::LSR_ABS);
+        self.opcode(opcode::LSR_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_rol_a(&mut self) {
-        self.emit_u8(opcode::ROL_A);
+        self.opcode(opcode::ROL_A);
     }
 
     pub fn emit_rol_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::ROL_ZP);
+        self.opcode(opcode::ROL_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_rol_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::ROL_ABS);
+        self.opcode(opcode::ROL_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_ror_a(&mut self) {
-        self.emit_u8(opcode::ROR_A);
+        self.opcode(opcode::ROR_A);
     }
 
     pub fn emit_ror_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emit_u8(opcode::ROR_ZP);
+        self.opcode(opcode::ROR_ZP);
         self.emit_u8(zero_page.address());
     }
 
     pub fn emit_ror_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::ROR_ABS);
+        self.opcode(opcode::ROR_ABS);
         self.emit_absolute_operand(absolute);
     }
 
@@ -857,7 +913,7 @@ impl Emitter {
     }
 
     pub fn emit_jmp_label(&mut self, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode::JMP_ABS);
+        self.opcode(opcode::JMP_ABS);
         let offset = self.position();
         self.emit_absolute_operand(Absolute::new(0));
         self.patches.push(Patch {
@@ -870,35 +926,35 @@ impl Emitter {
     }
 
     pub fn emit_jmp_abs(&mut self, address: u16) {
-        self.emit_u8(opcode::JMP_ABS);
+        self.opcode(opcode::JMP_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_jmp_indirect(&mut self, address: u16) {
-        self.emit_u8(opcode::JMP_IND);
+        self.opcode(opcode::JMP_IND);
         self.emit_u16_le(address);
     }
 
     pub fn emit_jmp_absolute(&mut self, absolute: Absolute) {
-        self.emit_u8(opcode::JMP_ABS);
+        self.opcode(opcode::JMP_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_jsr_abs(&mut self, address: u16) {
         self.jsr_instruction_offsets.push(self.position());
-        self.emit_u8(opcode::JSR_ABS);
+        self.opcode(opcode::JSR_ABS);
         self.emit_u16_le(address);
     }
 
     pub fn emit_jsr_absolute(&mut self, absolute: Absolute) {
         self.jsr_instruction_offsets.push(self.position());
-        self.emit_u8(opcode::JSR_ABS);
+        self.opcode(opcode::JSR_ABS);
         self.emit_absolute_operand(absolute);
     }
 
     pub fn emit_jsr_label(&mut self, label: impl Into<String>, span: Span) {
         self.jsr_instruction_offsets.push(self.position());
-        self.emit_u8(opcode::JSR_ABS);
+        self.opcode(opcode::JSR_ABS);
         let offset = self.position();
         self.emit_absolute_operand(Absolute::new(0));
         self.patches.push(Patch {
@@ -911,7 +967,7 @@ impl Emitter {
     }
 
     pub fn emit_branch_label(&mut self, opcode: u8, label: impl Into<String>, span: Span) {
-        self.emit_u8(opcode);
+        self.opcode(opcode);
         let offset = self.position();
         self.emit_u8(0);
         self.patches.push(Patch {
@@ -924,16 +980,11 @@ impl Emitter {
     }
 
     fn emit_absolute_operand(&mut self, absolute: Absolute) {
-        let value_offset = self.position();
-        self.emit_u8(absolute.low());
-        self.emit_u8(absolute.high());
         if absolute.is_output_relative() {
-            self.resolved_references.push(ResolvedReference {
-                value_offset,
-                target_address: absolute.address(),
-                addend: 0,
-                kind: CodegenRelocationKind::Word16,
-            });
+            self.emit_output_relative(absolute.address(), 0, CodegenRelocationKind::Word16)
+                .expect("16-bit address with zero addend");
+        } else {
+            self.emit_u16_le(absolute.address());
         }
     }
 
@@ -943,6 +994,16 @@ impl Emitter {
     }
 
     pub(crate) fn finish_with_relocations(mut self) -> Result<FinalizedEmission, Vec<Diagnostic>> {
+        self.write_forms()?;
+        let relocations = self.checked_relocations()?;
+        Ok(FinalizedEmission { additional: self.take_ranges(), bytes: self.bytes, relocations })
+    }
+
+    /// Check the same patch table for a frozen plan and for its encoding.
+    /// Only a materialized stream has storage for patched operands.
+    pub(crate) fn checked_relocations(&mut self) -> Result<Vec<CodegenRelocation>, Vec<Diagnostic>> {
+        let writing = self.forms.is_none();
+        let length = self.position();
         let mut diagnostics = Vec::new();
         let mut relocations = Vec::with_capacity(
             self.patches
@@ -972,7 +1033,7 @@ impl Emitter {
             if reference
                 .value_offset
                 .checked_add(width)
-                .is_none_or(|end| end > self.bytes.len())
+                .is_none_or(|end| end > length)
             {
                 diagnostics.push(Diagnostic::new(
                     Span::new(0, 0),
@@ -1025,7 +1086,7 @@ impl Emitter {
             if patch
                 .offset
                 .checked_add(width)
-                .is_none_or(|end| end > self.bytes.len())
+                .is_none_or(|end| end > length)
             {
                 diagnostics.push(Diagnostic::new(
                     patch.span,
@@ -1038,6 +1099,7 @@ impl Emitter {
             }
 
             match patch.kind {
+                _ if !writing && patch.kind != PatchKind::Relative8 => {},
                 PatchKind::Absolute16 => {
                     let target = Absolute::new(
                         self.origin
@@ -1071,7 +1133,7 @@ impl Emitter {
                             patch.span,
                             format!("branch to `{}` is out of range", patch.label),
                         ));
-                    } else {
+                    } else if writing {
                         self.bytes[patch.offset] = delta as i8 as u8;
                     }
                 }
@@ -1100,10 +1162,7 @@ impl Emitter {
         }
 
         if diagnostics.is_empty() {
-            Ok(FinalizedEmission {
-                bytes: self.bytes,
-                relocations,
-            })
+            Ok(relocations)
         } else {
             Err(diagnostics)
         }
@@ -2291,6 +2350,8 @@ pub mod opcode {
     pub const LDA_ABS: u8 = 0xAD;
     pub const LDA_ABS_X: u8 = 0xBD;
     pub const LDA_ABS_Y: u8 = 0xB9;
+    pub const LDX_ABS_Y: u8 = 0xBE;
+    pub const LDY_ABS_X: u8 = 0xBC;
     pub const LDX_ABS: u8 = 0xAE;
     pub const LDY_ABS: u8 = 0xAC;
     pub const LDX_ZP: u8 = 0xA6;
@@ -2317,6 +2378,8 @@ pub mod opcode {
     pub const CMP_ABS_X: u8 = 0xDD;
     pub const CMP_IZY: u8 = 0xD1;
     pub const CPX_IMM: u8 = 0xE0;
+    pub const CPX_ZP: u8 = 0xE4;
+    pub const CPX_ABS: u8 = 0xEC;
     pub const SBC_IMM: u8 = 0xE9;
     pub const SBC_ZP: u8 = 0xE5;
     pub const SBC_IZX: u8 = 0xE1;

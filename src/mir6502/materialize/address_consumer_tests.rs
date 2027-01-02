@@ -35,7 +35,7 @@ fn memory(output: &crate::codegen::CodegenOutput, runtime: Runtime) -> [u8; 6553
     memory
 }
 
-#[test]
+#[atari_test::case]
 fn constant_record_accesses_preserve_complete_words_and_fixed_pointer_cells() {
     for offset in [0u16, 254, 255, 256] {
         for width in [MirWidth::Byte, MirWidth::Word] {
@@ -55,7 +55,7 @@ fn constant_record_accesses_preserve_complete_words_and_fixed_pointer_cells() {
                 let source = format!(
                     "TYPE Rec=[{prefix}{ty} field]\nRec POINTER p=${pointer_cell:04X}\n{ty} input=$0602,observed=$0604\nPROC Main()\nobserved=p.field\np.field=input\nRETURN\n"
                 );
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     for optimized in [false, true] {
                         for crlf in [false, true] {
                             let text = if crlf {
@@ -120,7 +120,7 @@ fn constant_record_accesses_preserve_complete_words_and_fixed_pointer_cells() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_byte_fields_preserve_indexes_effects_and_neighbor_bytes() {
     for offset in [0u16, 254, 255, 256] {
         let prefix = if offset == 0 {
@@ -133,7 +133,7 @@ fn embedded_byte_fields_preserve_indexes_effects_and_neighbor_bytes() {
             let source = format!(
                 "TYPE Rec=[{prefix}BYTE ARRAY bytes(300)]\nRec POINTER p=$0600\nBYTE indexValue=$0602,input=$0603,observed=$0604,calls=$0605\nBYTE FUNC Index()\ncalls==+1\nRETURN(indexValue)\nPROC Main()\nobserved=p.bytes({index})\np.bytes(indexValue)=input\nRETURN\n"
             );
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for optimized in [false, true] {
                     for crlf in [false, true] {
                         let text = if crlf {
@@ -189,7 +189,7 @@ fn embedded_byte_fields_preserve_indexes_effects_and_neighbor_bytes() {
 }
 
 
-#[test]
+#[atari_test::case]
 fn computed_address_fallback_executes_full_word_scales_and_wrap() {
     let source = "CARD base=$0600,index=$0602,result=$0604 PROC Main() result=base+index RETURN";
     let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
@@ -206,7 +206,7 @@ fn computed_address_fallback_executes_full_word_scales_and_wrap() {
                 }
             }
             assert!(found);
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for optimized in [false, true] {
                     let config = if optimized { Mir6502Config::optimized() } else { Mir6502Config::default() };
                     let mir = crate::mir6502::materialize_program_with_origin_and_runtime(mir.clone(), &config, 0x3000, runtime).unwrap();

@@ -9,7 +9,7 @@ use actionc_vm::CompilerVm;
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn shared_jump_enters_at_opcode_and_preserves_flags_registers_and_stack() {
     let source = support::Source::new(&format!(
         "BYTE k=$600, a=$601\nPROC Main() IF k#1 AND k#2 THEN {} FI a==+3 RETURN",
@@ -23,7 +23,7 @@ fn shared_jump_enters_at_opcode_and_preserves_flags_registers_and_stack() {
     .unwrap();
     let sem = actionc::semantic::ir::lower_program(&loaded.program, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x30f4] {
             let config = Mir6502Config {
                 optimization_goal: OptimizationGoal::Size,
@@ -99,7 +99,7 @@ fn lower(source: &str) -> actionc::nir::NirProgram {
     actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn both_unsigned_guards_use_the_load_flags_under_every_goal() {
     let nir = lower(
         "BYTE n=$0600, m=$0601, a=$0602, b=$0603
@@ -108,7 +108,7 @@ fn both_unsigned_guards_use_the_load_flags_under_every_goal() {
            IF m>=1 THEN b=23 ELSE b=8 FI
          RETURN",
     );
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for optimization_goal in [
             OptimizationGoal::Balanced,
             OptimizationGoal::Speed,
@@ -148,12 +148,12 @@ fn both_unsigned_guards_use_the_load_flags_under_every_goal() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_increment_preserves_the_back_edge_even_when_the_counter_wraps() {
     let nir = lower(
         "BYTE i=$600, n=$602 BYTE ARRAY tab=$70FF PROC Main() FOR i=1 TO n DO tab(i)=i OD RETURN",
     );
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for (origin, optimization_goal) in [
             (0x3000, OptimizationGoal::Size),
             (0x30e0, OptimizationGoal::Size),

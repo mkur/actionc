@@ -1,4 +1,4 @@
-//! Constants in exact byte cells of private aggregate captures. No source
+//! Unsigned intervals in exact byte cells of private aggregate captures. No source
 //! constructor, field name, validity assumption, or static initializer is used.
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,6 +7,8 @@ use super::analysis::{
     dataflow::{NirDataflowDirection, NirDataflowProblem, solve_dataflow},
 };
 use super::*;
+
+mod returns;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Cell {
@@ -24,7 +26,7 @@ impl Cell {
     }
 }
 
-type Facts = BTreeMap<Cell, u8>;
+type Facts = BTreeMap<Cell, NirUnsignedRange>;
 
 /// An immutable proof census. Unknown reads are barriers as well as unknown
 /// writes: absolute memory and opaque pointer accesses can observe hardware.
@@ -32,6 +34,7 @@ type Facts = BTreeMap<Cell, u8>;
 enum Effect {
     Preserve,
     Barrier,
+    Returned(Vec<(Cell, NirUnsignedRange)>),
     Copy {
         source: NirMemoryRegion,
         destination: NirMemoryRegion,
@@ -86,6 +89,7 @@ fn classify(
     at: NirAggregatePoint,
     regions: &NirRoutineAggregateRegions<'_>,
     eligible: &BTreeSet<LocalId>,
+    returns: &mut returns::Returns,
 ) -> Effect {
     match op {
         NirOp::Load { dest, ty, place } => {
@@ -140,6 +144,16 @@ fn classify(
                 _ => Effect::Barrier,
             }
         }
+        NirOp::Call {
+            callee: NirCallee::User { id, .. },
+            signature: Some(_),
+            aggregate_result:
+                Some(NirPlace {
+                    kind: NirPlaceKind::Local { id: local, .. },
+                    ..
+                }),
+            ..
+        } if eligible.contains(local) => returns.effect(*id, *local),
         NirOp::VolatileLoad { .. }
         | NirOp::VolatileStore { .. }
         | NirOp::CopyBytes { .. }
@@ -160,6 +174,10 @@ fn classify(
 fn transfer(effect: &Effect, facts: &mut Facts) -> Option<(TempId, NirValue)> {
     match effect {
         Effect::Barrier => facts.clear(),
+        Effect::Returned(bytes) => {
+            facts.clear();
+            facts.extend(bytes.iter().copied());
+        }
         Effect::Copy {
             destination,
             mappings,
@@ -176,7 +194,7 @@ fn transfer(effect: &Effect, facts: &mut Facts) -> Option<(TempId, NirValue)> {
         Effect::Store { region, value } => {
             facts.retain(|cell, _| !cell.memory().overlaps(region));
             if let Some((cell, value)) = value {
-                facts.insert(*cell, *value);
+                facts.insert(*cell, NirUnsignedRange::singleton(u32::from(*value), 8));
             }
         }
         Effect::Load {
@@ -185,7 +203,8 @@ fn transfer(effect: &Effect, facts: &mut Facts) -> Option<(TempId, NirValue)> {
         } => {
             return facts
                 .get(cell)
-                .map(|value| (*dest, NirValue::ConstU8(*value)));
+                .filter(|v| v.min() == v.max())
+                .map(|value| (*dest, NirValue::ConstU8(value.min() as u8)));
         }
         Effect::Preserve | Effect::Load { cell: None, .. } => {}
     }
@@ -224,6 +243,7 @@ fn prepare_copies(
     let mut copies = Vec::new();
     for effect in effects.values().flatten() {
         match effect {
+            Effect::Returned(bytes) => cells.extend(bytes.iter().map(|(cell, _)| *cell)),
             Effect::Load {
                 cell: Some(cell), ..
             }
@@ -291,11 +311,105 @@ fn prepare_copies(
     true
 }
 
+/// A branch on a load that still denotes this byte at block exit.
+struct ByteTest {
+    cell: Cell,
+    op: NirCompareOp,
+    literal: u32,
+    yes: BlockId,
+}
+
+impl ByteTest {
+    fn at_exit(
+        block: &NirBlock,
+        cfg: &NirCfg,
+        effects: &BTreeMap<BlockId, Vec<Effect>>,
+    ) -> Option<Self> {
+        let NirTerminator::Branch {
+            condition: NirValue::Temp { id, .. },
+            then_edge,
+            else_edge,
+        } = &block.terminator
+        else {
+            return None;
+        };
+        let NirOp::Compare {
+            dest,
+            op,
+            operand_ty,
+            left: NirValue::Temp { id: load, .. },
+            right:
+                NirValue::IntegerConst {
+                    bits,
+                    ty: NirIntegerType::U8,
+                },
+            ..
+        } = block.ops.last()?
+        else {
+            return None;
+        };
+        if dest != id
+            || then_edge.target == else_edge.target
+            || operand_ty.kind != NirTypeKind::Integer(NirIntegerType::U8)
+        {
+            return None;
+        }
+        // Bounds checks and the second CASE comparison can reuse the
+        // preceding block's load. Stop at merges, writes and effect barriers.
+        let mut current = block.id;
+        for _ in 0..8 {
+            for effect in effects[&current].iter().rev() {
+                match effect {
+                    Effect::Load {
+                        dest,
+                        cell: Some(cell),
+                    } if dest == load => {
+                        return Some(Self {
+                            cell: *cell,
+                            op: *op,
+                            literal: u32::from(u8::try_from(*bits).ok()?),
+                            yes: then_edge.target,
+                        });
+                    }
+                    Effect::Load { .. } | Effect::Preserve => {}
+                    _ => return None,
+                }
+            }
+            let preds = cfg.predecessors(current);
+            if preds.len() != 1 || Some(current) == cfg.entry() {
+                break;
+            }
+            current = *preds.first()?;
+        }
+        None
+    }
+
+    fn restrict(&self, facts: &Facts, taken: bool) -> Option<NirUnsignedRange> {
+        use NirCompareOp::*;
+        let value = facts
+            .get(&self.cell)
+            .copied()
+            .unwrap_or_else(|| NirUnsignedRange::top(8));
+        let n = self.literal;
+        match (self.op, taken) {
+            (Eq, true) | (Ne, false) => value.intersect(n, n),
+            (Ne, true) | (Eq, false) if n == value.min() => value.intersect(n + 1, 255),
+            (Ne, true) | (Eq, false) if n == value.max() => value.intersect(0, n.checked_sub(1)?),
+            (Ne, true) | (Eq, false) => Some(value),
+            (Ge, true) | (Lt, false) => value.intersect(n, 255),
+            (Gt, true) | (Le, false) => value.intersect(n + 1, 255),
+            (Le, true) | (Gt, false) => value.intersect(0, n),
+            (Lt, true) | (Ge, false) => value.intersect(0, n.checked_sub(1)?),
+        }
+    }
+}
+
 /// None is unreachable/unprocessed; Some(empty) is reachable but unknown.
 /// A backedge cannot invent initialization on the entry path.
 struct ByteProblem<'a> {
     entry: Option<BlockId>,
     effects: &'a BTreeMap<BlockId, Vec<Effect>>,
+    tests: BTreeMap<BlockId, ByteTest>,
 }
 
 impl NirDataflowProblem for ByteProblem<'_> {
@@ -314,9 +428,30 @@ impl NirDataflowProblem for ByteProblem<'_> {
             return;
         };
         match into {
-            Some(into) => into.retain(|cell, value| other.get(cell) == Some(value)),
+            Some(into) => into.retain(|cell, value| {
+                let Some(other) = other.get(cell) else {
+                    return false;
+                };
+                *value = value.hull(*other);
+                *value != NirUnsignedRange::top(8)
+            }),
             None => *into = Some(other.clone()),
         }
+    }
+    fn transfer_forward_edge(
+        &self,
+        from: BlockId,
+        to: BlockId,
+        state: &Self::State,
+    ) -> Self::State {
+        let mut facts = state.clone()?;
+        if let Some(test) = self.tests.get(&from) {
+            let range = test.restrict(&facts, to == test.yes)?;
+            if range != NirUnsignedRange::top(8) {
+                facts.insert(test.cell, range);
+            }
+        }
+        Some(facts)
     }
     fn transfer(&self, block: BlockId, state: &Self::State) -> Self::State {
         let mut facts = state.clone()?;
@@ -328,15 +463,32 @@ impl NirDataflowProblem for ByteProblem<'_> {
 }
 
 pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
+    propagate(program, false)
+}
+
+/// A newly direct edge can close an aggregate producer and its callers.
+/// Reuse the normal callee-first analysis once, outside the fixed point.
+pub(super) fn after_callbacks(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
+    propagate(program, true)
+}
+
+fn propagate(program: &NirProgram, refresh_returns: bool) -> Result<NirProgram, Vec<NirDiagnostic>> {
     // Region analysis verifies the input and borrows this exact generation.
-    let analyses = analyze_aggregate_regions(program)?;
+    let mut analyses = analyze_aggregate_regions(program)?;
+    if refresh_returns {
+        analyses.allow_byte_views();
+    }
     let mut optimized = program.clone();
-    for (routine, output) in program.routines.iter().zip(&mut optimized.routines) {
+    let mut returns = returns::Returns::default();
+    for (index, closed) in returns::order(program) {
+        let routine = &program.routines[index];
+        let output = &mut optimized.routines[index];
         let regions = analyses.routine(routine.id).expect("analyzed routine");
         let eligible = eligible_locals(routine, regions);
         if eligible.is_empty() {
             continue;
         }
+        returns.start_routine();
         let cfg = NirCfg::from_routine(routine);
         let mut effects: BTreeMap<_, Vec<_>> = routine
             .blocks
@@ -357,6 +509,7 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
                                 },
                                 regions,
                                 &eligible,
+                                &mut returns,
                             )
                         })
                         .collect(),
@@ -368,13 +521,20 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
         if !prepare_copies(&mut effects, &eligible) {
             continue;
         }
-        let result = solve_dataflow(
-            &cfg,
-            &ByteProblem {
-                entry: cfg.entry(),
-                effects: &effects,
-            },
-        );
+        let problem = ByteProblem {
+            entry: cfg.entry(),
+            effects: &effects,
+            tests: routine
+                .blocks
+                .iter()
+                .filter_map(|block| Some((block.id, ByteTest::at_exit(block, &cfg, &effects)?)))
+                .collect(),
+        };
+        let result = solve_dataflow(&cfg, &problem);
+        if closed {
+            returns.collect(routine, &result);
+        }
+        let mut branches = BTreeMap::new();
         let mut replacements = BTreeMap::new();
         for block in &routine.blocks {
             let Some(mut facts) = result.in_state(block.id).and_then(Option::as_ref).cloned()
@@ -386,11 +546,27 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
                     replacements.insert(dest, value);
                 }
             }
+            if let Some(test) = problem.tests.get(&block.id)
+                && let NirTerminator::Branch {
+                    then_edge,
+                    else_edge,
+                    ..
+                } = &block.terminator
+            {
+                if test.restrict(&facts, true).is_none() {
+                    branches.insert(block.id, else_edge.clone());
+                } else if test.restrict(&facts, false).is_none() {
+                    branches.insert(block.id, then_edge.clone());
+                }
+            }
         }
-        if replacements.is_empty() {
+        if replacements.is_empty() && branches.is_empty() {
             continue;
         }
         for block in &mut output.blocks {
+            if let Some(edge) = branches.get(&block.id) {
+                block.terminator = NirTerminator::Goto(edge.clone());
+            }
             block.ops.retain(
                 |op| !matches!(op, NirOp::Load { dest, .. } if replacements.contains_key(dest)),
             );
@@ -398,6 +574,13 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
                 super::optimizer::rewrite_op_values(op, &replacements);
             }
             super::optimizer::rewrite_terminator_values(&mut block.terminator, &replacements);
+        }
+        if !branches.is_empty() {
+            super::optimizer::remove_unreachable_blocks(output);
+            if refresh_returns {
+                // No subsequent scalar pass will remove the orphaned tests.
+                super::optimizer::eliminate_dead_pure_temps(output);
+            }
         }
         output.temps = super::optimizer::collect_temps(&output.blocks);
     }

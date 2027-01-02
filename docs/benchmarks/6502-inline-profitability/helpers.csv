@@ -1,0 +1,9 @@
+sample,origin,build,xex,trials,placement_trials,materializations,parameter_trials,cross_call_trials,probes,emissions,prices,groups
+mbfixed.act,$2000,A,2259,2,3,3,0,0,48,12,5,7/4=applied 7/3=declined-non-improvement
+mbfixed.act,$2000,C,2271,2,0,4,1,1,60,15,2,7/4=applied 7/3=applied
+mbfixed.act,$30EB,A,2179,2,2,4,1,1,68,17,4,7/4=applied 7/3=declined-non-improvement
+mbfixed.act,$30EB,C,2271,2,0,4,1,1,60,15,2,7/4=applied 7/3=applied
+mbfixed-vbxe.act,$2000,A,4280,2,9,3,0,0,72,18,11,7/4=applied 7/3=applied
+mbfixed-vbxe.act,$2000,C,4139,2,0,4,1,1,60,15,2,7/4=applied 7/3=applied
+mbfixed-vbxe.act,$30EB,A,4280,2,7,3,0,0,64,16,9,7/4=applied 7/3=applied
+mbfixed-vbxe.act,$30EB,C,4139,2,0,4,1,1,60,15,2,7/4=applied 7/3=applied

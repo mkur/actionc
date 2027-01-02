@@ -3,6 +3,25 @@ use super::*;
 use crate::mir6502::analysis::loop_motion::might_match;
 use crate::mir6502::rewrite::motion::MirPreHomeMotionDriver;
 
+// The motion proof includes zero-trip safety. Limit longer lifetimes to one
+// invariant in a call-free routine. Its original temps and widths are reused.
+pub(in crate::mir6502) fn plan(p: &mut MirProgram) -> usize {
+    let mut changed = 0;
+    for r in &mut p.routines {
+        if !might_match(r) || r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+            matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::MachineBlock { .. })
+        }) {
+            continue;
+        }
+        let mut candidate = r.clone();
+        if matches!(MirPreHomeMotionDriver::default().run(&mut candidate), Ok(1)) {
+            *r = candidate;
+            changed += 1;
+        }
+    }
+    changed
+}
+
 fn occupied_zero_page(p: &MirProgram) -> BTreeSet<u8> {
     p.routines
         .iter()
@@ -161,13 +180,25 @@ pub(in crate::mir6502) fn materialize_costed_traced(
 mod tests {
     use super::*;
     use crate::mir6502::analysis::loop_motion::tests::{captured, program};
-    #[test]
+    #[atari_test::case]
+    fn standalone_structural_motion_preserves_loop_barriers() {
+        let mut p = captured();
+        assert_eq!(plan(&mut p), 1);
+        crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
+        assert_eq!(plan(&mut p), 0);
+        let mut barrier = program("PROC Touch() RETURN
+            CARD FUNC Count(CARD bound) CARD ordinal LET CARD capacity=bound
+            ordinal=0 WHILE ordinal<(capacity RSH 3) DO Touch() ordinal==+1 OD
+            RETURN(ordinal) PROC Main() RETURN");
+        let before = barrier.clone();
+        assert_eq!(plan(&mut barrier), 0);
+        assert_eq!(before, barrier);
+    }
+
+    #[atari_test::case]
     fn costed_motion_keeps_the_final_code_and_home_budget() {
         let input = captured();
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let mut off = Mir6502Config::optimized();
             off.enable_captured_bound_motion = false;
             let on = Mir6502Config::optimized();

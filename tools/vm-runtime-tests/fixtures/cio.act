@@ -1,0 +1,39 @@
+MODULE CIO_TEST
+USE ATARI.CIO
+USE SYS
+
+STRING fileName="D:BLOCK.BIN"
+BYTE ARRAY buffer(512)=$0800
+PROC Finished=$07F0()
+
+PROC Report(CIO.Result outcome)
+  CASE outcome OF
+    WHEN CIO.Result.OK THEN SYS.PrintE("OK")
+    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(status)
+  ESAC
+RETURN
+
+PROC Read(BYTE channel BYTE POINTER dest CARD size)
+  CASE CIO.ReadBlock(channel,dest,size) OF
+    WHEN CIO.ReadResult.DATA(count) THEN SYS.Print("DATA ") SYS.PrintCE(count)
+    WHEN CIO.ReadResult.END_OF_FILE(count) THEN SYS.Print("EOF ") SYS.PrintCE(count)
+    WHEN CIO.ReadResult.ERROR(status) THEN SYS.PrintBE(status)
+  ESAC
+RETURN
+
+PROC Main()
+  Report(CIO.Open(1,fileName,CIO.READ_ONLY,0))
+  Report(CIO.Open(8,fileName,CIO.READ_ONLY,0))
+  Read(8,@buffer(0),1)
+  Report(CIO.Close(8))
+
+  Report(CIO.Open(3,fileName,CIO.READ_ONLY,17))
+  Read(3,@buffer(0),0)
+  Read(3,@buffer(0),256)
+  Read(3,@buffer(256),256)
+  Read(3,@buffer(0),1)
+  Report(CIO.Close(3))
+  Read(3,@buffer(0),1)
+  Finished()
+RETURN
+ENDMODULE

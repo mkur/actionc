@@ -122,12 +122,12 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_byte_plus_one_matches_host_oracles_and_ordered_reads_with_lf_and_crlf() {
     let text =
         include_str!("../../../fixtures/runtime/pointer_byte_plus_one.act").replace("\r\n", "\n");
     for optimized in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut baseline = BTreeMap::new();
                 for enabled in [false, true] {
@@ -324,11 +324,11 @@ fn pointer_byte_plus_one_matches_host_oracles_and_ordered_reads_with_lf_and_crlf
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_byte_plus_one_preserves_incoming_abi_scratch_and_parameter_aliases() {
     let text =
         include_str!("../../../fixtures/runtime/pointer_byte_plus_one.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41C7] {
             let mut traces = BTreeMap::new();
             for enabled in [false, true] {

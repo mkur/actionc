@@ -16,6 +16,121 @@ for evidence, priority and the conditions for reopening release triage.
   multiple origins. Keep further jump sharing deferred until a program
   needs the space.
 
+## MIR6502 standalone `-Os` optimization trial audit
+
+Deferred. After [early inlining rejection](benchmarks/6502-early-inline-rejection/README.md#release-qualification),
+standalone `-Os` at `1a8566e9` still ran the compilation core ten times
+for Mr. Robot practice and three times for TN. Inlining accounted for
+three runs and zero respectively. Both programs required four emissions.
+Standalone `-O2` used one core run and one emission for each.
+
+- Measure time spent in each trial, its effect on linked size and whether
+  the compiler accepted it. Separate repeated lowering from relinking
+  and avoid counting nested work twice.
+- Rank trials by recoverable compile time. Identify which decisions could
+  be made earlier while retaining profitable changes.
+- Compare the current search with the existing experimental
+  [callee-first size selector](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#standalone-size-selection).
+  Recheck the 15 larger images and Mr. Robot jump costs from the
+  [previous comparison](benchmarks/6502-standalone-release/README.md#recommendation)
+  before considering a change to the `-Os` default.
+
+## MIR6502 optimizer test audit
+
+Deferred. Start with the [optimization goal CLI test](../tests/actionc_run_cli.rs).
+In CI run #278, `-Os` and `-O2` both produced the same 82-byte program.
+The test assumed each goal would produce a strictly larger image.
+
+- Review CLI, compiler and VM tests for assumptions about binary sizes,
+  inlining, zero-page placement and optimizer trace events.
+- Identify the regression each assertion should catch. For goal selection,
+  verify that each tool honors the requested goal even when outputs tie.
+  For runtime behavior, check results and observable side effects.
+- Keep strict size, cycle and placement checks where they guard a specific
+  optimization. Document the baseline and pin the relevant configuration
+  when a test depends on a particular optimizer strategy.
+
+### Audit exact binary size assertions
+
+Inventory hard-coded image and routine sizes in MIR6502 compiler and VM
+tests. Record what each assertion protects and whether unrelated code
+generation changes can break it.
+
+- Keep exact sizes for required encodings and fixed layouts. Use upper
+  bounds for genuine memory limits.
+- For individual optimizations, compare the same fixture with the pass
+  disabled and enabled. Check the affected instructions and VM behavior.
+  The [word-load sharing test](../tests/mir6502_word_load_sharing.rs)
+  still measures a 24-byte saving after the allocator fixture shrank by
+  two bytes in both builds.
+- Track whole-program size and execution time for TN, Mr. Robot, PopUp
+  and Kalscope in benchmarks with documented regression thresholds.
+
+## MIR6502 zero-page allocation for embedded display lists
+
+Resolved for [Music](../samples/toolkit/modern/MUSIC.DEM#L39). Declaring
+the ANTIC display list as [`DATA`](SYNTAX_EXTENSIONS.md#labeled-data-blocks)
+saves 322 bytes over the [raw machine block](benchmarks/6502-helper-storage/LAYOUT.md#remaining-standalone-fallbacks)
+in both standalone callee-first builds. The `-Os` image is 3,594 bytes
+and the `-O2` image is 3,597 bytes. Both retain one materialization and
+zero retries. The [VM test](../tools/vm-runtime-tests/tests/music.rs)
+checks the screen pointers and all 176 display-list bytes.
+
+Deferred for legacy programs. Investigate how to identify raw blocks used
+exclusively as data. Keep conservative reservations whenever the block
+could execute as machine code.
+
+## MIR6502 SArgs specialization
+
+Further work is deferred. The [current selector](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
+chooses between generic, loop, unrolled and direct capture across the
+linked program. Standalone builds with initial zero-page placement reuse
+one layout solve and encode only the winner.
+
+When revisiting this, use standalone `-O2` traces to identify why programs
+retain the generic helper. Measure linked bytes, execution cycles and
+compile time before expanding eligibility. The [TN assembly audit](#mir6502-tn-assembly-audit-for-sargs-specialization)
+tracks sample-specific annotation work separately.
+
+## MIR6502 TN assembly audit for SArgs specialization
+
+Deferred. At `dcd3fe2c`, standalone TN at `-O2` still uses generic `SArgs`
+for [Range](../samples/tn/modern/LIB.ACT#L779). The `sargs-machine` trace
+accepts five routines including `MovePage`, then reports
+`unknown-machine-reads` for [Getchar](../samples/tn/modern/LIB.ACT#L259).
+Its `abi-inputs-only` annotation leaves physical reads unspecified.
+
+- Audit `Getchar`, including the indirect `K:` GET handler, and the remaining
+  assembly routines against the [SArgs annotation contract](ACTIONC_ANNOTATIONS.md#assembly-routines-and-sargs-capture).
+  Add read annotations only where the implementation supports them.
+- Recheck `sargs-link` and the selected form for `Range`. Compare standalone
+  image size and VM behavior, and record any remaining blockers.
+
+## NIR optimizer scheduling and verification
+
+Deferred until after the [MIR6502 placement and selection work](benchmarks/6502-standalone-cost/README.md#what-repeats).
+
+On the standalone `-O2` inputs at `f754d871`, a separate instrumented
+release build on Apple M4 Pro measured the following medians over six runs.
+
+| Input | NIR optimization | Passes that left NIR unchanged | Frontend NIR verifier calls |
+|---|---:|---:|---:|
+| TN | 42 ms | 15 ms | 14 |
+| Full Mr. Robot | 255 ms | 146 ms | 55 |
+
+Nine aggregate captures in Mr. Robot trigger [whole-program storage
+cleanup](../src/nir.rs#L94) before and after scalar promotion. Two of
+four rounds only confirmed convergence across 101 routines. They took
+97 ms of the 146 ms spent in unchanged passes. Some of that work is
+necessary to prove convergence.
+
+- Track changed routines and revisit only passes whose inputs changed.
+  Include dependencies on shared storage and call effects.
+- Investigate reusing analysis and verification results when their inputs
+  are provably unchanged. Preserve all NIR verifier guarantees.
+- Compare optimized NIR and generated output against the current schedule.
+  Remeasure both programs, including verifier calls and time to linked NIR.
+
 ## MIR6502 redundant parameter stores at routine entry
 
 Resolved for TN. The [release listings](benchmarks/6502-release-quality/procedures.csv)
@@ -58,39 +173,21 @@ optional measured follow-ups.
 
 ## FOR End-Bound Evaluation Semantics
 
-Status: backlogged at user request; semantic decision pending, implementation
-has not started.
+Status: implemented. All backends capture the inclusive limit once after
+assigning the start value, including loops with zero iterations. See the
+[language rule](SEMANTIC_INVARIANTS.md#control-flow-scope) and [NIR contract](NIR_TARGET_SHAPE.md).
 
-Decide whether MIR6502 should capture the `FOR ... TO` end bound once on loop
-entry, restoring the behavior of classic's cached compound bounds, instead of
-reevaluating it on every loop test. This affects observable behavior when the
-body changes a bound operand or evaluation has side effects, as well as the
-cost of repeatedly computing expressions such as `n*2` in puLse's pause loop.
+With `n=3`, a loop counting up from zero that sets `n=0` in its body makes
+4 passes for `TO n`, 7 for `TO n*2` and 5 for `TO n+1`. These match the
+original Action! 3.6 probes. The [runtime fixture](../fixtures/runtime/for_limits.act)
+also covers nested entry, signed descent, a volatile read and effectful calls.
 
-Existing mutable-bound probes used CARD `n` and `i`, initially `n=3`, with
-`FOR i=0 TO <end>` and a body that increments a counter and sets `n=0`:
-
-| End expression | Original Action! 3.6 iterations | Compatibility | Optimized classic | MIR6502 |
-| --- | ---: | ---: | ---: | ---: |
-| `n` | 4 | 1 | 1 | 1 |
-| `n*2` | 7 | 7 | 7 | 1 |
-| `n+1` | 5 | 5 | 5 | 2 |
-
-Classic currently caches compound expressions but rereads the plain variable;
-original Action! captured all three tested bounds. The decision must therefore
-distinguish matching current classic from adopting a uniform capture-once rule.
-These probes do not establish every type, STEP form or effectful bound.
-
-- Specify the evaluation rule in shared language semantics and preserve it
-  through NIR and each affected backend; do not treat it as a MIR-only
-  loop-invariant-code optimization.
-- Cover mutable plain and compound bounds, calls and volatile reads, nested
-  loops, zero-trip loops, signed/unsigned counters and ascending/descending
-  STEP forms. Compare classic and MIR6502 under both runtimes, and audit other
-  consumers of the shared NIR lowering.
-- Reconcile the [IF/CASE expression tutorial](tutorials/IF_CASE_EXPRESSIONS.md#evaluation-and-support-limits),
-  which currently says the end is evaluated on each test, with the selected
-  contract and regression expectations. Record compatibility and timing impact.
+Earlier classic builds could reread simple variables. Earlier MIR builds
+could repeat the entire limit expression. Code relying on repeated reads or
+calls should use `WHILE`. Capturing a limit can add storage and entry work
+while avoiding repeated computation in the loop. Recheck timing-sensitive
+code after rebuilding. [Runtime STEP support](tutorials/IF_CASE_EXPRESSIONS.md#evaluation-and-support-limits)
+is unchanged.
 
 ## Native 65816 Code-Size Reduction
 

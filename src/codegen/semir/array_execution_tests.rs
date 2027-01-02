@@ -27,7 +27,7 @@ pub(super) fn outputs_from_semir(semir: &semantic::ir::SemProgram) -> Vec<(Strin
     let nir = crate::nir::lower_program(&semir);
     let nir = crate::nir::optimize_program(&nir).unwrap();
     let mut outputs = Vec::new();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let classic = match runtime {
             Runtime::ActionCart => crate::codegen::generate_semir_profile_at_origin(
                 &semir,
@@ -93,7 +93,7 @@ fn assert_bytes(actual: &[u8], expected: &[u8], label: &str) {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_direct_pointer_and_nested_elements() {
     let source = "TYPE Buffer=[BYTE lead INT ARRAY x(129),y(129) BYTE tail] \
         TYPE Envelope=[BYTE lead Buffer payload BYTE tail] \
@@ -127,7 +127,7 @@ fn embedded_array_execution_direct_pointer_and_nested_elements() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_decay_captures_effectful_indexes_once() {
     let source = "TYPE Buffer=[INT ARRAY x(100),y(100)] Buffer ARRAY rows(3) \
         INT POINTER p INT result=$0600 BYTE calls=$0602 \
@@ -141,7 +141,7 @@ fn embedded_array_execution_decay_captures_effectful_indexes_once() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_preserves_destination_across_index_and_rhs_calls() {
     let source = "TYPE Buffer=[INT ARRAY x(129),y(129)] \
         Buffer first=$5001,second=$5803 Buffer POINTER p BYTE calls=$0600 \
@@ -159,7 +159,7 @@ fn embedded_array_execution_preserves_destination_across_index_and_rhs_calls() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_scalar_boundaries() {
     for (ty, width, literal, value) in [
         ("BYTE", 1usize, "$A6", 0xA6u16),
@@ -198,7 +198,7 @@ fn embedded_array_execution_scalar_boundaries() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_record_elements_and_local_arrays() {
     let source = "TYPE Point=[BYTE x INT y] \
         TYPE Scene=[BYTE ARRAY prefix(257) Point ARRAY points(100)] \
@@ -220,7 +220,7 @@ fn embedded_array_execution_record_elements_and_local_arrays() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_real_elements() {
     let source = "TYPE Buffer=[BYTE head REAL ARRAY x(100),y(100) BYTE tail] \
         Buffer data=$6001 Buffer POINTER p CARD index=$0600 REAL result=$0602,input=$0610 \
@@ -244,7 +244,7 @@ fn embedded_array_execution_real_elements() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_compound_and_argument_order() {
     let source = "TYPE Buffer=[INT ARRAY x(129),y(129)] \
         Buffer first=$6001,second=$6803 Buffer ARRAY rows(3) Buffer POINTER p \
@@ -263,7 +263,7 @@ fn embedded_array_execution_compound_and_argument_order() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_compound_preserves_operand_widths() {
     for (operator, operand, expected) in [
         ("+", 256u16, 13u8),
@@ -293,7 +293,7 @@ fn embedded_array_execution_compound_preserves_operand_widths() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn byte_compound_multiply_has_int_operation_and_byte_store() {
     let source = "BYTE ARRAY items(2) BYTE result=$0600 \
         PROC Main() items(1)=13 items(1)==*3 result=items(1) RETURN";
@@ -310,7 +310,7 @@ fn byte_compound_multiply_has_int_operation_and_byte_store() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn byte_compound_division_preserves_word_divisor() {
     let source = "BYTE ARRAY items(2) BYTE result=$0600 \
         CARD FUNC Divisor() RETURN(256) \
@@ -321,7 +321,7 @@ fn byte_compound_division_preserves_word_divisor() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn integer_compound_order_matches_cartridge() {
     let source = include_str!("../../../surveys/probes/original-compiler/compound_order.act");
     for (label, output) in outputs(source) {
@@ -330,7 +330,7 @@ fn integer_compound_order_matches_cartridge() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn array_pointer_compound_call_keeps_the_word_destination() {
     let source = "BYTE ARRAY data=$50FF BYTE result=$0600,calls=$0601 \
         BYTE FUNC Amount() calls==+1 RETURN(1) \
@@ -345,7 +345,7 @@ fn array_pointer_compound_call_keeps_the_word_destination() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_compound_reads_captured_address_after_rhs_effects() {
     for ty in ["BYTE", "CHAR", "INT", "CARD"] {
         for (operator, expected) in [("+", 42u16), ("*", 80), ("/", 20), ("MOD", 0)] {
@@ -367,7 +367,7 @@ fn embedded_array_compound_reads_captured_address_after_rhs_effects() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_array_execution_address_value_in_indirect_destination() {
     let source = "TYPE Buffer=[CARD ARRAY addresses(2) INT ARRAY values(2)] \
         Buffer ARRAY rows(3) Buffer POINTER p INT POINTER q BYTE calls=$0600 INT result=$0602 \

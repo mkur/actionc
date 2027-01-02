@@ -67,7 +67,7 @@ fn assert_symbols_resolve(listing: &str) {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/listing/mads_machine_data.act");
@@ -83,7 +83,7 @@ fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
         (CompileMode::Optimized, "modern", "classic"),
         (CompileMode::Mir6502, "modern", "mir6502"),
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut previous = None;
                 for newline in ["\n", "\r\n"] {
@@ -135,8 +135,14 @@ fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
 #[test]
 #[ignore = "requires MADS on PATH or ACTIONC_MADS"]
 fn numeric_display_list_preserves_relative_bytes_and_split_address() {
+    check_relocated_display_list("fixtures/listing/mads_display_list.act");
+    check_relocated_display_list("samples/demoscene/kefrens.act");
+    check_relocated_display_list("samples/toolkit/modern/MUSIC.DEM");
+}
+
+fn check_relocated_display_list(source: &str) {
     use actionc::compiler::OptimizationGoal;
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/MUSIC.DEM");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
     let dir =
         TestDir(std::env::temp_dir().join(format!("actionc-mads-display-{}", std::process::id())));
     std::fs::create_dir_all(&dir.0).unwrap();
@@ -173,13 +179,13 @@ fn numeric_display_list_preserves_relative_bytes_and_split_address() {
                     .unwrap();
                 assert!(
                     result.status.success(),
-                    "{name} {}",
+                    "{source} {name} {}",
                     String::from_utf8_lossy(&result.stdout)
                 );
                 assert_eq!(
                     std::fs::read(xex).unwrap(),
                     expected.object_bytes(),
-                    "{name}"
+                    "{source} {name}"
                 );
             }
         }

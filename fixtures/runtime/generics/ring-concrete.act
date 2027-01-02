@@ -1,0 +1,19 @@
+TYPE Queue=[CARD head,tail,count BYTE ARRAY items(Capacity)]
+Queue ring=$0801
+
+BYTE FUNC Put(Queue POINTER q BYTE item)
+  IF q^.count=Capacity THEN RETURN(0) FI
+  q^.items(q^.tail)=item
+  q^.tail==+1
+  IF q^.tail=Capacity THEN q^.tail=0 FI
+  q^.count==+1
+RETURN(1)
+
+CARD FUNC Get(Queue POINTER q)
+  CARD value
+  IF q^.count=0 THEN RETURN($FFFF) FI
+  value=q^.items(q^.head)
+  q^.head==+1
+  IF q^.head=Capacity THEN q^.head=0 FI
+  q^.count==-1
+RETURN(value)

@@ -970,8 +970,11 @@ fn shared_index_requires_agreement_on_entry_and_backedge() {
 // The materialization fixture precedes output selection. Exercise the
 // post-placement pass with explicit, consecutive parameter bindings.
 fn placed_pointers(text: &str, placements: [Option<u8>; 2]) -> MirProgram {
+    place_pointers(fixture(text), placements)
+}
+
+fn place_pointers(mut p: MirProgram, placements: [Option<u8>; 2]) -> MirProgram {
     use crate::mir6502::ir::{MirParamBinding, MirParamHome};
-    let mut p = fixture(text);
     let frame = &mut p.routines[0].frame;
     assert_eq!(frame.params.len(), 2);
     let mut bindings = Vec::new();
@@ -1880,8 +1883,11 @@ const MASKED_GUARD: &str =
     include_str!("../../../tools/vm-runtime-tests/tests/fixtures/masked_rows.act");
 
 fn placed_rows() -> MirProgram {
+    place_rows(fixture(MASKED_GUARD))
+}
+
+fn place_rows(mut p: MirProgram) -> MirProgram {
     use crate::mir6502::ir::{MirLocalBinding, MirLocalHome};
-    let mut p = fixture(MASKED_GUARD);
     let frame = &mut p.routines[0].frame;
     let mut bindings = vec![];
     for (n, start) in [0xa0, 0xa2, 0xa3, 0xc0, 0xc1, 0xc2].into_iter().enumerate() {
@@ -2264,9 +2270,58 @@ fn masked_scratch_keeps_one_guarded_write_and_declines_observers() {
     }
 }
 
+fn mask_table(selected: &MirProgram) -> crate::nir::SymbolId {
+    use crate::mir6502::ir::*;
+    selected.routines[0]
+        .blocks
+        .iter()
+        .flat_map(|b| &b.ops)
+        .find_map(|op| match op {
+            MirOp::BinaryDirectIndexedByte {
+                source:
+                    MirByteIndexedSource::Absolute {
+                        base: MirMem::Global { id, .. },
+                        ..
+                    },
+                ..
+            } => Some(*id),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[atari_test::case]
+fn standalone_validation_pointer_rechecks_a_moved_mask_table() {
+    use crate::mir6502::{self as mir, late_cleanup::preservation::{Family, Preservation}};
+    use crate::runtime::Runtime;
+    let rt = Runtime::Standalone;
+    let input = mir::selection::transaction_tests::source(MASKED_GUARD);
+    let mut config = Mir6502Config {
+        enable_pointer_call_retention: false, enable_pointer_loop_retention: false,
+        enable_pointer_promotion: false, ..Mir6502Config::optimized()
+    };
+    let program = mir::materialize_program_with_origin_and_runtime(
+        mir::lower_program(&input).unwrap(), &config, 0x3000, rt,
+    ).unwrap();
+    let before = place_rows(program);
+    let map = memory(&before, &before, 0x3000).unwrap();
+    config.enable_pointer_loop_retention = true;
+    config.enable_native_indexed_copy = false;
+    let t = mir::trace::Trace::disabled().output_request(rt, true);
+    let mut h = Preservation::new(true);
+    h.counters = CounterHomes::collect(&before).for_runtime(rt);
+    h.start_history(&t);
+    let (selected, _, _) = apply_with_bounded_calls_traced(
+        &before, &RewriteInput::new(&before), &map, true, false, false, false, &h.counters, &t,
+    ).unwrap();
+    let selected = h.select(Family::PointerRetention, before, |_| Ok(selected)).unwrap();
+    let mut alias = map.clone();
+    alias.global(mask_table(&selected), 0x500b, 256, true);
+    h.compare_pointer_layouts(&selected, &alias, &map, &config, &t);
+}
+
 #[test]
 fn masked_replay_reconsiders_the_winner_when_a_table_moves() {
-    use crate::mir6502::ir::*;
     let input = placed_rows();
     let map = memory(&input, &input, 0x3000).unwrap();
     let homes = CounterHomes::collect(&input);
@@ -2286,22 +2341,7 @@ fn masked_replay_reconsiders_the_winner_when_a_table_moves() {
         )
     };
     assert!(replay(&selected, &map));
-    let table = selected.routines[0]
-        .blocks
-        .iter()
-        .flat_map(|b| &b.ops)
-        .find_map(|op| match op {
-            MirOp::BinaryDirectIndexedByte {
-                source:
-                    MirByteIndexedSource::Absolute {
-                        base: MirMem::Global { id, .. },
-                        ..
-                    },
-                ..
-            } => Some(*id),
-            _ => None,
-        })
-        .unwrap();
+    let table = mask_table(&selected);
     let mut moved = map.clone();
     moved.global(table, 0x500b, 256, true);
     assert!(!replay(&selected, &moved));
@@ -2558,3 +2598,58 @@ mod direct_tests;
 
 #[path = "pointer_retention/zp_read_tests.rs"]
 mod zp_read_tests;
+
+#[atari_test::case]
+fn standalone_validation_rotated_counter_loses_ownership() {
+    use crate::mir6502::{
+        self as mir,
+        late_cleanup::preservation::{Family, Preservation},
+    };
+    use crate::runtime::Runtime;
+    let n = mir::selection::transaction_tests::source(MIX_BYTES);
+    let mut cfg = Mir6502Config {
+        enable_pointer_call_retention: false,
+        enable_pointer_loop_retention: false,
+        enable_pointer_promotion: false,
+        ..Mir6502Config::optimized()
+    };
+    let p = mir::materialize_program_with_origin_and_runtime(
+        mir::lower_program(&n).unwrap(),
+        &cfg,
+        0x3000,
+        Runtime::Standalone,
+    )
+    .unwrap();
+    let input = place_pointers(p, [Some(0xa0), Some(0xa2)]);
+    let map = memory(&input, &input, 0x3000).unwrap();
+    let homes = CounterHomes::collect(&input).for_runtime(Runtime::Standalone);
+    let trace = mir::trace::Trace::disabled();
+    cfg.enable_pointer_loop_retention = true;
+    cfg.enable_native_indexed_copy = false;
+    let selected = apply_with_bounded_calls_traced(
+        &input,
+        &RewriteInput::new(&input),
+        &map,
+        true,
+        false,
+        false,
+        false,
+        &homes,
+        &trace,
+    )
+    .unwrap()
+    .0;
+    assert_ne!(input, selected);
+    let mut h = Preservation::new(true);
+    h.counters = homes;
+    h.select(Family::PointerRetention, input, |_| Ok(selected))
+        .unwrap();
+    h.validate(&map, None, &cfg, 0x3000, &trace).unwrap();
+    let mut wrong = h.clone();
+    wrong.counters = CounterHomes::default().for_runtime(Runtime::Standalone);
+    assert_eq!(
+        wrong.validate(&map, None, &cfg, 0x3000, &trace),
+        Err(Family::PointerRetention)
+    );
+    h.validate(&map, None, &cfg, 0x3000, &trace).unwrap();
+}

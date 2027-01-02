@@ -45,6 +45,7 @@ pub struct TraceEvent {
 
 #[derive(Default)]
 struct State {
+    selection_policy: Option<String>,
     layout: layout::Census,
     events: Vec<TraceEvent>,
     bytes: usize,
@@ -105,6 +106,7 @@ impl Mir6502Trace {
     pub fn manifest(&self) -> Value {
         let s = self.inner.state.borrow();
         json!({
+            "selection_policy": s.selection_policy,
             "schema_version": SCHEMA_VERSION,
             "status": if !s.finished { "incomplete" } else if s.failed { "compilation-failed" }
                 else if !s.filter_errors.is_empty() { "filter-error" }
@@ -129,9 +131,19 @@ impl Mir6502Trace {
         Trace {
             session: Some(Rc::clone(&self.inner)),
             attempt: 0,
+            planned: false,
+            initial_zp: false,
+            ordered: false,
+            callee_first: false,
+            policy: super::selection::planning::Policy::Established,
+            observation: None,
+            transaction: None,
+            edit: None,
             core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
+            #[cfg(test)]
+            replay_direct_entries: Vec::new(),
             #[cfg(test)]
             observer: None,
         }
@@ -162,10 +174,20 @@ impl Default for Mir6502Trace {
 #[derive(Clone, Default)]
 pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
+    pub(super) planned: bool,
+    pub(super) initial_zp: bool,
+    pub(super) ordered: bool,
+    pub(super) callee_first: bool,
+    pub(super) observation: Option<Rc<RefCell<Option<super::emit::plan::Frozen>>>>,
+    pub(super) policy: super::selection::planning::Policy,
+    pub(super) edit: Option<super::selection::transaction::Edit>,
+    pub(super) transaction: Option<Rc<super::selection::transaction::Transaction>>,
     core_reason: Option<&'static str>,
     attempt: u64,
     final_artifact: bool,
     artifact_snapshot: Option<u64>,
+    #[cfg(test)]
+    pub(super) replay_direct_entries: Vec<usize>,
     #[cfg(test)]
     observer: Option<Rc<RefCell<std::collections::BTreeMap<&'static str, usize>>>>,
 }
@@ -183,13 +205,105 @@ impl Trace {
         Self {
             session: None,
             attempt: 0,
+            planned: false,
+            initial_zp: false,
+            ordered: false,
+            callee_first: false,
+            policy: super::selection::planning::Policy::Established,
+            observation: None,
+            transaction: None,
+            edit: None,
             core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
             #[cfg(test)]
+            replay_direct_entries: Vec::new(),
+            #[cfg(test)]
             observer: None,
         }
     }
+    // Carry the compilation mode even without a collector or after truncation.
+    // No trace option or observation can enable a different evaluator.
+    pub(super) fn for_runtime(&self, runtime: crate::runtime::Runtime) -> Self {
+        // The two-build policy remains a private experiment. The ordinary
+        // writer and the narrower X pilot remain independent controls.
+        let planned = runtime == crate::runtime::Runtime::Standalone
+            && match option_env!("ACTIONC_MIR6502_SELECTION") {
+                None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
+                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict" | "estimated" | "pool" | "timing" | "order" | "callee-first") => true,
+                Some(_) => false,
+            };
+        let policy = if planned { super::selection::planning::Policy::standalone() } else { Default::default() };
+        Self { planned, policy, ..self.clone() }
+    }
+    pub(super) fn planning_attempt(&self) -> u64 {
+        self.attempt
+    }
+
+    pub(super) fn for_edit(&self, edit: super::selection::transaction::Edit) -> Self {
+        Self { edit: Some(edit), ..self.clone() }
+    }
+
+    // A clean fallback disables both ordering and scheduled lowering.
+    pub(super) fn ordered(&self) -> bool {
+        self.initial_zp && self.ordered
+    }
+
+    pub(super) fn callee_first(&self) -> bool {
+        self.ordered() && self.callee_first
+    }
+
+    pub(super) fn scheduled_size(&self, goal: crate::compiler::OptimizationGoal) -> bool {
+        self.callee_first() && goal == crate::compiler::OptimizationGoal::Size
+    }
+
+    // Keep the request's journal and planned emitter, but leave the one-core
+    // transaction and its cached layouts with the scheduled lowering.
+    pub(super) fn established(&self) -> Self {
+        Self {
+            initial_zp: false,
+            ordered: false,
+            callee_first: false,
+            policy: super::selection::planning::Policy::Established,
+            transaction: None,
+            ..self.clone()
+        }
+    }
+
+    pub(super) fn independent_placement(&self) -> bool {
+        self.ordered() || (self.initial_zp && option_env!("ACTIONC_MIR6502_SELECTION") == Some("timing"))
+    }
+
+    pub(super) fn output_request(&self, runtime: crate::runtime::Runtime, initial_zp: bool) -> Self {
+        let mut context = self.for_runtime(runtime);
+        if context.planned && initial_zp {
+            context.initial_zp = true;
+            // Only eligible standalone -O2 requests reach here by default.
+            // Explicit pool, timing and order builds retain their own policies.
+            context.callee_first = matches!(option_env!("ACTIONC_MIR6502_SELECTION"), None | Some("callee-first"));
+            context.ordered = context.callee_first || option_env!("ACTIONC_MIR6502_SELECTION") == Some("order");
+            context.policy = super::selection::planning::Policy::Estimated;
+        }
+        if context.policy == super::selection::planning::Policy::Observe {
+            context.observation = Some(Default::default());
+        }
+        if context.planned && let Some(s) = &context.session {
+            s.state.borrow_mut().selection_policy = Some(if context.callee_first() {
+                "CalleeFirst".to_owned()
+            } else if context.ordered() {
+                "DecisionOrder".to_owned()
+            } else if context.initial_zp {
+                "InitialZeroPage".to_owned()
+            } else {
+                format!("{:?}", context.policy)
+            });
+        }
+        if !matches!(context.policy, super::selection::planning::Policy::Established | super::selection::planning::Policy::Observe) {
+            context.transaction = Some(Rc::default());
+        }
+        context
+    }
+
     pub(crate) fn final_artifact(&self) -> bool {
         self.final_artifact && self.enabled()
     }
@@ -302,6 +416,22 @@ impl Trace {
         }
     }
 
+    /// Keep aggregate counts even when the detail journal is full. The
+    /// attempt chain gives the caller independently of this immediate site.
+    pub(super) fn work(&self, site: &'static str) {
+        self.count(site, 1);
+        self.event("work", || json!({"site":site}));
+    }
+
+    /// Synchronous callbacks can reuse their caller's trace. Bracket them
+    /// without changing attempt ownership, including on an Err return.
+    pub(super) fn work_scope<T>(&self, name: &'static str, f: impl FnOnce() -> T) -> T {
+        self.event("work-begin", || json!({"name":name}));
+        let result = f();
+        self.event("work-end", || json!({"name":name}));
+        result
+    }
+
     /// One immediate reason per entry. Parent scopes (inlining, products,
     /// aggregate sides) can include more than one such entry.
     pub(super) fn for_core(&self, reason: &'static str) -> Self {
@@ -327,7 +457,7 @@ impl Trace {
             }).unwrap_or(0)
         };
         let before = total();
-        let result = f();
+        let result = self.work_scope(counter, f);
         self.count(counter, total() - before);
         result
     }

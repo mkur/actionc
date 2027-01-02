@@ -17,7 +17,8 @@ impl MirKnownCalleeSummaries {
         self
     }
 
-    /// `new` must be analyzed independently from `proposed` under the same
+    /// Every exit in `new` must be justified on `proposed`, by full analysis
+    /// or by the acyclic induction in incremental.rs, under the same
     /// publication policy. Owners separately validate interfaces, identity domains
     /// and placement/replay; this query does not make old source witnesses current.
     pub(in crate::mir6502) fn contracts_preserved_by(

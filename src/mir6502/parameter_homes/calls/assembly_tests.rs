@@ -489,7 +489,7 @@ fn tn_print_live_index_rejects_internal_result_at_putchar() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn tn_copy_locals_can_cross_the_inner_tag_call_on_both_runtimes() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/tn/modern/TN.ACT");
     let ast = crate::includes::load_program_with_includes(path).unwrap();
@@ -517,10 +517,7 @@ fn tn_copy_locals_can_cross_the_inner_tag_call_on_both_runtimes() {
         (id, slot.storage_size)
     });
 
-    for runtime in [
-        crate::runtime::Runtime::ActionCart,
-        crate::runtime::Runtime::Standalone,
-    ] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let program = crate::mir6502::materialize_program_with_origin_and_runtime(
             input.clone(),
             &crate::mir6502::Mir6502Config::optimized(),
@@ -566,7 +563,7 @@ fn tn_copy_locals_can_cross_the_inner_tag_call_on_both_runtimes() {
                 assert!(!free(0xa0) && !free(0xa1), "{runtime:?} {writes:?}");
                 let occupied: BTreeSet<_> = (0..=255).filter(|&lane| !free(lane)).collect();
                 let bindings = super::super::zero_page::local_bindings(
-                    &input,
+                    &super::super::zero_page::Pool::collect(&input, &crate::mir6502::trace::Trace::disabled()),
                     retained,
                     &|mem, _| match mem {
                         MirMem::Local { id, .. } if locals.iter().any(|(local, _)| local == id) => {

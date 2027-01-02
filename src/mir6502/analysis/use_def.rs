@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::effects::{
-    MirTempAccess, MirTempUseKind, classify_op, classify_terminator,
+    MirHomeEffects, MirTempAccess, MirTempUseKind, classify_op, classify_terminator,
 };
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{MirBlockId, MirOp, MirRoutine, MirTempId, MirWidth};
@@ -88,6 +88,14 @@ pub(in crate::mir6502) fn local_word_temp_definition(
 
 impl MirTempUseDefIndex {
     pub(in crate::mir6502) fn from_routine(routine: &MirRoutine) -> Self {
+        Self::observing_homes(routine, |_, _| {})
+    }
+
+    /// Inspect physical operands in the same pass that indexes logical uses.
+    pub(in crate::mir6502) fn observing_homes(
+        routine: &MirRoutine,
+        mut inspect: impl FnMut(MirSite, &MirHomeEffects),
+    ) -> Self {
         let mut index = Self::default();
         for block in &routine.blocks {
             let entry = MirSite::BlockEntry { block: block.id };
@@ -116,6 +124,7 @@ impl MirTempUseDefIndex {
                     op_index,
                 };
                 let effects = classify_op(op);
+                inspect(site, &effects.homes);
                 for definition in effects.logical.temp_defs {
                     match MirTempRequirement::from(definition) {
                         MirTempRequirement::Exact(lane) => index.record_definition(site, lane),
@@ -135,10 +144,9 @@ impl MirTempUseDefIndex {
             }
 
             let site = MirSite::Terminator { block: block.id };
-            for use_effect in classify_terminator(&block.terminator)
-                .logical
-                .classified_temp_uses
-            {
+            let effects = classify_terminator(&block.terminator);
+            inspect(site, &effects.homes);
+            for use_effect in effects.logical.classified_temp_uses {
                 index.record_use(MirUseSite {
                     site,
                     requirement: use_effect.access.into(),

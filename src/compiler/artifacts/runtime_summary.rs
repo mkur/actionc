@@ -142,14 +142,14 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn summary_includes_transitive_helpers_and_resident_storage_in_every_mode() {
         for mode in [
             CompileMode::Compatibility,
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let mut previous = None;
                 for origin in [0x3000, 0x41C7] {
                     let output = compile(mode, runtime, origin);
@@ -246,7 +246,7 @@ mod tests {
             let output = compile_file(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("fixtures/listing/mads_sargs_override.act"),
-                &CompileOptions::for_mode(mode),
+                &CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart),
             )
             .unwrap()
             .output;

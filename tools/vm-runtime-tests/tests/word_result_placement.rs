@@ -8,10 +8,10 @@ use actionc_vm::{BusAccess, RunRequest, StopReason, VmRunner};
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn ordinary_word_return_preserves_values_and_stores_high_lane_first() {
     let lf = include_str!("../../../fixtures/runtime/core_layout_census.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {

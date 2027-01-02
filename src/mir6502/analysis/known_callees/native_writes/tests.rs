@@ -716,3 +716,5 @@ fn retained_pointer_reloads_collect_aliases_and_branch_alternatives() {
     // A word in another routine can have the same local ID as p.
     assert!(!observed.contains(&(0xe8, 1)), "{observed:?}");
 }
+
+mod scheduled;

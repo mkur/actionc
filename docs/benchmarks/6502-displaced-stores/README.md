@@ -194,7 +194,7 @@ returns the index in A. Retain the helper and use
    the source load. Prove stability and ordering first. Its 13-byte
    source-only saving preserves order. Eight other byte-indexed stores
    use `MaterializeIndexedAddress` with a static base, two in
-   [Bobs](../../../samples/demoscene/unlimited-bobs.act#L301) and six
+   [Bobs at the measured revision](https://github.com/mkur/actionc/blob/3a6eacbd97d8b8ab122176cffb973ec62af692ef/samples/demoscene/unlimited-bobs.act#L301-L302) and six
    in [MrRobot](../../../samples/mr-robot/machine.act#L174). These would need
    absolute indexed stores and separate relocation checks. No savings
    from those eight are included.

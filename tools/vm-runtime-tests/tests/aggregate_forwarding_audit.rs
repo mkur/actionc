@@ -83,7 +83,7 @@ fn logical_counts(program: &nir::NirProgram) -> (usize, u64, u64) {
     (copies.len(), copies.iter().sum(), capture_bytes)
 }
 
-#[test]
+#[atari_test::case]
 fn private_aggregate_baseline_preserves_snapshots_and_ordered_arguments() {
     eprintln!(
         "shape,case,backend,runtime,xex_bytes,min_cycles,max_cycles,raw_copy_sites,opt_copy_sites,raw_copied_bytes,opt_copied_bytes,raw_capture_bytes,opt_capture_bytes,initial_mir_copy_sites,initial_mir_copied_bytes,mapped_routine_storage_bytes,mapped_routine_code_bytes"
@@ -103,7 +103,7 @@ fn private_aggregate_baseline_preserves_snapshots_and_ordered_arguments() {
                 opt_sites <= raw_sites && opt_bytes <= raw_bytes && opt_captures <= raw_captures
             );
             let mut raw_physical = None;
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let mut raw_cost = None;
                 for lane in ["classic", "mir-raw", "mir-optimized"] {
                     let (output, physical, physical_bytes) = if lane == "classic" {

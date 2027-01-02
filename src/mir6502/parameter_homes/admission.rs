@@ -38,12 +38,14 @@ impl From<Reason> for Rejection {
 /// Preserve the closed expansion set and report one deterministic blocker.
 pub(super) fn check(addresses: &ObjectAddressControl<'_>, routine: &MirRoutine,
     calls: bool, mixed: bool, selected: Option<&MirProgram>) -> Result<(), Rejection> {
-    check_for_layout(addresses, routine, calls, mixed, selected, false)
+    check_for_layout(addresses, routine, calls, mixed, selected, false, None, None)
 }
 
 /// Only the default allocator inspects the selected physical CFG before placing a home.
 pub(super) fn check_for_layout(addresses: &ObjectAddressControl<'_>, routine: &MirRoutine,
-    calls: bool, mixed: bool, selected: Option<&MirProgram>, default_homes: bool) -> Result<(), Rejection> {
+    calls: bool, mixed: bool, selected: Option<&MirProgram>, default_homes: bool,
+    planned: Option<&crate::mir6502::runtime_contracts::CaptureSummary>,
+    arithmetic: Option<&crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>) -> Result<(), Rejection> {
     if routine.abi != MirRoutineAbi::Action && !(default_homes && routine.abi == MirRoutineAbi::ProgramEntry) {
         return Err(Reason::Abi.into());
     }
@@ -52,14 +54,22 @@ pub(super) fn check_for_layout(addresses: &ObjectAddressControl<'_>, routine: &M
         return Err(Reason::NoObjects.into());
     }
     let bytes = routine.frame.abi_parameter_bytes().ok_or(Reason::CaptureExtent)?;
-    if bytes > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES
-        && ((usize::from(bytes) > SARGS_HOME_POOL.len() && routine.frame.locals.is_empty()) || !selected.is_some_and(|p| {
-            p.routines.iter().find(|r| r.id == routine.id).is_some_and(|r|
-                r.blocks.first().and_then(|b| b.ops.first())
-                    .and_then(|op| crate::mir6502::runtime_contracts::sargs_capture(p, r, op))
-                    .is_some_and(|capture| capture.inputs.len() == usize::from(bytes)))
-        })) {
-        return Err(Reason::CaptureExtent.into());
+    if bytes > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES {
+        let width = usize::from(bytes);
+        if width > SARGS_HOME_POOL.len() && routine.frame.locals.is_empty() {
+            return Err(Reason::CaptureExtent.into());
+        }
+        // Only the scheduled walk has a canonical plan before the prologue
+        // exists. Other paths still need evidence from the resolved entry.
+        if !planned.is_some_and(|capture| capture.inputs.len() == width)
+            && !selected.is_some_and(|p| {
+                p.routines.iter().find(|r| r.id == routine.id).is_some_and(|r|
+                    r.blocks.first().and_then(|b| b.ops.first())
+                        .and_then(|op| crate::mir6502::runtime_contracts::sargs_capture(p, r, op))
+                        .is_some_and(|capture| capture.inputs.len() == width))
+            }) {
+            return Err(Reason::CaptureExtent.into());
+        }
     }
     if !mixed && !routine.frame.params.iter().all(|p| eligible_parameter(addresses, routine, p)) {
         return Err(Reason::ParameterStorage.into());
@@ -88,6 +98,9 @@ pub(super) fn check_for_layout(addresses: &ObjectAddressControl<'_>, routine: &M
             if !calls { return Err(reject(Reason::CallsDisabled)); }
             continue;
         }
+        // Only residence on the normal continuation uses these bounds.
+        // Leave the general observation and fault effects on the operation.
+        if calls && arithmetic.is_some_and(|plan| plan.covers(site)) { continue; }
         if matches!(op, MirOp::RuntimeHelper { .. }) {
             if !calls { return Err(reject(Reason::CallsDisabled)); }
             if selected.and_then(|p| crate::mir6502::runtime_contracts::helper_invocation(p,op)).is_none() {

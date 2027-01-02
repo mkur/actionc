@@ -3,11 +3,11 @@ use super::invocation::helper_invocation;
 use crate::mir6502::analysis::known_callees::{MirCalleeEntryFact, MirCalleeEntryStage};
 use crate::mir6502::parameter_homes::ResidenceCalls;
 
-#[test]
+#[atari_test::case]
 fn multiply_and_shift_contracts_keep_inputs_results_clobbers_and_binding_identity_separate() {
     let helpers = [MirRuntimeHelper::MulByte, MirRuntimeHelper::Mul, MirRuntimeHelper::Lsh,
         MirRuntimeHelper::Rsh, MirRuntimeHelper::Mul32, MirRuntimeHelper::Lsh32, MirRuntimeHelper::Rsh32];
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let mut p = super::tests::program("PROC Main() RETURN", runtime);
         p.runtime_helpers = helpers.iter().copied().map(crate::mir6502::materialize::deferred_helper_decl).collect();
         crate::mir6502::runtime::resolve_helpers(&mut p, runtime).unwrap();
@@ -53,7 +53,7 @@ fn multiply_and_shift_contracts_keep_inputs_results_clobbers_and_binding_identit
     }
 }
 
-#[test]
+#[atari_test::case]
 fn arithmetic_action_wrappers_publish_results_and_preserve_caller_homes() {
     use crate::mir6502::analysis::known_callees::MirAcyclicEntryAnalysis;
     let p = super::tests::program("CARD FUNC Product(CARD a,b) RETURN(a*b)
@@ -75,7 +75,7 @@ PROC Main() RETURN", crate::runtime::Runtime::Standalone);
     assert!(calls.writes(call).unwrap().preserves_fixed_byte(MirFixedZpSlot(0xe4), &fixed));
 }
 
-#[test]
+#[atari_test::case]
 fn division_contracts_preserve_full_fault_effects_and_publish_only_returning_results() {
     use crate::mir6502::analysis::known_callees::{MirKnownCalleeSummaries, MirKnownMemoryWrites};
     let helpers = [MirRuntimeHelper::Div, MirRuntimeHelper::Mod, MirRuntimeHelper::UDiv, MirRuntimeHelper::UMod,
@@ -83,7 +83,7 @@ fn division_contracts_preserve_full_fault_effects_and_publish_only_returning_res
         MirRuntimeHelper::DivU16U8, MirRuntimeHelper::ModU16U8, MirRuntimeHelper::Div32, MirRuntimeHelper::Mod32,
         MirRuntimeHelper::UDiv32, MirRuntimeHelper::UMod32];
     let fault = MirRuntimeHelper::Fault(crate::runtime_fault::RuntimeFault::ALL[0]);
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let mut p = super::tests::program("PROC Main() RETURN", runtime);
         p.runtime_helpers = helpers.iter().copied().chain([fault]).map(crate::mir6502::materialize::deferred_helper_decl).collect();
         crate::mir6502::runtime::resolve_helpers(&mut p, runtime).unwrap();

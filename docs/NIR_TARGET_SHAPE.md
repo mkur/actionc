@@ -88,16 +88,19 @@ dependency walks include these expression-local preparations. NIR sees only
 resolved storage, byte-offset tests and ordinary dispatch; no constructor name,
 pattern or source scope becomes executable. Exhaustive source matches need no
 ELSE, but invalid tags retain terminal fault paths with no edge to the result
-join. Flat matching may fuse outer validation into dispatch; inline nested
-variants remain deeply validated before tests, binders, guards or user ELSE.
+join. Flat matching may fuse outer validation into dispatch. Establish
+active nested validity before payload tests, binders, guards or user ELSE.
+The [nested dispatch](VARIANT_CASE_VALIDATION.md#dispatch-for-nested-variants)
+allows an outer tag branch to select which fields require checks.
 Comparison results are converted from NIR Bool to the source BYTE representation
 before joining, preserving the verifier's exact edge-type contract.
 
 Joining a selection does not relax ordering barriers or add alias facts.
 Captured destinations, earlier operands and argument values remain live across
 guard/result calls. Unused joins may disappear only while preserving required
-effects. Known constructor tags may remove dispatch and terminal validation
-only under the existing storage/validity proofs; unknown tags retain validation.
+effects. Proving validity can remove a redundant check even when the
+constructor remains unknown. Resolving a particular arm additionally
+requires evidence for its constructor and any pattern tests or guards.
 MIR6502 chooses edge copies and register placement from verified NIR alone.
 See the [measured statement/value comparison](Action_2027/IF_CASE_EXPRESSIONS_CODEGEN_AUDIT.md)
 for the current cost of these ordinary joins.
@@ -106,6 +109,14 @@ Local `USE ALL FROM` openings are resolved by SemIR to the same constructor IDs
 as qualified expressions/patterns. Their lexical scopes carry no executable
 operation, storage, effects or name lookup
 into NIR; constructor computation and validation retain the existing contract.
+
+For a SemIR `FOR`, the entry path stores the start value and evaluates the
+inclusive limit before branching to the test. The limit is a typed value
+that dominates the test, including when a selection yields it at a join.
+Only the counter is reloaded for each comparison. Backedges bypass all
+limit computation, including calls and volatile loads. A target must keep
+the captured value available across body calls and nested loops. The step
+and wrap guard retain their separate execution points.
 
 Modern LET bindings enter NIR as ordinary typed local storage, initializer
 computation, stores and loads. SemIR resolves sequential scopes and enforces
@@ -151,6 +162,17 @@ computation and overlap-safe `CopyBytes`; aggregate scalar loads/stores remain
 rejected. No variant construction or pattern operations are
 introduced by this identity migration.
 
+### Checked expression boundaries
+
+SemIR owns typed result checks and handler selection. A SemIR `Prepared`
+expression contains executable preparation and one typed value. NIR lowers
+the preparation in the current block and evaluates the value only on the
+continuing path. A return or invalid-tag fault supplies no join argument.
+The ordinary typed places, copies, tag comparisons and branches preserve
+active-payload validation. There is no executable handler name, source
+operator, implicit error register or additional MIR call convention.
+See [checked results](SEMANTIC_INVARIANTS.md#checked-results-and-local-error-handlers).
+
 ### Aggregate call boundaries
 
 Scalar preparation homes carry `NirLocalPurpose::ArgumentCapture`; scalar CASE
@@ -168,6 +190,10 @@ lifetimes and variant validation. A `SemCall` carries ordered preparation and an
 optional aggregate result place. Classic projects preparation as a compiler-only
 `Prepared` expression, executed at the original expression evaluation point.
 It is not source syntax and must remain visible to call/effect/helper visitors.
+An Action! string literal supplies a static address directly, including
+in calls that prepare other arguments. Evaluating that address has no
+effects. Reading a string pointer from mutable storage still requires
+the ordinary ordered capture.
 
 Logical NIR represents whole-object arguments and returns as `NirValue::Aggregate`
 with a typed place. `NirOp::Call.aggregate_result` names a complete caller-owned
@@ -188,6 +214,22 @@ duration. Existing scalar signatures bypass this expansion unchanged.
 Physical NIR is verified again. Signature IDs retain logical nominal identity;
 they are not recomputed from the erased physical pointer signature. MIR consumes
 only this verified physical view, with no SemIR lookup or source reconstruction.
+
+### Internal signatures for known callbacks
+
+Before aggregate ABI expansion, linked modern MIR6502 compilation may remove a
+resolved callback parameter from a routine whose entries are all known direct
+calls. Every caller must supply a complete argument list with the same typed
+routine address at that position. The parameter must have no remaining storage
+references after callback resolution and capture cleanup. Exposed entries,
+variadic routines, foreign bodies and partial calls keep their interfaces.
+
+NIR gives the shortened signature a fresh `TargetInternal` identity and updates
+the declaration and every incoming call together. The original signature may
+still describe other routines. Surviving parameters keep their storage IDs and
+relative order. Removing a routine address operand leaves the instructions
+that evaluate surrounding arguments in place. The verifier checks the rewritten
+calls before ABI expansion. MIR still chooses all physical argument locations.
 
 ### Bounded aggregate storage proofs
 
@@ -1372,11 +1414,35 @@ existing Action! raw-block literal layout, not array-initializer string syntax.
 Full symbolic addresses use the selected target's pointer width; integer
 fragments use its endianness. Explicit `<`/`>` selectors retain target identity.
 `*` denotes the current initializer position relative to its DATA object.
-The literal initializer has its own AST/SemIR variant so a future generator can
-produce the same image without changing label semantics. No generators are
-implemented. Labels require `@label` in value expressions and are not callable.
+The literal initializer has its own AST/SemIR variant. The current generator
+consumer is the array initializer. Labeled DATA still accepts literals only.
+Labels require `@label` in value expressions and are not callable.
 The classic backend projects resolved DATA onto initialized inline byte storage;
 NIR backends consume its resolved image. Unrecognized or mixed executable raw blocks remain opaque.
+
+[Compile-time generators](SEMANTIC_INVARIANTS.md#compile-time-generators)
+expand before array layout. NIR receives the same `NirDataImage` and storage
+facts as for a handwritten array, including symbolic fragments at their
+expanded byte offsets. No generator invocation, local or yield reaches NIR.
+The [lowered fixture](../fixtures/nir/compile_time_generators.nir) shows the
+two self-address patches and a runtime element write.
+
+For fixed arrays, `NirArrayGlobalFact.address_initializer` names element
+zero. `owns_image` distinguishes a placed Atari image from a view of
+existing memory. The [placed fixture](../fixtures/nir/placed_arrays.nir)
+shows both at the same address. The owner has a `NirGlobalInit::Bytes`
+image exactly as wide as its elements combined, with no trailing zero fill.
+A direct owner has matching absolute backing. A descriptor-backed owner
+has separate ordinary storage for the descriptor. The image still belongs
+at the fixed address. Static references to the array identify its backing
+by storage ID, including references from the image to itself.
+
+Verification rejects missing or inconsistent images, element data on
+views, invalid fragments, wrapping ranges, overlapping owners and placement
+on other targets. The linker retains placed owners independently of code
+references. MIR6502 uses the verified facts for layout. Emission checks
+the final physical ranges and records fixed and movable relocation endpoints
+separately. Read-only source access conveys no physical immutability.
 
 Recommended static data shape:
 
@@ -1620,26 +1686,32 @@ verified optimizer fixed point. Target consumers decide return placement and
 inlining from the resulting CFG. See the
 [selection return measurements](Action_2027/IF_CASE_EXPRESSIONS_CODEGEN_AUDIT.md#return-forwarding-follow-up).
 
-Private aggregate captures also admit exact U8 subregion constants. A verified,
-nonvolatile executable byte store establishes a fact at an ordinary local ID
-and byte offset; overlapping writes invalidate it using their complete width.
-Loads may use that typed constant when every reachable incoming CFG path
-agrees. Entry has no byte facts, and backedges cannot bootstrap initialization. Bounds, backing, identity domain
-and address-use proofs come from the aggregate region analysis. The capture
+Private aggregate captures also admit U8 intervals at exact byte offsets.
+A literal byte store establishes a singleton. Successful comparisons can
+narrow the range of an unchanged byte. Overlapping writes invalidate
+facts using their complete width. Loads may use a typed constant when
+every reachable incoming CFG path agrees on its exact value. Entry has
+no byte facts, and backedges cannot bootstrap initialization. Bounds,
+backing, identity domain and address-use proofs come from the aggregate
+region analysis. The capture
 marker and static initializers establish no value facts. Globals, aliases and
 exposed homes are excluded. Calls (including pure calls), machine/REAL effects,
 potentially faulting arithmetic, volatile access and unknown/absolute memory
 access clear these memory facts. Already captured SSA constants remain valid.
+A [direct return proof](#reusing-variant-validity) may supply new facts
+for an eligible result capture after the call.
 Exact nonvolatile disjoint copies and exact self-copies transfer known source
 bytes from their input state, after invalidating the destination range. Partial
 overlap declines propagation but still invalidates overwritten cells. Snapshots
 keep their own facts after source mutation. The copy operation remains unless
 aggregate forwarding independently proves it redundant. Candidate closure is
 limited to 4,096 cells and 65,536 copy probes per routine; exhaustion leaves that
-routine unchanged by the byte pass. Aggregate extents are never enumerated.
+routine unchanged by the byte pass. Call results have a separate allowance
+of 4,096 imported byte facts per routine. An over-budget call remains
+a barrier with an unknown result. Aggregate extents are never enumerated.
 This is a NIR byte proof, independent of source constructors or field names.
-Programs with captures stabilize aggregate forwarding, byte and scalar storage
-propagation, dead-home cleanup and value/CFG cleanup together. The round budget
+Programs with captures stabilize byte propagation, aggregate forwarding,
+scalar storage propagation, dead-home cleanup and value/CFG cleanup together. The round budget
 is the initial operation, block and local count plus one. This dependent group
 runs before and after scalar promotion; promotion itself runs once. Programs
 without captures retain the previous scalar schedule. Each group component
@@ -1695,15 +1767,16 @@ produce no zeroing operations or scratch locals; singleton gaps use a store,
 and larger gaps retain an ordinary SIZE-indexed loop over that exact range.
 This reuses the typed aggregate/loop boundary rather than adding variant-aware
 NIR or target-specific constructor passes.
-Standalone validation of contiguous valid tags without inline nested variants
+Separate validation of contiguous valid tags without inline nested variants
 uses one existing CASE interval. For matching those values, shared SemIR folds
 validation into constructor dispatch and a final unmatched InvalidVariantTag arm.
 Source ELSE/wildcard arms receive a valid-tag interval before their bindings,
 guards or bodies, so invalid values cannot enter user code. No separate
-preliminary validation CASE is needed. Active inline nested values retain early
-recursive validation before matching; pointers are
-never followed. A semantic zero image without a source initializer is still an
-executable native activation initializer, including one-/two-byte aggregates.
+preliminary validation CASE is needed. Simple exhaustive constructor
+matches and checked results validate active inline values on the selected
+arm. Other nested matches validate them before matching. Pointers are
+never followed. A semantic zero image without a source initializer still requires native activation
+initialization, including for one- and two-byte aggregates.
 
 MIR6502 retains the reason as `MirRuntimeHelper::Fault(RuntimeFault)`. The Atari
 adapter maps InvalidVariantTag to Error(105) and InvalidVariantOverlap to
@@ -1716,14 +1789,43 @@ MIR68K preserves typed faults and provides the bare TRAP adapter described in
 [MIR68K execution](MIR68K_EXECUTION_CONTRACT.md). MIR65816 still diagnoses native
 fault calls until its target runtime adapter exists.
 
+## Reusing variant validity
+
+The [validity rule](VARIANT_STORAGE_CONTRACT.md#variant-validity)
+uses exact byte regions of private captures. SemIR owns the meaning of a valid
+constructor, the active fields and where failure must occur. It may
+discharge those obligations during construction or emit ordinary checks.
+Only verified NIR may be optimized. At that boundary, reuse a success
+condition for the same typed value or a proved exact copy while the
+relevant bytes are unchanged. Keep only facts true on every incoming
+edge, including loop entry. A successful outer comparison alone proves
+no nested condition.
+
+[Byte analysis](../src/nir/subregion_constants.rs) interprets successful
+unsigned byte comparisons before aggregate forwarding can erase a
+snapshot. A load can refine storage only while it still denotes that byte.
+Only singleton intervals substitute for loads. Exact copies transfer
+ranges and joins take their hull. Calls clear earlier storage facts.
+[Return summaries](../src/nir/subregion_constants/returns.rs) can then
+install ranges shared by all reachable normal exits on the verified
+whole-result capture. They do not imply purity or make recursive,
+external or opaque producers trustworthy.
+
+Use stable identities, concrete types, offsets, extents and structured
+effects. A capture marker, a tag-shaped store or a callable signature
+alone supplies no validity guarantee. If the required relationship
+cannot be proved from NIR, keep the check. MIR6502 consumes the resulting
+typed control flow without consulting SemIR. No runtime validity flag,
+new executable variant operation or change to the ABI is required.
+
 ## Checked aggregate transfers
 
 Checked variant-containing value assignments receive ordered ADDRESS comparisons
 and an InvalidVariantOverlap fault for partial overlap when SemIR cannot establish
-identical/disjoint extents. Source validation dominates the single transfer;
-known self-copies retain validation but omit the transfer. CASE/call captures
-retain their value-snapshot semantics. `CopyBytes` itself stays overlap-safe: this source restriction
-does not weaken the general NIR operation or mark variant pointers no-alias.
+identical/disjoint extents. Establish source validity before the single
+transfer. Known self-copies retain any required check but omit the transfer.
+CASE and call captures retain their snapshot semantics. `CopyBytes` stays
+overlap-safe. The source restriction gives NIR no general no-alias guarantee.
 See [the storage contract](VARIANT_STORAGE_CONTRACT.md).
 
 ## Untagged aggregate views

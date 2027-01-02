@@ -11,6 +11,88 @@ use crate::mir6502::ir::MirRoutine;
 use crate::mir6502::rewrite::context::PreHomeRewriteContext;
 use std::collections::{BTreeMap, BTreeSet};
 
+type Proofs = BTreeMap<RoutineId, Vec<(ArgumentSnapshot, MirOp)>>;
+
+fn snapshots(
+    selected: &mut MirProgram,
+    layout: &MaterializeLayout,
+    trace: &crate::mir6502::trace::Trace,
+) -> Result<Proofs, Vec<MirDiagnostic>> {
+    let mut proofs = BTreeMap::<RoutineId, Vec<(ArgumentSnapshot, MirOp)>>::new();
+    for routine in &mut selected.routines {
+        let snapshot = PreHomeAnalysisSnapshot::new(routine, MirRoutineGeneration::initial())
+            .map_err(|e| {
+            vec![MirDiagnostic::routine(
+                &routine.name,
+                format!("argument snapshot CFG: {e:?}"),
+            )]
+        })?;
+        let context = PreHomeRewriteContext::new(&snapshot);
+        let mut facts = Vec::new();
+        for b in &routine.blocks {
+            for (i, op) in b.ops.iter().enumerate() {
+                let site = MirSite::Op {
+                    block: b.id,
+                    op_index: i,
+                };
+                if let Some((_, predicate)) = predicate_call(routine, &context, site) {
+                    for a in 0..predicate {
+                        if let Ok(fact) =
+                            context.argument_snapshot(routine, context.point(site), a, layout)
+                        {
+                            facts.push((fact, op.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        if facts.is_empty() {
+            continue;
+        }
+        let result = MirPreHomeRewriteDriver::default()
+            .with_trace(trace)
+            .run_fixed_point(routine, |r, c| {
+                crate::mir6502::rewrite::call_predicates::discover_argument_snapshots(
+                    r, c, layout,
+                )
+            })
+            .map_err(|e| {
+                vec![MirDiagnostic::routine(
+                    &routine.name,
+                    format!("argument snapshot transaction: {e:?}"),
+                )]
+            })?;
+        if result.applied > 0 {
+            proofs.insert(routine.id, facts);
+        }
+    }
+    Ok(proofs)
+}
+
+// Each accepted snapshot avoids staging the same argument across a predicate.
+// The ABI check applies again once final physical homes are known.
+pub(in crate::mir6502) fn plan(
+    p: &mut MirProgram, origin: u16, trace: &crate::mir6502::trace::Trace,
+    checks: &crate::mir6502::selection::transaction::StructuralChecks,
+) -> Result<usize, Vec<MirDiagnostic>> {
+    let layout = MaterializeLayout::new(p, origin);
+    let proofs = snapshots(p, &layout, trace)?;
+    let count = proofs.len();
+    if count > 0 {
+        checks.retain(move |image| {
+            let layout = MaterializeLayout::new(image, origin);
+            proofs.iter().all(|(id, facts)| {
+                image.routines.iter().find(|r| r.id == *id).is_some_and(|r| {
+                    facts.iter().all(|(fact, call)| {
+                        physical_source(r, &layout, &fact.source, fact.width, call)
+                    })
+                })
+            })
+        });
+    }
+    Ok(count)
+}
+
 #[allow(dead_code)]
 pub(in crate::mir6502) fn materialize_costed(
     original: MirProgram,
@@ -37,54 +119,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
 
         let layout = MaterializeLayout::new(&original, origin);
         let mut selected = original.clone();
-        let mut proofs = BTreeMap::<RoutineId, Vec<(ArgumentSnapshot, MirOp)>>::new();
-        for routine in &mut selected.routines {
-            let snapshot = PreHomeAnalysisSnapshot::new(routine, MirRoutineGeneration::initial())
-                .map_err(|e| {
-                vec![MirDiagnostic::routine(
-                    &routine.name,
-                    format!("argument snapshot CFG: {e:?}"),
-                )]
-            })?;
-            let context = PreHomeRewriteContext::new(&snapshot);
-            let mut facts = Vec::new();
-            for b in &routine.blocks {
-                for (i, op) in b.ops.iter().enumerate() {
-                    let site = MirSite::Op {
-                        block: b.id,
-                        op_index: i,
-                    };
-                    if let Some((_, predicate)) = predicate_call(routine, &context, site) {
-                        for a in 0..predicate {
-                            if let Ok(fact) =
-                                context.argument_snapshot(routine, context.point(site), a, &layout)
-                            {
-                                facts.push((fact, op.clone()));
-                            }
-                        }
-                    }
-                }
-            }
-            if facts.is_empty() {
-                continue;
-            }
-            let result = MirPreHomeRewriteDriver::default()
-                .with_trace(trace)
-                .run_fixed_point(routine, |r, c| {
-                    crate::mir6502::rewrite::call_predicates::discover_argument_snapshots(
-                        r, c, &layout,
-                    )
-                })
-                .map_err(|e| {
-                    vec![MirDiagnostic::routine(
-                        &routine.name,
-                        format!("argument snapshot transaction: {e:?}"),
-                    )]
-                })?;
-            if result.applied > 0 {
-                proofs.insert(routine.id, facts);
-            }
-        }
+        let proofs = snapshots(&mut selected, &layout, trace)?;
         let mut off = config.clone();
         off.enable_call_predicate_arguments = false;
         off.enable_call_predicate_abi = false;
@@ -261,13 +296,20 @@ pub(super) fn carry_predicate_into_abi(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
+    #[atari_test::case]
+    fn standalone_structural_predicate_preserves_physical_sources() {
+        let mut p = crate::mir6502::analysis::call_predicates::tests::program();
+        let checks = Default::default();
+        let trace = crate::mir6502::trace::Trace::disabled();
+        assert!(plan(&mut p, 0x3000, &trace, &checks).unwrap() > 0);
+        checks.validate(&p).unwrap();
+        assert_eq!(plan(&mut p, 0x3000, &trace, &checks).unwrap(), 0);
+    }
+
+    #[atari_test::case]
     fn call_predicate_abi_selection_removes_all_argument_spills() {
         let p = crate::mir6502::analysis::call_predicates::tests::program();
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let mut on = Mir6502Config::optimized();
             on.enable_small_leaf_inlining = false;
             use crate::mir6502::selection::{Driver, Family};
@@ -307,7 +349,7 @@ mod tests {
             );
         }
     }
-    #[test]
+    #[atari_test::case]
     fn call_predicate_selection_removes_word_spills_with_bounded_final_cost() {
         let p = crate::mir6502::analysis::call_predicates::tests::program();
         let mut on = Mir6502Config::optimized();
@@ -315,10 +357,7 @@ mod tests {
         on.enable_call_predicate_abi = false;
         let mut off = on.clone();
         off.enable_call_predicate_arguments = false;
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let baseline = crate::mir6502::materialize_program_with_origin_and_runtime(
                 p.clone(),
                 &off,

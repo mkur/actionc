@@ -25,9 +25,7 @@ struct Group {
     owners: Vec<usize>,
 }
 
-fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
-    let obs = Observations::collect(p, Consumer::CaptureOnly, trace);
-    let body = obs.capture_body.ok_or("pinned-or-unbound")?;
+fn body_machine(p: &MirProgram, body: RoutineId) -> Decision<MirMachineBlockId> {
     let helper = p
         .routines
         .iter()
@@ -39,11 +37,39 @@ fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
     let [MirOp::MachineBlock { id: machine, .. }] = b.ops.as_slice() else {
         return Err("body-shape");
     };
+    Ok(*machine)
+}
+
+// Check the exact inventory delta of bind_plan against the frozen input.
+// The selector owns the use, cost and physical proofs, including replay.
+pub(in crate::mir6502) fn retired_body(old: &MirProgram, new: &MirProgram) -> Option<RoutineId> {
+    let binding = crate::mir6502::runtime_contracts::selected_helper(old, MirRuntimeHelper::SArgs)?;
+    let MirRuntimeHelperTarget::Routine(body) = binding.target else {
+        return None;
+    };
+    let machine = body_machine(old, body).ok()?;
+    let helpers = old
+        .runtime_helpers
+        .iter()
+        .filter(|h| h.helper != MirRuntimeHelper::SArgs);
+    let machines = old.machine_blocks.iter().filter(|m| m.id != machine);
+    (old.routines.len() == new.routines.len() + 1
+        && old.runtime_helpers.len() == new.runtime_helpers.len() + 1
+        && old.machine_blocks.len() == new.machine_blocks.len() + 1
+        && helpers.eq(&new.runtime_helpers)
+        && machines.eq(&new.machine_blocks))
+    .then_some(body)
+}
+
+fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
+    let obs = Observations::collect(p, Consumer::CaptureOnly, trace);
+    let body = obs.capture_body.ok_or("pinned-or-unbound")?;
+    let machine = body_machine(p, body)?;
     let mut owners = vec![];
     for (index, r) in p.routines.iter().enumerate() {
         for op in r.blocks.iter().flat_map(|b| &b.ops) {
             match op {
-                MirOp::MachineBlock { id, .. } if id == machine && r.id != body => {
+                MirOp::MachineBlock { id, .. } if *id == machine && r.id != body => {
                     return Err("shared-machine");
                 }
                 MirOp::RuntimeHelper {
@@ -67,7 +93,7 @@ fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
     }
     Ok(Group {
         body,
-        machine: *machine,
+        machine,
         owners,
     })
 }
@@ -278,14 +304,14 @@ PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
 PROC Second(BYTE a CARD b BYTE c,d,e) out=a+e RETURN
 PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
 
-    #[test]
+    #[atari_test::case]
     fn sargs_bound_group_uses_only_the_selected_direct_owners() {
         let t = Trace::disabled();
         let config = Mir6502Config {
             enable_unrolled_sargs: false,
             ..Mir6502Config::optimized()
         };
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             let input = LateProgram::new(program(TWO, runtime), 0x3000);
             let map = input
                 .view()
@@ -332,7 +358,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
     }
 
     fn test_case(source: &str, count: usize) {
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             test_runtime(source, count, runtime);
         }
     }
@@ -375,13 +401,13 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         assert!(!replay(input.program(), p, &map, &config));
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_one_and_two_entries_retire_only_the_generic_body() {
         test_case(SOURCE, 1);
         test_case(TWO, 2);
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_four_loops_save_one_byte_and_five_keep_the_helper() {
         for count in [4, 5] {
             let mut source = String::from("BYTE out=$900\n");
@@ -396,7 +422,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_untracked_history_and_missing_proof_preserve_the_input() {
         let t = Trace::disabled();
         for tracked in [false, true] {
@@ -423,7 +449,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_an_interior_assembly_reference_pins_the_helper() {
         let t = Trace::disabled();
         let mut p = program(SOURCE, Runtime::Standalone);
@@ -454,7 +480,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         assert!(matches!(group(&p, &t), Err("pinned-or-unbound")));
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_a_staged_byte_read_blocks_only_direct_stores() {
         for observation in [false, true] {
             let source = if observation {
@@ -507,7 +533,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_failed_preservation_keeps_the_measured_generic_image() {
         use crate::mir6502::{
             late_cleanup::preservation::Family,
@@ -538,7 +564,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_joint_selection_and_fallback_measure_one_plan_and_recheck_observers() {
         use crate::mir6502::trace::{Mir6502Trace, TraceOptions};
         let source = "BYTE out=$900
@@ -546,7 +572,7 @@ PROC Receive(BYTE a,b,c,d,e) out=a+e RETURN
 BYTE FUNC Value() RETURN (out)
 PROC Reader() out=Value()+1 RETURN
 PROC Main() Receive(1,2,3,4,5) Reader() RETURN";
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             for blocked in [false, true] {
                 let p = if blocked {
                     let with_read = source

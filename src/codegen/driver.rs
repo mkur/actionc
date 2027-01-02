@@ -81,14 +81,11 @@ pub fn generate_profile_at_origin(
 pub(crate) fn generate_profile_with_origin_and_semir_facts(
     program: &Program,
     semir: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: Option<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
-    let origin = if origin == CODE_ORIGIN {
-        program_code_origin(program).unwrap_or(origin)
-    } else {
-        origin
-    };
+    let origin =
+        origin.unwrap_or_else(|| program_code_origin(program).unwrap_or(CODE_ORIGIN).into());
     let projection = super::semir::semir_to_cart_projection(semir)?;
     let codegen_program = if projection.record_copies.is_empty() {
         program
@@ -172,7 +169,7 @@ pub fn generate_semir_profile_at_origin_with_runtime(
 
 pub(crate) fn generate_semir_profile_at_origin(
     program: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
     if super::standalone::has_cart_runtime_extensions(program)? {
@@ -204,7 +201,7 @@ pub(super) fn generate_with_options_and_projection_facts(
     static_initializers: &ClassicStaticInitializerFacts,
     callee_reviews: &ClassicCalleeReviews,
     record_layouts: Option<&RecordLayouts>,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     segment_storage: bool,
     profile: CodegenProfile,
     runtime_target: RuntimeTarget,
@@ -234,12 +231,16 @@ pub(super) fn generate_with_options_and_requirements_with_projection_facts(
     static_initializers: &ClassicStaticInitializerFacts,
     callee_reviews: &ClassicCalleeReviews,
     record_layouts: Option<&RecordLayouts>,
-    origin: u16,
+    origin: impl Into<CodeOrigin>,
     segment_storage: bool,
     profile: CodegenProfile,
     runtime_target: RuntimeTarget,
     runtime_error: Option<&str>,
 ) -> Result<(CodegenOutput, Vec<String>), Vec<Diagnostic>> {
+    let CodeOrigin {
+        load,
+        program: origin,
+    } = origin.into();
     let storage_base = if segment_storage { origin } else { DATA_BASE };
     let record_layouts = record_layouts
         .cloned()
@@ -345,7 +346,7 @@ pub(super) fn generate_with_options_and_requirements_with_projection_facts(
         native_real_fact_suppression: 0,
         used_atari_fpp_services: BTreeSet::new(),
     };
-    generator.generate_program(program);
+    generator.generate_program(program, load);
     generator.finish_with_runtime_requirements()
 }
 
@@ -386,6 +387,8 @@ fn validate_aggregate_static_initializer_facts(
     for module in &program.modules {
         for item in &module.items {
             match item {
+                Item::Generator(generator) => diagnostics.push(Diagnostic::new(generator.span,
+                    "GENERATOR requires semantic lowering through the compiler or SemIR entry point")),
                 Item::Declaration(Decl::Var(decl)) => validate_var_decl_static_initializer_facts(
                     decl,
                     record_layouts,
@@ -421,18 +424,22 @@ fn validate_var_decl_static_initializer_facts(
     static_initializers: &ClassicStaticInitializerFacts,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if record_id_for_type(&decl.ty, record_layouts).is_none() {
-        return;
-    }
+    let aggregate = record_id_for_type(&decl.ty, record_layouts).is_some();
     for entry in &decl.entries {
-        if matches!(
-            entry
-                .initializer
-                .as_ref()
-                .map(|initializer| &initializer.kind),
-            Some(ExprKind::InitializerList(_))
-        ) && static_initializers.get(entry).is_none()
+        if decl.qualifiers.is_const_array || entry.placement.is_some() {
+            diagnostics.push(Diagnostic::new(entry.span,
+                "CONST and AT arrays require semantic lowering through the compiler or SemIR entry point"));
+            continue;
+        }
+        let Some(ExprKind::InitializerList(elements)) =
+            entry.initializer.as_ref().map(|value| &value.kind)
+        else { continue };
+        if let Some(call) = elements.iter().find(|element|
+            matches!(element.kind, InitializerElementKind::Invocation { .. }))
         {
+            diagnostics.push(Diagnostic::new(call.span,
+                "unexpanded initializer call requires semantic lowering"));
+        } else if aggregate && static_initializers.get(entry).is_none() {
             diagnostics.push(Diagnostic::new(
                 entry.span,
                 format!(
@@ -466,7 +473,7 @@ fn unprojected_type_span(program: &Program) -> Option<Span> {
     fn declaration(decl: &Decl) -> Option<Span> {
         match decl {
             Decl::Type(decl) => match &decl.definition {
-                TypeDefinition::Enum(_) | TypeDefinition::Variant(_) | TypeDefinition::Union(_) => Some(decl.span),
+                TypeDefinition::Alias(_) | TypeDefinition::Enum(_) | TypeDefinition::Variant(_) | TypeDefinition::Union(_) => Some(decl.span),
                 TypeDefinition::Record(fields) => fields.iter().find_map(variable),
             },
             Decl::Record(decl) => decl.fields.iter().find_map(variable),

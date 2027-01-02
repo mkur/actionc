@@ -191,7 +191,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         else {
             return Ok(input);
         };
-        let source = RewriteInput::new(baseline);
+        let source = RewriteInput::late(&input, trace);
         let Some((proposed, mut stats, affected)) =
             apply_traced(&source, &memory, None, trace)
         else {
@@ -206,7 +206,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
         let callees = source.summaries();
-        let proposal = RewriteInput::new(selection.program());
+        let proposal = source.trial(&selection);
         let exits_before_filter = proposal.summaries();
         // Keep the original decline reason even if a routine is restored.
         let declined_exits: BTreeSet<_> = affected.iter().copied()
@@ -226,7 +226,7 @@ pub(in crate::mir6502) fn select_costed_traced(
             (trial, proposal, cost)
         } else {
             selection = restore_proposal(&input, selection, &affected, &accepted);
-            (selection.view(), RewriteInput::new(selection.program()), None)
+            (selection.view(), source.trial(&selection), None)
         };
         let proposed = selection.program();
         if !accepted.is_empty() {
@@ -280,8 +280,8 @@ pub(in crate::mir6502) fn select_costed_traced(
 mod tests;
 
 pub(in crate::mir6502) fn replay_selected(
-    before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
+    source: &RewriteInput<'_>, selected: &MirProgram, map: &MirPhysicalMemory,
     eligible: &BTreeSet<RoutineId>, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_traced(&RewriteInput::new(before), map, Some(eligible), trace).is_some_and(|(p, _, _)| p == *selected)
+    apply_traced(source, map, Some(eligible), trace).is_some_and(|(p, _, _)| p == *selected)
 }

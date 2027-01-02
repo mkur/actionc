@@ -149,11 +149,11 @@ fn sort_caller_inventory() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn string_result_needs_a_current_write_before_either_read() {
     use crate::mir6502::runtime_contracts::{library_invocation, result_before_buffer};
     use std::sync::Arc;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut p = image("fixtures/runtime/standalone_sys_strings.act", runtime).program;
         let mut call=p.routines.iter().flat_map(|r|&r.blocks).flat_map(|b|&b.ops).find(|op| {
             matches!(op,MirOp::Call { abi,.. } if abi.library.as_ref().and_then(|b|b.kind) == Some(MirLibraryRoutine::SCompare))

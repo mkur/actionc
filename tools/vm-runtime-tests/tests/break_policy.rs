@@ -62,7 +62,7 @@ fn execute(vm: &mut CompilerVm, expected: usize) {
     panic!("failed to return at {:?}", vm.cpu().registers());
 }
 
-#[test]
+#[atari_test::case]
 fn parameter_capture_key_access_by_profile() {
     for (mode, runtime) in support::lanes() {
         for (n, params, args, value) in [
@@ -186,7 +186,7 @@ fn shared_copy_skips_descriptor_even_across_a_page() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn explicit_checks_acknowledge_before_dispatch_and_can_resume() {
     for (mode, runtime) in support::lanes().filter(|(m, _)| *m != CompileMode::Compatibility) {
         for (calls, key, expected, final_key, tests) in [
@@ -232,9 +232,9 @@ fn explicit_checks_acknowledge_before_dispatch_and_can_resume() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn check_break_preserves_the_no_event_path_and_live_values_across_callbacks() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (vector, opcode) = match runtime {
             Runtime::ActionCart => ("$4CC", "jump=$4C"),
             Runtime::Standalone => ("$A", ""),
@@ -279,7 +279,7 @@ fn check_break_preserves_the_no_event_path_and_live_values_across_callbacks() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn exiting_break_handler_observes_completed_capture_or_explicit_checkpoint() {
     for (mode, runtime) in support::lanes() {
         let legacy = mode == CompileMode::Compatibility;
@@ -335,7 +335,7 @@ fn exiting_break_handler_observes_completed_capture_or_explicit_checkpoint() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn live_overflow_is_restored_unless_the_descriptor_can_cross_8000() {
     // The path to MoveBlock keeps V live. At $7FFD the last ADC in the
     // helper increments the high byte from $7F to $80 and sets overflow.
@@ -347,7 +347,7 @@ fn live_overflow_is_restored_unless_the_descriptor_can_cross_8000() {
          RETURN
          PROC Main() Receive($910,$920,$930) RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
         let probe = compile_file(&source.0, &options.clone().with_origin(0x7f90)).unwrap();
         let offset = symbols::routine_address(&probe.source_listing(), "Receive") - 0x7f90;

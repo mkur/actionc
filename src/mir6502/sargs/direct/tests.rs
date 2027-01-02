@@ -39,7 +39,7 @@ fn id(p: &MirProgram, name: &str) -> RoutineId {
     p.routines.iter().find(|r| r.name == name).unwrap().id
 }
 
-#[test]
+#[atari_test::case]
 fn callers_include_both_roots_tail_calls_and_cycles_but_exclude_siblings() {
     let mut p = candidate(CALLS, Runtime::Standalone);
     let expected = ["First", "Second", "Tail", "Parent", "Main"].map(|name| id(&p, name));
@@ -75,7 +75,7 @@ fn callers_include_both_roots_tail_calls_and_cycles_but_exclude_siblings() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn escaped_entries_and_unknown_callbacks_refuse_the_proof() {
     let mut p = candidate(CALLS, Runtime::Standalone);
     let root = id(&p, "First");
@@ -130,7 +130,7 @@ fn load(mem: MirMem) -> MirOp {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn the_map_and_all_read_kinds_still_matter() {
     use crate::mir6502::analysis::record_bases::{SourceObject, SourceStorage};
     let p = candidate(CALLS, Runtime::Standalone);
@@ -173,9 +173,9 @@ fn the_map_and_all_read_kinds_still_matter() {
     assert_eq!(inventory(&p, &map).unwrap_err().reason, "missing-storage");
 }
 
-#[test]
+#[atari_test::case]
 fn buffer_order_is_bound_to_the_actual_provider() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let source = "CARD count=$904
             PROC Main() MoveBlock($700,$9F,3) MoveBlock($710,$A2,count) RETURN";
         let mut p = program(source, runtime);
@@ -249,7 +249,7 @@ fn store(byte: u8) -> MirOp {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn independent_reads_need_definitions_on_both_branches() {
     let mut p = candidate(CALLS, Runtime::Standalone);
     let map = layout(&p);
@@ -287,7 +287,7 @@ fn independent_reads_need_definitions_on_both_branches() {
     assert!(check(&p, &map).is_err());
 }
 
-#[test]
+#[atari_test::case]
 fn both_entries_are_checked_together_including_the_returning_caller() {
     let mut p = candidate(CALLS, Runtime::Standalone);
     let map = layout(&p);
@@ -384,7 +384,7 @@ fn practice_capture_inventory() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn the_result_must_be_supplied_and_cannot_hide_an_old_value() {
     let source = "BYTE out=$900
 PROC Receive(BYTE a,b,c,d,e) out=a+e RETURN

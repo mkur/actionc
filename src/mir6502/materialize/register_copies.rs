@@ -1,4 +1,7 @@
 //! Diagnostics and rewrites for direct byte copies through the accumulator.
+mod observations;
+pub(in crate::mir6502) use observations::Observations;
+use observations::Physical;
 use crate::mir6502::{LateProgram, PreEmission, RewriteInput};
 use super::{layout::MaterializeLayout, stats::MirPeepholeStats};
 use crate::mir6502::analysis::effects::MirFlagSet;
@@ -47,7 +50,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let Some(physical) = physical_memory_input(&original, baseline, trace) else {
             return Ok(input);
         };
-        let source = RewriteInput::new(baseline);
+        let source = RewriteInput::late(&input, trace);
         let Some((proposed, mut stats, affected)) =
             apply_traced(&source, origin, &physical, trace)
         else {
@@ -57,7 +60,9 @@ pub(in crate::mir6502) fn select_costed_traced(
             return Ok(input);
         }
         let callees = source.summaries();
-        let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+        let trial = input.proposal(proposed);
+        let proposal = source.trial(&trial);
+        let new_callees = proposal.summaries();
         // Earlier caller rewrites can already rely on a callee's incidental A
         // result. Preserve those published exit values as well as the public ABI.
         let exits_preserved = baseline.routines.iter().all(|r| {
@@ -67,7 +72,6 @@ pub(in crate::mir6502) fn select_costed_traced(
         });
         // Deferred data can move when code shrinks. Re-run all proofs from the
         // unchanged baseline using the independently emitted proposed placement.
-        let trial = input.proposal(proposed);
         let proposed = trial.program();
         let candidate = trial.view();
         let replayed = physical_memory_input(&candidate, baseline, trace)
@@ -179,7 +183,7 @@ fn apply(
 fn apply_traced(
     source: &RewriteInput<'_>,
     origin: u16,
-    physical: &MirPhysicalMemory,
+    physical: &impl Physical,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
     let baseline = source.program();
@@ -194,7 +198,7 @@ fn apply_traced(
                 if matches!(read.base, MirMem::ZeroPage(_) | MirMem::Spill { .. }) {
                     continue;
                 }
-                observable_reads.push((physical.address(r.id, &read.base), read.bytes));
+                observable_reads.push((physical.resolve(r.id, &read.base, read.bytes), read.bytes));
             }
         }
     }
@@ -225,7 +229,7 @@ fn apply_traced(
                         if layout.mem_has_absolute_backing(mem) {
                             None
                         } else {
-                            physical.address(r.id, mem)
+                            physical.resolve(r.id, mem, 1)
                         }
                     })
                 },
@@ -253,7 +257,7 @@ fn apply_traced(
                                 else {
                                     return false;
                                 };
-                                let Some(address) = physical.address(r.id, home) else {
+                                let Some(address) = physical.resolve(r.id, home, 1) else {
                                     return false;
                                 };
                                 !observable_reads.iter().any(|(start, bytes)| {
@@ -277,7 +281,7 @@ fn discover_load_stores(
     routine: &MirRoutine,
     context: &PostHomeRewriteContext<'_, '_>,
     layout: &MaterializeLayout,
-    physical: &MirPhysicalMemory,
+    physical: &impl Physical,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for block in &routine.blocks {
@@ -297,7 +301,7 @@ fn discover_load_stores(
             else {
                 continue;
             };
-            if !removable_read(src, layout) || !physical.ordinary(routine.id, src) {
+            if !removable_read(src, layout) || !physical.ordinary_byte(routine.id, src) {
                 continue;
             }
             let point = context.point(MirSite::Op {
@@ -449,13 +453,33 @@ pub(super) fn record_candidates(
     }
 }
 
-#[cfg(test)]
-#[path = "register_copies_tests.rs"]
-mod tests;
-
-pub(in crate::mir6502) fn replay_selected(
+pub(in crate::mir6502) fn recorded_replay(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     origin: u16, trace: &crate::mir6502::trace::Trace,
+) -> (bool, observations::Observations) {
+    let capture = observations::Capture::new(map);
+    let valid = apply_traced(&RewriteInput::new(before), origin, &capture, trace)
+        .is_some_and(|(p, _, _)| p == *selected);
+    (valid, capture.finish())
+}
+
+pub(in crate::mir6502) fn audit_replay(
+    before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
+    origin: u16, trace: &crate::mir6502::trace::Trace,
+) -> (bool, observations::Observations) {
+    let audit = observations::Audit { map, reads: Default::default() };
+    let valid = apply_traced(&RewriteInput::new(before), origin, &audit, trace)
+        .is_some_and(|(p, _, _)| p == *selected);
+    (valid, audit.reads.into_inner())
+}
+
+#[cfg(test)]
+#[path = "register_copies_tests.rs"]
+pub(in crate::mir6502) mod tests;
+
+pub(in crate::mir6502) fn replay_selected(
+    source: &RewriteInput<'_>, selected: &MirProgram, map: &MirPhysicalMemory,
+    origin: u16, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_traced(&RewriteInput::new(before), origin, map, trace).is_some_and(|(p, _, _)| p == *selected)
+    apply_traced(source, origin, map, trace).is_some_and(|(p, _, _)| p == *selected)
 }

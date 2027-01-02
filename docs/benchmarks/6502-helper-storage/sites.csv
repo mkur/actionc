@@ -1,0 +1,25 @@
+case,routine,calls,control,candidate
+tn-standalone,Window,mulb,unqualified operation expansion,
+tn-standalone,DrawWinFrame,mulb,unsupported source-home ABI,unsupported source-home ABI
+tn-standalone,SwapWin,mulb,unsupported source-home ABI,unsupported source-home ABI
+robot-full,M_ROOM_INDEXMARKERS_1F96CFFB,mul,unqualified operation expansion,
+robot-full,M_PLAY_RESOLVE_40607507,lsh,unqualified operation expansion,
+robot-full,M_PLAY_PLAYTICK_4F74BBA8,InvalidVariantTag InvalidVariantTag InvalidVariantTag,unsupported or stale helper invocation,unsupported or stale helper invocation
+robot-full,M_ARTWORK_SETUP_2FEE3232,mul mul mul,unqualified operation expansion,unsupported operation effects
+robot-full,M_ARTWORK_DRAWLOGO_F91BA300,mul,unqualified operation expansion,
+robot-full,M_ARTWORK_DRAWENDING_744E623C,mulb mulb,unqualified operation expansion,
+robot-full,M_ARTWORK_TITLEROBOT_A309F791,mul,unqualified operation expansion,
+robot-full,M_ARTWORK_POSE_69C640AA,InvalidVariantTag,unsupported or stale helper invocation,unsupported or stale helper invocation
+robot-full,M_MACHINE_SETUP_E8F170AF,mul,unqualified operation expansion,unsupported operation effects
+robot-full,M_MACHINE_PAINT_70070B8C,InvalidVariantTag,unsupported operation effects,unsupported operation effects
+robot-full,M_MACHINE_LOADERROR_830DF78E,udiv umod,unsupported operation effects,unsupported operation effects
+robot-full,M_AUDIO_MOVEMENT_BFCE092E,InvalidVariantTag,unsupported operation effects,unsupported operation effects
+robot-standalone,M_ROOM_INDEXMARKERS_1F96CFFB,mul,unqualified operation expansion,
+robot-standalone,M_PLAY_RESOLVE_40607507,lsh,unqualified operation expansion,
+robot-standalone,M_PLAY_PLAYTICK_4F74BBA8,InvalidVariantTag InvalidVariantTag InvalidVariantTag,unsupported or stale helper invocation,unsupported or stale helper invocation
+robot-standalone,M_ARTWORK_PREPARESPARKS_C209D6CE,mul mulb rsh,unqualified operation expansion,
+robot-standalone,M_ARTWORK_MASK_3F62C589,mul,unqualified operation expansion,
+robot-standalone,M_MACHINE_SETUP_E8F170AF,mul,unqualified operation expansion,unsupported operation effects
+robot-standalone,M_MACHINE_PAINT_70070B8C,InvalidVariantTag,unsupported operation effects,unsupported operation effects
+robot-standalone,M_MACHINE_LOADERROR_830DF78E,udiv umod,unsupported operation effects,unsupported operation effects
+robot-standalone,M_AUDIO_MOVEMENT_BFCE092E,InvalidVariantTag,unsupported operation effects,unsupported operation effects

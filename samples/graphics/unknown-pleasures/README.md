@@ -11,7 +11,7 @@ data table stays out of the editor buffer.
 [unknown-pleasures-vbxe.act](unknown-pleasures-vbxe.act) is the second renderer,
 using VBXE SR320 with quarter-scanline grayscale antialiasing.
 
-## Source overview
+## Beginner source overview
 
 The program uses ordinary `BYTE`, `CARD`, arrays, loops, and `Plot`. Its three
 short procedures separate the drawing from the screen setup. There are no
@@ -61,6 +61,21 @@ The sample uses the stock exiting error handler. In MIR6502 mode its
 `error-vector default` declaration lets `DrawColumn` keep its column and
 four local bytes in zero page across `Plot`.
 [Error-vector contract](../../../docs/ATARI_RUNTIME_ERRORS.md#error-handlers-and-zero-page-homes)
+
+## VBXE version
+
+Build the antialiased version for a VBXE FX 1.2x device from the repository root.
+
+```sh
+actionc --runtime standalone samples/graphics/unknown-pleasures/unknown-pleasures-vbxe.act
+```
+
+The [framebuffer module](../../../embedded/modules/atari/vbxe/framebuffer.act)
+opens the 320×192 display and clears it with the blitter. The renderer sets
+the grayscale palette before showing the overlay. Each trace uses a row
+pointer to draw a vertical stroke. Within a 16-row band the pointer advances
+by one stride per row. At a band boundary `Video.RowAddress` maps the next
+band and returns a fresh pointer. Press a key to return to text mode.
 
 ## Data and memory layout
 

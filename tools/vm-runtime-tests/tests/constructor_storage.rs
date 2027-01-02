@@ -1,9 +1,5 @@
 //! Constructor storage elision preserves complete returned values and effects.
-use actionc::{
-    codegen,
-    compiler::Runtime,
-    mir6502::{self, Mir6502Config},
-};
+use actionc::{codegen, compiler::Runtime};
 use actionc_vm::{CompilerVm, VmRunHooks};
 fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -14,6 +10,8 @@ mod machine;
 #[allow(dead_code)]
 #[path = "support/fixed_point.rs"]
 mod support;
+#[path = "support/pass_images.rs"]
+mod pass_images;
 struct NoHooks;
 impl VmRunHooks for NoHooks {
     type Error = String;
@@ -21,70 +19,19 @@ impl VmRunHooks for NoHooks {
         Ok(())
     }
 }
-fn compile(
-    source: &str,
-    runtime: Runtime,
-    optimized: bool,
-    enabled: bool,
-) -> codegen::CodegenOutput {
-    compile_options(source, runtime, optimized, enabled, true)
-}
-fn compile_options(
-    source: &str,
-    runtime: Runtime,
-    optimized: bool,
-    enabled: bool,
-    payload_forwarding: bool,
-) -> codegen::CodegenOutput {
-    let file = support::Source::new(source);
-    let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
-    let model = actionc::semantic::analyze_with_options(
-        &loaded.program,
-        actionc::semantic::SemanticOptions::modern(),
-    )
-    .unwrap();
-    let raw = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(
-        &loaded.program,
-        &model,
-    ));
-    let nir = if optimized {
-        actionc::nir::optimize_program(&raw).unwrap()
-    } else {
-        raw
-    };
-    let mut config = if optimized {
-        Mir6502Config::optimized()
-    } else {
-        Mir6502Config::default()
-    };
-    config.enable_constructor_store_elision = enabled;
-    config.enable_constructor_payload_forwarding = payload_forwarding;
-    mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime).unwrap()
-}
-
-#[test]
+#[atari_test::case]
 fn constructor_payload_loads_preserve_mixed_bytes_and_words() {
     let source = "TYPE Choice=VARIANT [EMPTY FOUND [BYTE first CARD second]]\nChoice result\nChoice FUNC Make(CARD n BYTE flag)\nBYTE POINTER saved\nsaved=BYTE POINTER(n)\nIF n=0 THEN RETURN(Choice.EMPTY) FI\nRETURN(Choice.FOUND(flag,CARD(saved)))\nPROC Run(CARD n BYTE flag)\nresult=Make(n,flag)\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
-            let before = compile_options(source, runtime, optimized, true, false);
-            let after = compile_options(source, runtime, optimized, true, true);
+            let images = pass_images::compare(source, runtime, optimized, 0x3000, |config| {
+                config.enable_constructor_payload_forwarding = false;
+            });
             assert!(
-                after.bytes.len() < before.bytes.len(),
+                images.after.bytes.len() < images.before.bytes.len(),
                 "{runtime:?}, optimized={optimized}"
             );
-            let crlf = compile_options(
-                &source.replace('\n', "\r\n"),
-                runtime,
-                optimized,
-                true,
-                true,
-            );
-            assert_eq!(
-                codegen::format_load_file(&after),
-                codegen::format_load_file(&crlf)
-            );
-            for output in [before, after] {
+            for output in images.outputs() {
                 let mut vm = load(&output, runtime);
                 for (n, flag) in [(0x12FFu16, 0x7B), (0, 0xFF), (0xAB00, 0x81), (0xFFFF, 0)] {
                     let result = storage(&output, "result");
@@ -132,7 +79,7 @@ fn load(output: &codegen::CodegenOutput, runtime: Runtime) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn constructor_storage_preserves_complete_images_at_size_boundaries() {
     for (definition, constructed, payload) in [
         (
@@ -164,30 +111,26 @@ fn constructor_storage_preserves_complete_images_at_size_boundaries() {
         let source = format!(
             "{definition}\nChoice result\nChoice FUNC Make(CARD n)\nIF n=0 THEN RETURN(Choice.EMPTY) FI\nRETURN({constructed})\nPROC Run(CARD n)\nresult=Make(n)\nRETURN\nPROC Main()\nRETURN\n"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for optimized in [false, true] {
-                let off = compile(&source, runtime, optimized, false);
-                let on = compile(&source, runtime, optimized, true);
+                let images = pass_images::compare(&source, runtime, optimized, 0x3000, |config| {
+                    config.enable_constructor_store_elision = false;
+                });
                 if payload.len() < 8 {
                     assert!(
-                        on.bytes.len() < off.bytes.len(),
+                        images.after.bytes.len() < images.before.bytes.len(),
                         "{definition}: {runtime:?} {optimized}: {} -> {}",
-                        off.bytes.len(),
-                        on.bytes.len()
+                        images.before.bytes.len(),
+                        images.after.bytes.len()
                     );
                 } else {
                     assert_eq!(
-                        codegen::format_load_file(&off),
-                        codegen::format_load_file(&on),
+                        codegen::format_load_file(&images.before),
+                        codegen::format_load_file(&images.after),
                         "larger copies retain the fallback"
                     );
                 }
-                let crlf = compile(&source.replace('\n', "\r\n"), runtime, optimized, true);
-                assert_eq!(
-                    codegen::format_load_file(&on),
-                    codegen::format_load_file(&crlf)
-                );
-                for output in [off, on] {
+                for output in images.outputs() {
                     let mut vm = load(&output, runtime);
                     for populated in [true, false, true, false] {
                         let result = storage(&output, "result");
@@ -215,14 +158,16 @@ fn constructor_storage_preserves_complete_images_at_size_boundaries() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn constructor_storage_keeps_effectful_payload_order_and_reentry() {
     let source = "TYPE Choice=VARIANT [EMPTY FOUND [BYTE a,b]]\nChoice result\nBYTE value,calls,depth\nPROC POINTER callback()\nBYTE FUNC Change()\ncalls==+1\nvalue=99\nIF depth=0 THEN\ndepth=1\ncallback()\ndepth=0\nFI\nRETURN(7)\nChoice FUNC Make()\nRETURN(Choice.FOUND(value,Change()))\nPROC Run()\nresult=Make()\nRETURN\nPROC Main()\ncallback=Run\nvalue=42\nRun()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let mut expected = None;
-            for enabled in [false, true] {
-                let output = compile(source, runtime, optimized, enabled);
+            let images = pass_images::compare(source, runtime, optimized, 0x3000, |config| {
+                config.enable_constructor_store_elision = false;
+            });
+            for output in images.outputs() {
                 let mut vm = load(&output, runtime);
                 vm = machine::call(vm, &mut NoHooks, routine(&output, "Main"), &[]);
                 assert_eq!(vm.bus().ram().read(storage(&output, "calls")), 2);

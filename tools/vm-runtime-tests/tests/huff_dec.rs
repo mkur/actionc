@@ -277,7 +277,7 @@ fn huff_dec_mir6502_cart_matches_complete_c_state() {
     check_huff_dec(CompileMode::Mir6502, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn huff_dec_mir6502_standalone_matches_complete_c_state() {
     check_huff_dec(CompileMode::Mir6502, Runtime::Standalone);
 }
@@ -287,7 +287,7 @@ fn huff_dec_classic_cart_matches_complete_c_state() {
     check_huff_dec(CompileMode::Optimized, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn huff_dec_classic_standalone_matches_complete_c_state() {
     check_huff_dec(CompileMode::Optimized, Runtime::Standalone);
 }

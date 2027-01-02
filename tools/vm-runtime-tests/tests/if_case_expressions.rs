@@ -1,7 +1,7 @@
 #[path = "support/variant_values.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn if_case_sample_print_values_match_the_documented_results() {
     let sample = include_str!("../../../samples/if-case-expressions.act");
     let source = sample
@@ -16,7 +16,7 @@ fn if_case_sample_print_values_match_the_documented_results() {
     support::check(&source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn selections_preserve_destination_capture_constructor_arguments_and_loop_effects() {
     let source = r#"
 TYPE Pair=VARIANT [NONE BOTH [BYTE left,right]]
@@ -83,10 +83,9 @@ PROC Main()
   DO OD
 RETURN
 "#;
-    // Classic FOR currently requires a constant STEP. Keep the same effectful
-    // start/end expressions there, and exercise repeated STEP selection in MIR.
+    // Both bounds run once. Only the MIR runtime STEP adds three Mark(1) calls.
     let trace = [
-        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 2, 2, 2, 1, 2,
+        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 1, 2,
     ];
     let mut expected = vec![0xCC; 0x500];
     expected[..9].copy_from_slice(&[7, 25, 23, 71, 30, 0, 1, 2, 2]);
@@ -99,14 +98,14 @@ RETURN
         &expected,
     );
     let trace = [
-        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 1, 2, 1, 2, 1, 2, 1, 2,
+        3, 1, 7, 3, 2, 5, 0, 11, 1, 1, 12, 40, 2, 31, 30, 1, 0, 2, 1, 1, 1, 1, 2,
     ];
     expected[0x80..0x80 + trace.len()].copy_from_slice(&trace);
     expected[0x3E] = trace.len() as u8;
     support::check_mir_semir(&semir(source), &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn nested_selections_preserve_full_width_boundaries_across_calls() {
     let program = semir(
         r#"
@@ -143,7 +142,7 @@ RETURN
     support::check_semir(&program, &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn if_values_execute_only_selected_results_and_preserve_surrounding_values() {
     let source = r#"
 BYTE ARRAY out=$600
@@ -201,7 +200,7 @@ fn semir(source: &str) -> actionc::semantic::ir::SemProgram {
     actionc::semantic::ir::lower_program(&ast, &model)
 }
 
-#[test]
+#[atari_test::case]
 fn if_values_preserve_volatile_read_order_and_discarded_result_effects() {
     let program = semir(
         r#"
@@ -251,7 +250,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn if_value_joins_preserve_wide_signed_and_unsigned_results() {
     let program = semir(
         r#"
@@ -282,7 +281,7 @@ RETURN
     support::check_semir(&program, &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn case_values_capture_selectors_and_preserve_ordered_guards_and_surrounding_calls() {
     let source = r#"
 BYTE ARRAY out=$600,trace=$680
@@ -376,7 +375,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn case_results_keep_value_operator_semantics_and_repeat_at_runtime_consumer_sites() {
     let source = r#"
 BYTE ARRAY out=$600
@@ -438,7 +437,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn case_values_preserve_enum_fallback_signed_ranges_and_outer_conversions() {
     let source = r#"
 TYPE E=ENUM [FIRST=17 LAST=255]
@@ -482,7 +481,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn case_values_read_volatile_selectors_once_even_after_mutating_guards() {
     let program = semir(
         r#"
@@ -543,7 +542,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn case_values_preserve_wide_labels_ranges_and_joins() {
     let program = semir(
         r#"
@@ -585,7 +584,7 @@ RETURN
     support::check_semir(&program, &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn if_values_preserve_enum_identity_signed_values_and_outer_narrowing() {
     let source = r#"
 TYPE E=ENUM [FIRST=17 LAST=255]
@@ -618,7 +617,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn variant_case_values_capture_once_and_keep_binders_across_mutating_guards_and_results() {
     let source = r#"
 TYPE MaybeByte=VARIANT [NONE SOME [BYTE value]]
@@ -693,7 +692,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn nested_variant_case_values_preserve_aggregate_binders_and_open_generic_constructors() {
     let source = r#"
 TYPE Payload=[BYTE value]
@@ -747,7 +746,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn variant_case_values_repeat_in_loops_indexes_and_guards_with_value_context_results() {
     let source = r#"
 TYPE V=VARIANT [NONE SOME [BYTE value]]
@@ -812,7 +811,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn invalid_variant_case_value_tags_fault_before_guards_results_and_user_else() {
     for tag in [0, 3, 255] {
         for arms in [
@@ -849,7 +848,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn nested_variant_case_values_validate_active_payloads_before_matching() {
     for (outer_tag, inner_tag, fault) in
         [(2, 0, true), (2, 3, true), (2, 1, false), (1, 255, false)]
@@ -889,7 +888,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn variant_case_values_preserve_volatile_constructor_reads_and_discarded_results() {
     let program = semir(
         r#"
@@ -951,7 +950,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn variant_case_expression_copies_allocate_scratch_without_statement_copies() {
     let source = r#"
 TYPE Payload=[BYTE value]
@@ -986,7 +985,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn variant_case_values_join_wide_payloads_and_keep_selected_faults_terminal() {
     let program = semir(
         r#"
@@ -1028,7 +1027,7 @@ RETURN
     support::check_with_error_code(source, &expected, Some(101));
 }
 
-#[test]
+#[atari_test::case]
 fn wide_case_captures_each_volatile_byte_once_before_mutating_guard() {
     let program = semir(r#"
 VOLATILE LONGCARD input=$610,selected=$620,unused=$630

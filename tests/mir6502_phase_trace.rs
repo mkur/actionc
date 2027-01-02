@@ -15,13 +15,204 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
+fn standalone_sargs_checks_the_current_assembly_review_and_its_reads() {
+    let leaf = ";@actionc reviewed-6502 7862b9362f71c385
+;@actionc reads-only none
+;@actionc writes-only none
+PROC Scale=*()
+ASM OPAQUE
+  asl a
+  asl a
+  asl a
+  asl a
+  tax
+  rts
+ENDASM";
+    let check = |body: &str, setup: &str, config: &Mir6502Config, form: &str, reason: &str| {
+        let input = nir(&format!(
+            "BYTE result=$600 CARD target=$610
+             {body}
+             PROC Receive(BYTE a,b,c,d,e) result=a+e RETURN
+             PROC Main() Receive(1,2,3,4,5) {setup} Scale() RETURN"
+        ));
+        let mut trace = Mir6502Trace::default();
+        let image = mir6502::generate_output_with_trace(
+            &input,
+            0x3000,
+            config,
+            Runtime::Standalone,
+            &mut trace,
+        )
+        .unwrap();
+        let events = trace.events();
+        let event = |kind| &events.iter().find(|e| e.kind == kind).unwrap().data;
+        assert_eq!(event("sargs-final")["form"], form);
+        assert_eq!(
+            image
+                .map
+                .runtime_bindings
+                .iter()
+                .any(|b| b.helper == "SArgs"),
+            form == "generic"
+        );
+        assert_eq!(event("sargs-machine")["name"], "Scale");
+        assert_eq!(event("sargs-link")["outcome"], reason);
+        if *config == Mir6502Config::optimized() {
+            let work = &trace.manifest()["work"];
+            assert_eq!(work["plan_layout_solves"], 1);
+            assert_eq!(work["byte_encodings"], 1);
+        }
+    };
+    let run = |body: &str, setup: &str, form: &str, reason: &str| {
+        check(body, setup, &Mir6502Config::optimized(), form, reason)
+    };
+    run(leaf, "", "direct", "accepted");
+    let bare = &leaf[leaf.find("PROC Scale").unwrap()..];
+    run(bare, "", "generic", "opaque-machine");
+    let reads = |range| leaf.replacen("none", range, 1);
+    run(&reads("$A2"), "", "unrolled", "accepted");
+    run(&reads("$81-$82"), "", "generic", "machine-or-buffer");
+    run(&reads("$01FA"), "", "generic", "unbounded-or-stack-read");
+    run(
+        &leaf.replace("reads-only none", "abi-inputs-only"),
+        "",
+        "generic",
+        "unknown-machine-reads",
+    );
+    // The initial ZP scan already rejects stale bodies. Use the ordinary
+    // standalone path to exercise the selector's own identity check.
+    check(
+        &leaf.replace("asl a", "lsr a"),
+        "",
+        &Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        },
+        "generic",
+        "stale-machine-review",
+    );
+    run(leaf, "target=@Scale", "generic", "alternate-entry");
+}
+
+#[atari_test::case]
+fn standalone_default_schedules_only_eligible_balanced_requests() {
+    use actionc::compiler::OptimizationGoal;
+
+    if option_env!("ACTIONC_MIR6502_SELECTION").is_some()
+        || option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") == Some("1")
+    {
+        return;
+    }
+    let input = nir(
+        "BYTE src=$600,dst=$601
+         PROC Store(BYTE value) dst=value+1 RETURN
+         PROC Main() Store(src) RETURN",
+    );
+    let check = |program: &actionc::nir::NirProgram, config: &Mir6502Config, expected: &str| {
+        let mut trace = Mir6502Trace::default();
+        mir6502::generate_output_with_trace(program, 0x3000, config, Runtime::Standalone, &mut trace)
+            .unwrap();
+        let manifest = trace.manifest();
+        assert_eq!(manifest["selection_policy"], expected);
+        let work = &manifest["work"];
+        if expected == "CalleeFirst" {
+            assert_eq!(work["materializations"], 1);
+            assert_eq!(work["zp_verified_images"], 1);
+            assert!(work["routines_lowered"].as_u64().unwrap() > 0);
+            assert_eq!(work["callee_first_publications"], work["routines_lowered"]);
+        } else {
+            assert!(work["callee_first_publications"].is_null());
+        }
+    };
+    let mut config = Mir6502Config::optimized();
+    check(&input, &config, "CalleeFirst");
+    check(&nir("PROC Main() RETURN"), &config, "Established");
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Speed] {
+        config.optimization_goal = goal;
+        check(&input, &config, "Established");
+    }
+    config.optimization_goal = OptimizationGoal::Balanced;
+    config.enable_small_leaf_inlining = false;
+    check(&input, &config, "Established");
+}
+
+#[atari_test::case]
+fn standalone_work_is_independent_of_trace_detail() {
+    let input = nir(
+        "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",
+    );
+    let config = Mir6502Config::optimized();
+    let runtime = Runtime::Standalone;
+    let ordinary =
+        mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime).unwrap();
+    let mut previous = None;
+    for (routines, max_bytes) in [
+        (vec![], 32 << 20),
+        (vec!["r0".into()], 32 << 20),
+        (vec![], 0),
+    ] {
+        let mut trace = Mir6502Trace::new(TraceOptions {
+            routines,
+            max_bytes,
+            ..TraceOptions::default()
+        });
+        let output =
+            mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut trace)
+                .unwrap();
+        assert_eq!(ordinary, output);
+        let manifest = trace.manifest();
+        let work = &manifest["work"];
+        if let Some(expected) = previous.replace(work.clone()) {
+            assert_eq!(expected, *work);
+        }
+        let count = |key: &str| work[key].as_u64().unwrap_or_default();
+        assert!(count("materializations") > 0);
+        assert_eq!(count("form_selection_passes"), count("materializations"));
+        assert_eq!(
+            count("routines_lowered"),
+            count("prefix_hits") + count("prefix_executions")
+        );
+        assert_eq!(count("byte_encodings"), count("emission_invocations"));
+        if count("plan_layout_solves") != 0 {
+            assert_eq!(count("plan_form_passes"), count("plan_layout_solves"));
+            assert!(count("plan_layout_iterations") >= count("plan_layout_solves"));
+            assert_eq!(count("sizing_walks") + count("layout_solves"), 0);
+        } else {
+            assert_eq!(count("layout_solves"), count("emission_invocations"));
+            assert!(count("layout_iterations") >= count("layout_solves"));
+        }
+        assert_eq!(count("sizing_walks"), count("inner_emission_probes"));
+        assert!(count("code_regions_visited") > 0);
+        let events = trace.events();
+        if max_bytes == 0 {
+            assert_eq!(manifest["status"], "truncated");
+            assert!(events.is_empty());
+            continue;
+        }
+        assert_eq!(manifest["status"], "complete");
+        let mut regions = 0;
+        for event in events.iter().filter(|e| e.kind == "work") {
+            if let Some(n) = event.data["regions"].as_u64() {
+                regions += n;
+                assert!(events.iter().any(|e| {
+                    e.attempt == event.attempt
+                        && e.kind == "attempt-start"
+                        && e.data["stage"] == "emission"
+                }));
+            }
+        }
+        assert_eq!(regions, count("code_regions_visited"));
+    }
+}
+
+#[atari_test::case]
 fn traced_generation_preserves_artifacts_and_captures_the_actual_final_mir() {
     let source =
         include_str!("../fixtures/runtime/checked_pointer_ranges.act").replace("\r\n", "\n");
     for source in [source.clone(), source.replace('\n', "\r\n")] {
         let input = nir(&source);
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut trace = Mir6502Trace::default();
             let mut final_mirs = Vec::new();
             for enabled in [false, true] {
@@ -142,15 +333,27 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
     assert!(full.manifest()["final_snapshot"].is_null());
 }
 
-#[test]
+// These tests inspect the costs and decisions of linked trials. The standard
+// standalone -O2 scheduler makes those decisions before lowering.
+fn linked_trial_config(runtime: Runtime) -> Mir6502Config {
+    Mir6502Config {
+        enable_placement_consolidation: runtime != Runtime::Standalone,
+        ..Mir6502Config::optimized()
+    }
+}
+
+#[atari_test::case]
 fn shared_measurements_count_real_emissions_and_preserve_selection() {
     let source = include_str!("../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
     for (runtime, text) in [
         (Runtime::ActionCart, source.clone()),
         (Runtime::Standalone, source.replace('\n', "\r\n")),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let input = nir(&text);
-        let config = Mir6502Config::optimized();
+        let config = linked_trial_config(runtime);
         let plain =
             mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
                 .unwrap();
@@ -195,13 +398,22 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
             if let Some(decision) = events.iter().find(|e| {
                 e.attempt == attempt && e.kind == "selection" && e.data["outcome"] == "accepted"
             }) {
-                // The selected input arrives measured. Emit the intact proposal
-                // once and rebuild both physical views from their own references.
-                let count = emissions
-                    .iter()
-                    .filter(|(id, _)| start < *id && *id < decision.id)
-                    .count();
-                assert_eq!(count, 1);
+                // The selected input arrives measured. Pricing the proposal
+                // can reuse a linked plan without solving the layout again.
+                let count = |site: &str| {
+                    events
+                        .iter()
+                        .filter(|e| {
+                            start < e.id && e.id < decision.id
+                                && e.kind == "work" && e.data["site"] == site
+                        })
+                        .count()
+                };
+                assert_eq!(count("layout_solves") + count("selector_plan_measurements"), 1);
+                assert_eq!(
+                    count("layout_solves") + count("plan_layout_solves") + count("plan_reuses"),
+                    1
+                );
                 compared += 1;
             }
         }
@@ -523,7 +735,7 @@ mod cli {
     fn manifest(path: &Path) -> Value {
         serde_json::from_slice(&fs::read(path.join("manifest.json")).unwrap()).unwrap()
     }
-    #[test]
+    #[atari_test::case]
     fn size_goal_publishes_the_same_outlined_artifact_with_filtered_and_truncated_traces() {
         use actionc::compiler::{OptimizationGoal, Runtime};
         use actionc::mir6502::{self, Mir6502Config};
@@ -539,7 +751,7 @@ mod cli {
             optimization_goal: OptimizationGoal::Size,
             ..Mir6502Config::optimized()
         };
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let expected = mir6502::generate_output_with_config_and_runtime(
                 &super::nir(source), 0x3000, &config, runtime,
             ).unwrap();
@@ -742,7 +954,7 @@ fn selected_artifact_ranges_and_homes_follow_acceptance_and_rollback() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
     let input = nir("BYTE ARRAY flags(8192)=$8000
          CARD first=$0600, stride=$0602, k=$E4
@@ -750,7 +962,7 @@ fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
            k=first
            WHILE k<=8191 DO flags(k)=0 k==+stride OD
          RETURN");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |enabled, peepholes| {
             let config = Mir6502Config {
                 enable_loop_layout: enabled,
@@ -818,11 +1030,11 @@ fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn register_reuse_reports_replayed_and_selected_sites_separately() {
     let source = include_str!("../fixtures/runtime/register_value_reuse.act").replace("\r\n", "\n");
     let input = nir(&source);
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_register_value_reuse: true,
             enable_late_spill_pruning: true,
@@ -867,7 +1079,7 @@ fn register_reuse_reports_replayed_and_selected_sites_separately() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn no_indexed_candidates_add_no_compiler_work() {
     let input = nir("BYTE n=$0600\nPROC Main() n==+1 RETURN");
     let run = |on| {
@@ -895,7 +1107,7 @@ fn no_indexed_candidates_add_no_compiler_work() {
     assert_eq!(run(false), run(true));
 }
 
-#[test]
+#[atari_test::case]
 fn mixed_outline_trace_keeps_each_operation_and_assigns_the_call_only_once() {
     let source = include_str!("fixtures/outline_mixed.act");
     check_mixed_outline_trace(source);
@@ -920,7 +1132,7 @@ fn check_mixed_outline_trace(source: &str) {
         optimization_goal: actionc::compiler::OptimizationGoal::Size,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let expected =
             mir6502::generate_output_with_config_and_runtime(&n, 0x2c00, &cfg, runtime).unwrap();
         let copy = expected
@@ -999,7 +1211,7 @@ fn check_mixed_outline_trace(source: &str) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_sharing_prices_explicit_jumps_and_eight_six_byte_copies() {
     let repeated = (0..8)
         .map(|n| format!("toByte=fromByte out={n} "))
@@ -1072,7 +1284,7 @@ fn bounded_sharing_prices_explicit_jumps_and_eight_six_byte_copies() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn scalar_windows_stop_after_sixteen_whole_operations() {
     let cfg = Mir6502Config {
         optimization_goal: actionc::compiler::OptimizationGoal::Size,
@@ -1119,14 +1331,14 @@ fn scalar_windows_stop_after_sixteen_whole_operations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn leaf_loop_selection_precedes_publication_in_each_checked_attempt() {
     let source = include_str!("../fixtures/runtime/leaf_loop_callers.act").replace("\r\n", "\n");
     let config = Mir6502Config {
         enable_small_leaf_inlining: false,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut trace = Mir6502Trace::default();
         let mut image = None;
         for text in [source.clone(), source.replace('\n', "\r\n")] {
@@ -1182,7 +1394,7 @@ fn leaf_loop_selection_precedes_publication_in_each_checked_attempt() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
     let source = "TYPE Color=ENUM [Red=3 Blue=9]
         BYTE raw=$0600,result=$0601
@@ -1192,8 +1404,8 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
         PROC Main()
           IF Pick(raw)=Color.Red THEN result=5 FI
         RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let config = Mir6502Config::optimized();
+    for runtime in atari_test::runtimes!(Runtime) {
+        let config = linked_trial_config(runtime);
         let mut reference = None;
         for text in [source.to_owned(), source.replace('\n', "\r\n")] {
             let input = nir(&text);
@@ -1227,18 +1439,27 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
                     .filter(move |e| e.kind == kind && e.attempt == expansion.attempt)
             };
             let costs: Vec<_> = related("inline-path-cost").collect();
-            assert_eq!(costs.len(), 2);
+            // The trace includes the two unaffected returns as well as both
+            // exits from the expanded site.
+            assert_eq!(costs.iter().filter(|e| e.data["sites"] == 1).count(), 2);
+            assert_eq!(costs.iter().filter(|e| e.data["sites"] == 0).count(), 2);
             for cost in costs {
                 let d = &cost.data;
-                assert_eq!(d["required"], 4);
-                assert!(d["saved"].as_i64().unwrap() >= 4);
+                let required = 4 * d["sites"].as_i64().unwrap();
+                assert_eq!(d["required"], required);
+                assert_eq!(d["penalty"], 0);
+                assert_eq!(d["proof"], "independent");
+                assert!(d["saved"].as_i64().unwrap() >= required);
+                assert_eq!(d["saved"], d["independent"]);
                 assert_eq!(
-                    d["old_min"].as_i64().unwrap()
-                        - d["new_max"].as_i64().unwrap()
-                        - d["penalty"].as_i64().unwrap(),
-                    d["saved"].as_i64().unwrap()
+                    d["old_min"].as_i64().unwrap() - d["new_max"].as_i64().unwrap(),
+                    d["independent"].as_i64().unwrap()
                 );
             }
+            assert_eq!(
+                related("inline-layout").next().unwrap().data["branch_timing"],
+                "untaken-2-taken-3"
+            );
             assert_eq!(related("inline-layout").count(), 1);
             assert_eq!(
                 related("inline-selection").next().unwrap().data["outcome"],
@@ -1249,13 +1470,13 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
     use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
     let input = nir("BYTE raw=$600,result=$601
         INLINE BYTE FUNC Pick(BYTE x) RETURN(x=3 OR x=9)
         PROC Main() IF Pick(raw)>0 THEN result=5 FI RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (inlining, peepholes, boolean, goal) in [
             (false, true, true, Balanced),
             (true, false, true, Balanced),
@@ -1269,7 +1490,7 @@ fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
                 enable_peepholes: peepholes,
                 enable_boolean_returns: boolean,
                 optimization_goal: goal,
-                ..Mir6502Config::optimized()
+                ..linked_trial_config(runtime)
             };
             let mut session = Mir6502Trace::default();
             let output =
@@ -1309,7 +1530,7 @@ fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn disabling_peepholes_preserves_the_original_zero_test_before_emission() {
     // In this diagnostic configuration the backend leaves simple BoolValue
     // tests abstract. Check the same boundary as the branch fusion unit test.
@@ -1317,7 +1538,7 @@ fn disabling_peepholes_preserves_the_original_zero_test_before_emission() {
         "BYTE raw,result INLINE BYTE FUNC Pick(BYTE x) RETURN(x=3 OR x=9)
         PROC Main() IF Pick(raw)#0 THEN result=5 FI RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let run = |inline| {
             let config = Mir6502Config {
                 enable_peepholes: false,

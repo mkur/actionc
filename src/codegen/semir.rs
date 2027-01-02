@@ -308,6 +308,7 @@ impl SemIrAstLowerer<'_> {
         Program {
             modules,
             source_kind: SourceUnitKind::Legacy,
+            first_pipeline: None,
             origin: program.origin.as_ref().map(|origin| OrgDirective {
                 address: Expr {
                     kind: ExprKind::Number(NumberLiteral {
@@ -363,6 +364,7 @@ impl SemIrAstLowerer<'_> {
                 ty: self.type_ref(ty),
                 storage: VarStorage::Plain,
                 entries: vec![DeclEntry {
+                    placement: None,
                     dimensions: Vec::new(),
                     name: RECORD_COPY_TEMP.to_string(),
                     size: None,
@@ -493,6 +495,7 @@ impl SemIrAstLowerer<'_> {
         Some(Decl::Var(VarDecl {
             visibility: Visibility::Private,
             qualifiers: VarQualifiers {
+                is_const_array: false,
                 is_own: first.purpose == crate::semantic::ir::SemDeclarationPurpose::Own,
                 is_volatile: decls.iter().any(|decl| decl.symbol.is_volatile),
             },
@@ -510,6 +513,7 @@ impl SemIrAstLowerer<'_> {
                         _ => None,
                     };
                     DeclEntry {
+                        placement: None,
                         dimensions: Vec::new(),
                         name: self.symbol_name(&decl.symbol),
                         size: match &decl.storage {
@@ -536,7 +540,11 @@ impl SemIrAstLowerer<'_> {
     }
 
     fn project_static_initializer(&mut self, declaration: &SemDeclaration) {
-        if !declaration.ty.value.is_record() && !declaration.ty.value.is_pointer()
+        let placed = match declaration.storage {
+            SemDeclarationStorage::Array { placed_image: true, fixed_address, .. } => fixed_address,
+            _ => None,
+        };
+        if placed.is_none() && !declaration.ty.value.is_record() && !declaration.ty.value.is_pointer()
             && !declaration.ty.value.as_scalar().is_some_and(|ty| ty.width_bytes() == 4)
             && !matches!(&declaration.storage, SemDeclarationStorage::Array { array_type, .. } if array_type.shape().rank() > 1) {
             return;
@@ -610,6 +618,10 @@ impl SemIrAstLowerer<'_> {
             StorageInit::Byte(0),
             usize::try_from(plan.initialized_extent.saturating_sub(cursor)).unwrap_or(usize::MAX),
         ));
+        if let Some(base) = placed {
+            self.static_initializers.placed.push((self.symbol_name(&declaration.symbol), base, initializers));
+            return;
+        }
         self.static_initializers.insert(
             declaration.span,
             ClassicStaticInitializer {
@@ -652,6 +664,7 @@ impl SemIrAstLowerer<'_> {
         locals.append(&mut self.case_captures);
         self.native_real_scope = previous_native_real_scope;
         Some(Routine {
+            parameters: Vec::new(),
             inline: routine.inline,
             visibility: Visibility::Private,
             is_external: routine.is_external,
@@ -719,6 +732,7 @@ impl SemIrAstLowerer<'_> {
                 SemParamStorage::Array => VarStorage::Array,
             },
             entries: vec![DeclEntry {
+                placement: None,
                 dimensions: Vec::new(),
                 name: self.symbol_name(&param.symbol),
                 size: None,
@@ -749,6 +763,7 @@ impl SemIrAstLowerer<'_> {
                     ty: self.type_ref(&field.ty.value),
                     storage,
                     entries: vec![DeclEntry {
+                        placement: None,
                         dimensions: Vec::new(),
                         name: field.name.clone(),
                         size,
@@ -1000,6 +1015,10 @@ impl SemIrAstLowerer<'_> {
 
     fn expr_inner(&mut self, expr: &SemExpr) -> Option<Expr> {
         let kind = match &expr.kind {
+            SemExprKind::Prepared { .. } => {
+                self.unsupported(expr.span, "typed error propagation requires modern Atari MIR6502");
+                return None;
+            }
             SemExprKind::IfValue(selection) => return self.if_value(selection, &expr.ty, expr.span),
             SemExprKind::CaseValue(selection) => return self.case_value(selection, &expr.ty, expr.span),
             SemExprKind::Missing => ExprKind::Missing,
@@ -1177,8 +1196,11 @@ impl SemIrAstLowerer<'_> {
     }
 
     fn call_stmt_expr(&mut self, call: &SemCall) -> Option<Expr> {
+        // Bare machine defines use the indirect statement form too. Keep
+        // typed pointer calls as calls even when there are no arguments.
         if call.args.is_empty() && call.preparation.is_empty() && call.aggregate_result.is_none()
             && let SemCallable::Indirect { target, .. } = &call.callee
+            && target.ty.as_callable_pointer().is_none()
             && let Some(name) = self.bare_call_stmt_name(target)
         {
             let kind = ExprKind::Name(name);
@@ -1750,6 +1772,7 @@ fn consider_record_copy_temp(stmt: &SemStmt, largest: &mut Option<(u32, ValueTyp
 fn native_real_hidden_declarations(count: usize, span: Span) -> Vec<Decl> {
     let real_entries = (0..count)
         .map(|index| DeclEntry {
+            placement: None,
             dimensions: Vec::new(),
             name: real_temp_name(index),
             size: None,
@@ -1790,6 +1813,7 @@ fn hidden_scalar_decl(ty: FundType, names: Vec<&str>, span: Span) -> Decl {
         entries: names
             .into_iter()
             .map(|name| DeclEntry {
+                placement: None,
                 dimensions: Vec::new(),
                 name: name.to_string(),
                 size: None,
@@ -1883,6 +1907,8 @@ fn stmt_uses_native_real(stmt: &SemStmt) -> bool {
 fn expr_uses_native_real(expr: &SemExpr) -> bool {
     expr.ty.is_real()
         || match &expr.kind {
+            SemExprKind::Prepared { statements, value } => statements.iter().any(stmt_uses_native_real)
+                || expr_uses_native_real(value),
             SemExprKind::IfValue(selection) => selection.expressions().any(expr_uses_native_real),
             SemExprKind::CaseValue(selection) => selection.expressions().any(expr_uses_native_real)
                 || selection.statement_lists().flatten().any(stmt_uses_native_real),
@@ -1998,6 +2024,8 @@ fn stmt_expr_node_count(stmt: &SemStmt) -> usize {
 
 fn expr_node_count(expr: &SemExpr) -> usize {
     1 + match &expr.kind {
+        SemExprKind::Prepared { statements, value } => statements.iter().map(stmt_expr_node_count).sum::<usize>()
+            + expr_node_count(value),
         SemExprKind::IfValue(selection) => selection.expressions().map(expr_node_count).sum(),
         SemExprKind::CaseValue(selection) => selection.expressions().map(expr_node_count).sum::<usize>()
             + selection.statement_lists().flatten().map(stmt_expr_node_count).sum::<usize>(),
@@ -2098,7 +2126,7 @@ fn is_var_declaration(decl: &SemDeclaration) -> bool {
 
 fn expr_text(kind: &ExprKind) -> String {
     match kind {
-        ExprKind::Selection(_) => unreachable!("source selection cannot reach classic projection"),
+        ExprKind::Check { .. } | ExprKind::Selection(_) => unreachable!("source selection cannot reach classic projection"),
         ExprKind::Prepared { value, .. } => value.text.clone(),
         ExprKind::Missing => String::new(),
         ExprKind::Raw => String::new(),
@@ -2111,6 +2139,8 @@ fn expr_text(kind: &ExprKind) -> String {
                 .join(" ")
         ),
         ExprKind::CurrentLocation => "*".to_string(),
+        ExprKind::ContextualMember(_) => unreachable!("member resolved in semantic analysis"),
+        ExprKind::RoutineInstance { .. } => unreachable!("routine instances resolve before projection"),
         ExprKind::TypeRef(ty) => type_ref_text(ty),
         ExprKind::Number(NumberLiteral { text, .. }) => text.clone(),
         ExprKind::CString(bytes) => format!("c{bytes:?}"),
@@ -2584,6 +2614,23 @@ mod tests {
         .unwrap();
 
         assert_eq!(semir_output.bytes, ast_output.bytes);
+    }
+
+    #[test]
+    fn semir_codegen_preserves_zero_argument_procedure_pointer_calls() {
+        let (program, semir) = lower_modern_source(
+            "BYTE seen PROC POINTER callback() PROC Mark() seen=1 RETURN \
+             PROC Main() callback=@Mark callback() seen==+1 RETURN",
+        );
+        let expected =
+            generate_profile_with_origin(&program, CODE_ORIGIN, CodegenProfile::Modern).unwrap();
+        let actual = crate::codegen::generate_semir_profile_with_origin(
+            &semir,
+            CODE_ORIGIN,
+            CodegenProfile::Modern,
+        )
+        .unwrap();
+        assert_eq!(actual.bytes, expected.bytes);
     }
 
     #[test]

@@ -55,11 +55,11 @@ fn compile(
     mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn speed_rotation_keeps_the_guard_and_empty_entry_distinct() {
     let source =
         include_str!("../../../fixtures/runtime/guarded_indexed_loop.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let at = |text, enabled, goal| compile(text, runtime, enabled, 0x30b0, goal);
         let before = at(&source, false, OptimizationGoal::Speed);
         assert_eq!(
@@ -123,11 +123,27 @@ fn speed_rotation_keeps_the_guard_and_empty_entry_distinct() {
 
 #[test]
 fn loops_preserve_entry_order_results_and_stack() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    check_loops_preserve_entry_order_results_and_stack(&[Runtime::ActionCart], true);
+}
+
+#[atari_test::case]
+fn loops_preserve_entry_order_results_and_stack_standalone() {
+    check_loops_preserve_entry_order_results_and_stack(&[Runtime::Standalone], true);
+}
+
+#[atari_test::case]
+fn standalone_semantics_loops_preserve_entry_order_results_and_stack() {
+    check_loops_preserve_entry_order_results_and_stack(&[Runtime::Standalone], false);
+}
+
+fn check_loops_preserve_entry_order_results_and_stack(runtimes: &[Runtime], check_quality: bool) {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x30dc] {
             let control = compile(SOURCE, runtime, false, origin, OptimizationGoal::Balanced);
             let trial = compile(SOURCE, runtime, true, origin, OptimizationGoal::Balanced);
-            assert_ne!(control.bytes, trial.bytes);
+            if check_quality {
+                assert_ne!(control.bytes, trial.bytes);
+            }
             for output in [control, trial] {
                 let image = actionc::codegen::format_load_file(&output);
                 let (mut vm, profile) = support::vm_for(runtime);

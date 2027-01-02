@@ -6,11 +6,11 @@ use actionc_vm::{
     StopReason, VmRunner,
 };
 
-#[test]
+#[atari_test::case]
 fn modern_comparison_values_preserve_widths_effects_and_destinations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 root.join("fixtures/runtime/comparison_values.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -248,7 +248,7 @@ PROC Main()
 RETURN
 "#;
 
-#[test]
+#[atari_test::case]
 fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
     use actionc::mir6502::{self, Mir6502Config};
     let source = support::Source::new(RETURNS);
@@ -260,7 +260,7 @@ fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
     .unwrap();
     let sem = actionc::semantic::ir::lower_program(&loaded.program, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let config = Mir6502Config {
                 enable_boolean_returns: enabled,
@@ -344,7 +344,7 @@ fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_values_and_distant_targets_improve_every_linked_path_at_both_origins() {
     use actionc::mir6502::{self, Mir6502Config};
     let ast = actionc::parser::parse(&actionc::lexer::tokenize(RETURNS).unwrap()).unwrap();
@@ -353,7 +353,7 @@ fn shared_values_and_distant_targets_improve_every_linked_path_at_both_origins()
             .unwrap();
     let sem = actionc::semantic::ir::lower_program(&ast, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41C7] {
             let measure = |enabled| {
                 let config = Mir6502Config {

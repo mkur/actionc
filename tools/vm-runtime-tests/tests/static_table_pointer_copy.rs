@@ -93,13 +93,13 @@ fn run(
     );
 }
 
-#[test]
+#[atari_test::case]
 fn static_table_pointer_copy_preserves_wrapping_pages_and_captured_destination_inputs() {
     for wide_index in [false, true] {
         let program = lower(&source(wide_index));
         let optimized = nir::optimize_program(&program).unwrap();
         for origin in [0x3000, 0x30F3] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for (program, config) in [
                     (&program, Mir6502Config::default()),
                     (&optimized, Mir6502Config::optimized()),

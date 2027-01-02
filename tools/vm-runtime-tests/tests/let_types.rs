@@ -199,10 +199,10 @@ PROC Main()
 RETURN
 "#;
 
-#[test]
+#[atari_test::case]
 fn let_real_enum_record_pointer_and_typed_callback_execute_in_all_modes() {
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let bytes = execute(&compile(TYPES, mode, runtime), runtime);
             assert_eq!(
                 &bytes[..9],
@@ -214,9 +214,9 @@ fn let_real_enum_record_pointer_and_typed_callback_execute_in_all_modes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn let_wide_operations_preserve_narrow_intermediates_and_shadowed_results() {
-    for (mode, runtime) in [CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+    for (mode, runtime) in [CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
         let bytes = execute(&compile(WIDE, mode, runtime), runtime);
         let words = bytes[..28]
             .chunks_exact(4)
@@ -239,10 +239,10 @@ fn let_wide_operations_preserve_narrow_intermediates_and_shadowed_results() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn let_baseline_and_optimized_nir_mir_preserve_effectful_initialization() {
     let text = std::fs::read_to_string(root().join("fixtures/runtime/let_bindings.act")).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (optimized, config) in [
             (false, Mir6502Config::default()),
             (true, Mir6502Config::optimized()),
@@ -264,9 +264,9 @@ fn let_baseline_and_optimized_nir_mir_preserve_effectful_initialization() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn let_wide_legalization_does_not_depend_on_optional_optimizations() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         // Narrow multiplication needs the ordinary helper selector. Pure wide
         // arithmetic has mandatory legalization even when that selector is off.
         for (source, select_runtime_helpers) in [

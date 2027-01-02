@@ -1,0 +1,46 @@
+MODULE DIGITS
+USE ATARI.CIO
+USE Option FROM OPTIONS
+USE RESULTS AS R
+USE Result FROM RESULTS
+TYPE MaybeDigit=Option<BYTE>
+TYPE Checked<T>=Result<T,CIO.ReadError>
+BYTE seed=$6FF,kind=$600
+CARD output=$601
+PROC Done=$7F0()
+
+MaybeDigit FUNC Digit(BYTE ch)
+  IF ch<'0 OR ch>'9 THEN RETURN(.NONE) FI
+RETURN(.SOME(ch-'0))
+
+Checked<MaybeDigit> FUNC ReadDigit(CIO.Reader POINTER input)
+  ; count first
+  LET ch=CIO.NextByte(input)?
+RETURN(.OK(Digit(ch)))
+
+Option<CARD> FUNC Points(MaybeDigit item)
+  ; count second
+  LET n=item?
+RETURN(.SOME(CARD(n)*100))
+
+Checked<Option<CARD>> FUNC ReadScore(CIO.Reader POINTER input)
+  USE ALL FROM R
+RETURN(ReadDigit(input) |> Map(Points))
+
+PROC Main()
+  CIO.Reader input
+  ; counters
+  CIO.InitReader(@input,2,@seed,1)
+  input.atEnd=1
+  IF seed=134 THEN input.error=.ERROR(seed)
+  ELSEIF seed<>0 THEN input.limit=input.next+1 FI
+  output=0
+  CASE ReadScore(@input) OF
+    WHEN .OK(.SOME(n)) THEN kind=1 output=n
+    WHEN .OK(.NONE) THEN kind=2
+    WHEN .ERROR(.END_OF_FILE) THEN kind=3
+    WHEN .ERROR(.ERROR(status)) THEN kind=4 output=status
+  ESAC
+  Done()
+RETURN
+ENDMODULE

@@ -21,11 +21,11 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn exposed_pointer_arithmetic_preserves_carry_borrow_and_indirect_reads() {
     let lf =
         include_str!("../../../fixtures/runtime/late_register_reuse.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for enabled in [false, true] {
                 let mut reference = None;
@@ -116,7 +116,7 @@ fn exposed_pointer_arithmetic_preserves_carry_borrow_and_indirect_reads() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn actual_tn_key_and_next_follow_host_oracles() {
     let loaded = actionc::includes::load_program_with_expanded_source(
         root().join("samples/tn/modern/TN.ACT"),
@@ -132,6 +132,9 @@ fn actual_tn_key_and_next_follow_host_oracles() {
     ))
     .unwrap();
     for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let out = mir6502::generate_output_with_config_and_runtime(
             &nir,
             origin,
@@ -189,7 +192,7 @@ fn actual_tn_key_and_next_follow_host_oracles() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn combined_pointer_fusion_and_reuse_preserve_call_arguments_and_source_reads() {
     let text =
         include_str!("../../../fixtures/runtime/pointer_byte_plus_one.act").replace("\r\n", "\n");
@@ -204,7 +207,7 @@ fn combined_pointer_fusion_and_reuse_preserve_call_arguments_and_source_reads() 
         &actionc::semantic::ir::lower_program(&loaded.program, &model),
     ))
     .unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for fusion in [false, true] {
             let out = mir6502::generate_output_with_config_and_runtime(
                 &nir,

@@ -118,7 +118,7 @@ fn compare(
     (vm, result, reads)
 }
 
-#[test]
+#[atari_test::case]
 fn tn_and_independent_pointer_loops_preserve_results_and_read_order() {
     for (path, name, skip) in [
         ("samples/tn/modern/TN.ACT", "Fnamecmp", 2usize),
@@ -130,7 +130,7 @@ fn tn_and_independent_pointer_loops_preserve_results_and_read_order() {
             .unwrap()
             .source
             .replace("\r\n", "\n");
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41c7] {
                 let old = compile(&lf, runtime, origin, false);
                 let new = compile(&lf, runtime, origin, true);
@@ -229,11 +229,11 @@ fn tn_and_independent_pointer_loops_preserve_results_and_read_order() {
         }
     }
 }
-#[test]
+#[atari_test::case]
 fn tn_sort_preserves_order_with_cross_call_spill_placement() {
     let source = actionc::includes::load_program_with_expanded_source(root().join("samples/tn/modern/TN.ACT"))
         .unwrap().source.replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(&source, runtime, 0x3000, true);
         sort_through_optimized_caller(load(&output, runtime), &output);
     }
@@ -274,7 +274,7 @@ fn sort_through_optimized_caller(mut vm: CompilerVm, output: &actionc::codegen::
     assert_eq!(actual, vec![65, 66, 78, 81, 90]);
 }
 
-#[test]
+#[atari_test::case]
 fn offset_copies_preserve_the_resident_pointer_and_fourth_input() {
     let source = "BYTE observed=$0690,result=$0691
 BYTE FUNC Offset(CHAR POINTER p)
@@ -282,7 +282,7 @@ BYTE FUNC Offset(CHAR POINTER p)
  p==+1 q=p+256 observed=q^ RETURN(p^)
 BYTE FUNC Fourth(BYTE a,b,c,d) RETURN(d)
 PROC Main() result=Offset($7000) result=Fourth(1,2,3,4) DO OD RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let old = compile_with_inlining(source, runtime, 0x3000, false, false);
         let new = compile_with_inlining(source, runtime, 0x3000, true, false);
         for (routine, expected) in [("Offset", 0xa0), ("Fourth", 0xa3)] {
@@ -333,7 +333,7 @@ PROC Main() result=Offset($7000) result=Fourth(1,2,3,4) DO OD RETURN";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn competing_source_storage_leaves_only_verified_pointer_scratch_pairs() {
     let source = "BYTE ARRAY window(4)=$A0,pool(16)=$E0
 BYTE result=$0680
@@ -341,7 +341,7 @@ BYTE FUNC Pair(CHAR POINTER left,right)
  WHILE left^=right^ DO left==+1 right==+1 OD
  RETURN(left^>right^)
 PROC Main() result=Pair($7000,$7500) DO OD RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let old = compile(source, runtime, 0x41c7, false);
         let new = compile(source, runtime, 0x41c7, true);
         let homes: Vec<_> = new
@@ -450,6 +450,20 @@ fn assert_word_placement(
 
 #[test]
 fn optimized_homes_preserve_reverse_pointer_copy_order_and_result() {
+    check_reverse_pointer_copy(Runtime::ActionCart, true);
+}
+
+#[atari_test::case]
+fn reverse_pointer_copy_placement_standalone() {
+    check_reverse_pointer_copy(Runtime::Standalone, true);
+}
+
+#[atari_test::case]
+fn standalone_semantics_reverse_pointer_copy() {
+    check_reverse_pointer_copy(Runtime::Standalone, false);
+}
+
+fn check_reverse_pointer_copy(runtime: Runtime, check_placement: bool) {
     let source = "BYTE POINTER destination=$0680,source=$0682
 CARD result=$0684
 PROC CopyBytes(BYTE POINTER dst,src BYTE n)
@@ -462,31 +476,31 @@ CARD FUNC AppendBytes(BYTE POINTER dst,src)
   CopyBytes(dst+dst^+1,src+1,src^)
 RETURN(dst+dst^+1)
 PROC Main() result=AppendBytes(destination,source) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        for homes in [false, true] {
-            let output = compile(source, runtime, 0x3000, homes);
+    for homes in [false, true] {
+        let output = compile(source, runtime, 0x3000, homes);
+        if check_placement {
             assert_word_placement(&output, "CopyBytes", "src", homes);
-            let dst = BUFFER_START + 1;
-            // Disjoint buffers, an overlapping shift one byte to the right across $70FF, and an empty copy.
-            for (src, prefix_len, count) in [(0x7102, 1u8, 3u8), (0x70fd, 3, 3), (0x7102, 3, 0)] {
-                let mut initial = [0xa5; 16];
-                initial[1] = prefix_len;
-                let offset = usize::from(src - BUFFER_START);
-                let data = [0x31, 0x82, 0xf4];
-                initial[offset] = count;
-                initial[offset + 1..offset + 4].copy_from_slice(&data);
-                let first = dst + u16::from(prefix_len) + 1;
-                let writes: Vec<_> = (0..count)
-                    .rev()
-                    .map(|i| (first + u16::from(i), data[usize::from(i)]))
-                    .collect();
-                assert_buffer_call(&output, runtime, [dst, src], &initial, &writes, first);
-            }
+        }
+        let dst = BUFFER_START + 1;
+        // Disjoint buffers, an overlapping shift one byte to the right across $70FF, and an empty copy.
+        for (src, prefix_len, count) in [(0x7102, 1u8, 3u8), (0x70fd, 3, 3), (0x7102, 3, 0)] {
+            let mut initial = [0xa5; 16];
+            initial[1] = prefix_len;
+            let offset = usize::from(src - BUFFER_START);
+            let data = [0x31, 0x82, 0xf4];
+            initial[offset] = count;
+            initial[offset + 1..offset + 4].copy_from_slice(&data);
+            let first = dst + u16::from(prefix_len) + 1;
+            let writes: Vec<_> = (0..count)
+                .rev()
+                .map(|i| (first + u16::from(i), data[usize::from(i)]))
+                .collect();
+            assert_buffer_call(&output, runtime, [dst, src], &initial, &writes, first);
         }
     }
 }
 
-#[test]
+#[atari_test::case]
 fn optimized_homes_preserve_record_field_write_order_and_live_word() {
     let source = "TYPE Row=[BYTE first,second,third,fourth]
 Row POINTER target=$0680
@@ -497,7 +511,7 @@ CARD FUNC UpdateRow(Row POINTER p CARD value)
   p.fourth=p.first+p.third
 RETURN(value+p.fourth)
 PROC Main() result=UpdateRow(target,input) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for homes in [false, true] {
             let output = compile(source, runtime, 0x3000, homes);
             assert_word_placement(&output, "UpdateRow", "value", homes);
@@ -518,10 +532,10 @@ PROC Main() result=UpdateRow(target,input) RETURN";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_parameter_and_fixed_local_deliver_both_word_values() {
     let source = include_str!("../../../fixtures/runtime/fixed_local_sharing.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let config = Mir6502Config {
             enable_small_leaf_inlining: false,
             enable_parameter_argument_handoff: false,

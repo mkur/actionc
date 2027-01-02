@@ -5,8 +5,17 @@ use actionc::{
 };
 use std::{collections::BTreeMap, path::PathBuf};
 
+#[atari_test::case]
+fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots_standalone() {
+    check_home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots(&[Runtime::Standalone]);
+}
+
 #[test]
-fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots() {
+fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots_cartridge() {
+    check_home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots(&[Runtime::ActionCart]);
+}
+
+fn check_home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots(runtimes: &[Runtime]) {
     let lf = include_str!("../fixtures/runtime/home_value_invalidation.act").replace("\r\n", "\n");
     let output = std::env::var_os("ACTIONC_HOME_VALUE_OUTPUT").map(PathBuf::from);
     if let Some(path) = &output {
@@ -46,7 +55,7 @@ fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snap
                     ..
                 }
             )));
-            for rt in [Runtime::ActionCart, Runtime::Standalone] {
+            for &rt in runtimes {
                 for origin in [0x3000, 0x41C7] {
                     let out = mir6502::generate_output_with_config_and_runtime(
                         &nir,

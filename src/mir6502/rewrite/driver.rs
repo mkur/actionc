@@ -171,6 +171,11 @@ impl MirPreHomeRewriteDriver {
                 for plan in &plans {
                     self.trace.prehome_plan(routine, plan, "candidate");
                 }
+                if self.trace.counting() {
+                    self.trace.count("rewrite_scans", 1);
+                    self.trace.count("rewrite_proposals", plans.len());
+                    self.trace.count("rewrite_unchanged_scans", usize::from(plans.is_empty()));
+                }
                 result.candidates += plans.len();
                 drop(snapshot);
                 if plans.is_empty() {
@@ -452,6 +457,11 @@ impl MirPostHomeRewriteDriver {
                 for plan in &plans {
                     self.trace.posthome_plan(routine, plan, "candidate");
                 }
+                if self.trace.counting() {
+                    self.trace.count("rewrite_scans", 1);
+                    self.trace.count("rewrite_proposals", plans.len());
+                    self.trace.count("rewrite_unchanged_scans", usize::from(plans.is_empty()));
+                }
                 result.candidates += plans.len();
                 for site in context.take_blocked_sites() {
                     result.record_blocked_site(site);
@@ -666,7 +676,10 @@ fn validate_posthome_plan(
     }
 
     let original = &block.ops[plan.range.clone()];
-    if !preserves_volatile_accesses(original, &plan.replacement) {
+    let ordered_indices = matches!(&plan.witness,
+        Some(super::plan::MirPostHomeWitness::OrderedIndexStores(proof))
+            if proof.matches(routine, original, plan));
+    if !ordered_indices && !preserves_volatile_accesses(original, &plan.replacement) {
         return Err(MirRewriteError::InvalidDeclaration {
             stat: plan.stat,
             message: "post-home rewrite crosses a volatile access".into(),
@@ -678,6 +691,7 @@ fn validate_posthome_plan(
     let x_shape=crate::mir6502::analysis::argument_x_forwarding::shape(routine,point).ok().is_some_and(|s|
         s.range()==plan.range&&crate::mir6502::analysis::argument_x_forwarding::replacement(routine,&s).as_deref()==Some(plan.replacement.as_slice()));
     let valid=match (&plan.witness,physical_memory) {
+        (Some(super::plan::MirPostHomeWitness::OrderedIndexStores(_)),_) => ordered_indices,
         (Some(super::plan::MirPostHomeWitness::WordLoadSharing(p)),Some(m))=>
             p.point.site==point&&crate::mir6502::analysis::word_load_sharing::validate(p,routine,generation,m,original,&plan.replacement),
         (Some(super::plan::MirPostHomeWitness::PointerLoadSharing(p)),Some(m))=>
@@ -2594,7 +2608,7 @@ mod tests {
     #[test]
     fn effect_deltas_preserve_volatile_store_count_kind_and_order() {
         let destination = MirMem::Absolute(0x4d);
-        let ordered = MirOp::WriteVolatileByte { destination: destination.clone() };
+        let ordered = MirOp::WriteVolatileByte { destination: destination.clone(), source: MirReg::A };
         let store = MirOp::Store {
             dst: MirAddr::Direct(destination),
             src: MirValue::Def(MirDef::Reg(MirReg::A)),

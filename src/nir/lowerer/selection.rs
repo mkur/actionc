@@ -11,7 +11,6 @@ impl NirBuilder {
             selector,
             &selection.selector.ty,
             &selection.arms,
-            &join,
             |builder, result| match result {
                 SemCaseResult::Fault { kind, span } => builder.stmt(&SemStmt::Fault {
                     kind: *kind,
@@ -27,6 +26,7 @@ impl NirBuilder {
                 }
             },
         );
+        self.start_block(join);
         self.value_join_result(ty)
     }
 

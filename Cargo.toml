@@ -7,9 +7,15 @@ license = "GPL-3.0-or-later"
 default-run = "actionc"
 
 [features]
+default = ["cli-mimalloc"]
+cli-mimalloc = ["dep:mimalloc"]
 native65816-state-proof = []
 
 [dependencies]
 atrcopy-rs = { path = "crates/atrcopy-rs" }
+mimalloc = { version = "0.1.52", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+atari-test = { path = "crates/atari-test" }

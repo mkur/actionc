@@ -81,7 +81,7 @@ fn words(a: u16, b: u16) -> Vec<u8> {
     a.to_le_bytes().into_iter().chain(b.to_le_bytes()).collect()
 }
 
-#[test]
+#[atari_test::case]
 fn forwarding_and_copy_wrappers_follow_independent_oracles() {
     for handoff in [false, true] {
         check_wrappers(handoff);
@@ -91,7 +91,7 @@ fn forwarding_and_copy_wrappers_follow_independent_oracles() {
 fn check_wrappers(handoff: bool) {
     let lf = include_str!("../../../fixtures/runtime/parameter_argument_handoff.act")
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -181,12 +181,46 @@ fn check_wrappers(handoff: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
+fn free_handoff_lanes_deliver_all_five_bytes_at_entry() {
+    let lf = include_str!("../../../fixtures/runtime/parameter_argument_handoff_available.act")
+        .replace("\r\n", "\n");
+    let runtime = Runtime::Standalone;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let out = compile(&source, runtime, 0x41c7, true);
+        let image = actionc::codegen::format_load_file(&out);
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        vm.bus_mut().ram_mut().map(0x7500, &[0xff]).unwrap();
+        let first = 0x6ff7;
+        let second = 0x7500;
+        for (name, right, tag) in [
+            ("ForwardWords", second, 7),
+            ("CopyCounted", second, 0),
+            ("Computed", second, 8),
+            ("Repeated", first, 4),
+        ] {
+            // CaptureLanes leaves $A3 untouched. Observe it at the call
+            // boundary so a lost high byte cannot pass unnoticed.
+            let mut hook = Observe {
+                entry: entry(&out, "CaptureLanes"),
+                args: vec![],
+                extra: vec![],
+            };
+            vm = machine::call(vm, &mut hook, entry(&out, name), &words(first, second));
+            let mut expected = words(first, right);
+            expected.push(tag);
+            assert_eq!(hook.args, [expected], "{name}");
+        }
+    }
+}
+
+#[atari_test::case]
 fn changed_positions_repeated_values_and_native_producers_are_safe() {
     let lf = include_str!("../../../fixtures/runtime/parameter_argument_handoff_direct.act")
         .replace("\r\n", "\n");
     for handoff in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41c7] {
                 for source in [lf.clone(), lf.replace('\n', "\r\n")] {
                     let out = compile(&source, runtime, origin, handoff);
@@ -272,7 +306,7 @@ fn check_copy(mut vm: CompilerVm, out: &CodegenOutput, wrapper: &str, callee: &s
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn tn_strcpy_uses_the_same_ordered_copy_contract() {
     let lf = actionc::includes::load_program_with_expanded_source(
         root().join("samples/tn/modern/TN.ACT"),
@@ -280,7 +314,7 @@ fn tn_strcpy_uses_the_same_ordered_copy_contract() {
     .unwrap()
     .source
     .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -308,11 +342,11 @@ fn tn_strcpy_uses_the_same_ordered_copy_contract() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordinary_action_callees_receive_abi_values_before_capture() {
     let lf =
         include_str!("../../../fixtures/runtime/callee_entry_capture.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for inline in [false, true] {
                 let mut expected = None;

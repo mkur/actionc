@@ -311,12 +311,12 @@ fn case_volatile_selector_is_read_once_before_and_after_optimization() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn case_public_compilation_supports_modern_modes_and_rejects_compatibility() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/runtime/case_statements.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         }

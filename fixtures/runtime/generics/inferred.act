@@ -1,0 +1,63 @@
+TYPE Option<T>=VARIANT [NONE SOME [T value]]
+TYPE Stack<T,CONST BYTE N>=[BYTE count T ARRAY items(N)]
+
+PROC Clear<T,CONST BYTE N>(Stack<T,N> POINTER s)
+  s^.count=0
+RETURN
+
+BYTE FUNC Push<T,CONST BYTE N>(Stack<T,N> POINTER s T item)
+  IF s^.count>=N THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+
+Option<T> FUNC Pop<T,CONST BYTE N>(Stack<T,N> POINTER s)
+  IF s^.count=0 THEN RETURN(Option<T>.NONE) FI
+  s^.count==-1
+RETURN(Option<T>.SOME(s^.items(s^.count)))
+Stack<BYTE,16> keys=$611
+Stack<CARD,8> words=$631
+
+BYTE calls=$600,ok=$601,keySize=$602,wordSize=$603
+BYTE loK=$610,hiK=$622,loW=$630,hiW=$642
+PROC Done=$07F0()
+
+BYTE FUNC Item()
+  calls==+1
+RETURN(99)
+
+PROC Main()
+  BYTE i
+  loK=$A1 hiK=$A2 loW=$B1 hiW=$B2
+  calls=0 ok=1
+  keySize=SIZEOF(keys) wordSize=SIZEOF(words)
+  Clear(@keys)
+  Clear(@words)
+  CASE Pop(@keys) OF
+    WHEN Option<BYTE>.SOME(_) THEN ok=0
+    WHEN Option<BYTE>.NONE THEN ok=ok
+  ESAC
+  FOR i=1 TO 16 DO
+    IF Push(@keys,i)=0 THEN ok=0 FI
+  OD
+  FOR i=1 TO 8 DO
+    IF Push(@words,$4000+i)=0 THEN ok=0 FI
+  OD
+  IF Push(@keys,Item()) THEN ok=0 FI
+  IF Push(@words,99) THEN ok=0 FI
+  FOR i=1 TO 16 DO
+    CASE Pop(@keys) OF
+      WHEN Option<BYTE>.SOME(k) THEN IF k#17-i THEN ok=0 FI
+      WHEN Option<BYTE>.NONE THEN ok=0
+    ESAC
+  OD
+  FOR i=1 TO 8 DO
+    CASE Pop(@words) OF
+      WHEN Option<CARD>.SOME(w) THEN IF w#$4009-i THEN ok=0 FI
+      WHEN Option<CARD>.NONE THEN ok=0
+    ESAC
+  OD
+  Clear(@words)
+  IF Push(@words,$1234)=0 THEN ok=0 FI
+  Done()
+RETURN

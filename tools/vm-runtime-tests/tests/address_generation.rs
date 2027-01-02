@@ -1,7 +1,7 @@
 //! Indexed record addresses checked independently of the Action! layout.
 use actionc::compiler::Runtime;
 use actionc::mir6502::{self, Mir6502Config};
-use actionc_vm::{CompilerVm, VmRunHooks};
+use actionc_vm::{BusAccess, CompilerVm, VmRunHooks};
 
 fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -12,6 +12,8 @@ mod machine;
 #[allow(dead_code)]
 #[path = "support/fixed_point.rs"]
 mod support;
+#[path = "support/indexed_reads.rs"]
+mod indexed_reads;
 
 #[derive(Default)]
 struct Accesses(Vec<(bool, u16)>, Vec<std::ops::Range<u16>>);
@@ -123,9 +125,9 @@ PROC Main()
 RETURN
 ";
 
-#[test]
+#[atari_test::case]
 fn seven_byte_records_preserve_full_offsets_and_order() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for raw in [false, true] {
             for config in [Mir6502Config::default(), Mir6502Config::optimized()] {
                 let (image, entry) = compile(RECORDS, runtime, raw, &config);
@@ -189,7 +191,7 @@ fn seven_byte_records_preserve_full_offsets_and_order() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn single_record_reads_pay_for_their_complete_setup() {
     let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
 Item ARRAY items(4)=$50FF
@@ -219,7 +221,7 @@ RETURN
     assert!(size(&new_pc, "Masked", "Main") < size(&new_pc, "Read", "Masked"));
 }
 
-#[test]
+#[atari_test::case]
 fn record_store_keeps_destination_capture_and_rhs_order() {
     let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
 Item ARRAY items(4)=$50FF
@@ -239,7 +241,7 @@ RETURN
     let config = Mir6502Config::optimized();
     let mut before = config.clone();
     before.enable_indexed_address_values = false;
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |options: &Mir6502Config| {
             let (image, entry) = compile(source, runtime, false, options);
             let (mut vm, profile) = support::vm_for(runtime);
@@ -260,7 +262,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn assigned_zp_pointer_reads_keep_page_carry_and_alias_order() {
     let source = "BYTE result=$800
 PROC Test(BYTE POINTER src, mask, dest)
@@ -275,7 +277,7 @@ RETURN
     let config = Mir6502Config::optimized();
     let mut before = config.clone();
     before.enable_pointer_loop_retention = false;
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |options: &Mir6502Config| {
             let output = generate(source, runtime, false, options, 0x3000);
             let image = actionc::codegen::format_load_file(&output);
@@ -330,7 +332,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn row_copy_reloads_an_ordinary_base_after_a_possible_alias() {
     let source = "BYTE POINTER dest=$5000,src=$0800
 BYTE rows=$0802,limit=$0803
@@ -355,7 +357,7 @@ RETURN
     let config = Mir6502Config::optimized();
     let mut before = config.clone();
     before.enable_pointer_loop_retention = false;
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for options in [&before, &config] {
             let (image, entry) = compile(source, runtime, false, options);
             let (mut vm, profile) = support::vm_for(runtime);
@@ -397,7 +399,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn row_products_preserve_width_and_reload_a_rebound_array() {
     let source = "BYTE ARRAY view(8,40),first(8,40)=$5000,second(8,40)=$5400
 BYTE row=$800,col=$801,one=$802,two=$803
@@ -414,7 +416,7 @@ RETURN
 PROC Main()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for raw in [false, true] {
             let (image, entry) = compile(source, runtime, raw, &Mir6502Config::optimized());
             let (mut vm, profile) = support::vm_for(runtime);
@@ -435,7 +437,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_rows_use_the_current_descriptor_and_an_unsigned_column() {
     let source = "BYTE ARRAY cells(20,40)
 BYTE c
@@ -448,7 +450,7 @@ BYTE FUNC Second(INT row)
 PROC Main()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let mut crossing = None;
         for (origin, enabled) in [(Some(0x3000), false), (Some(0x3000), true), (None, true)] {
             let origin = origin.or(crossing).unwrap();
@@ -535,7 +537,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn final_word_lane_wraps_at_the_end_of_address_space() {
     let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
 Item ARRAY items(1)=$FEFE
@@ -589,7 +591,7 @@ PROC Main()
 RETURN
 ";
 
-#[test]
+#[atari_test::case]
 fn shared_index_preserves_order_for_overlapping_byte_buffers() {
     // Exercise row strides on runtime addresses. A literal followed by
     // repeated arithmetic would require a bound on the resulting pages.
@@ -597,7 +599,7 @@ fn shared_index_preserves_order_for_overlapping_byte_buffers() {
         "PROC Main()\n Copy($5100,$5500)",
         "VOLATILE CARD d=$820, s=$822\nPROC Main()\n Copy(d,s)",
     );
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for raw in [false, true] {
             for enabled in [false, true] {
                 let mut config = Mir6502Config::optimized();
@@ -683,9 +685,9 @@ PROC Main()
 RETURN
 ";
 
-#[test]
+#[atari_test::case]
 fn shared_index_copies_every_byte_offset_with_page_carry() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |enabled| {
             let mut config = Mir6502Config::optimized();
             config.enable_pointer_loop_retention = enabled;
@@ -717,7 +719,7 @@ fn shared_index_copies_every_byte_offset_with_page_carry() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_index_captures_an_inline_destination_before_the_source_read() {
     let source = "CARD address=$800
 PROC Copy(BYTE POINTER dest,src)
@@ -733,7 +735,7 @@ PROC Main()
  Copy(0,0)
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |enabled| {
             let config = Mir6502Config {
                 enable_pointer_loop_retention: enabled,
@@ -775,7 +777,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn provider_capture_in_a_sibling_preserves_indexed_xor_order() {
     for with_capture in [false, true] {
         let (sibling, call) = if with_capture {
@@ -806,7 +808,7 @@ RETURN"
             enable_small_leaf_inlining: false,
             ..Mir6502Config::optimized()
         };
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             for raw in [false, true] {
                 let (image, entry) = compile(&source, runtime, raw, &config);
                 let (mut vm, profile) = support::vm_for(runtime);
@@ -841,11 +843,11 @@ RETURN"
     }
 }
 
-#[test]
+#[atari_test::case]
 fn rotated_row_counter_preserves_both_arms_and_crossing_writes() {
     let source =
         include_str!("../../../fixtures/runtime/conditional_constants.act").replace("\r\n", "\n");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for (enabled, select) in [(false, true), (true, false), (true, true)] {
             let mut config = Mir6502Config::optimized();
             config.enable_pointer_loop_retention = enabled;
@@ -897,7 +899,7 @@ fn rotated_row_counter_preserves_both_arms_and_crossing_writes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn masked_merge_keeps_read_order_row_resets_and_wrapping_table_index() {
     let source = "BYTE ARRAY masks(256)=$500B, pixels(256)=$510B
 BYTE start=$0800
@@ -918,7 +920,7 @@ PROC Main()
  Merge($54FE)
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for enabled in [false, true] {
             let mut config = Mir6502Config::optimized();
             config.enable_pointer_loop_retention = enabled;
@@ -970,10 +972,10 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
     let source = include_str!("fixtures/masked_rows.act").replace("\r\n", "\n");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for (peepholes, retention, calls) in [
             (false, false, false),
             (false, true, false),
@@ -1064,11 +1066,11 @@ fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn conditional_byte_constants_use_the_correct_edge_and_store_order() {
     let source =
         include_str!("../../../fixtures/runtime/conditional_constants.act").replace("\r\n", "\n");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for select in [false, true] {
             let config = Mir6502Config {
                 enable_branchless_constant_selection: select,
@@ -1134,9 +1136,9 @@ const SINGLE_ROW_COPY: &str = "PROC Copy(BYTE POINTER dest,src)
       Copy($5100,$5500)
     RETURN";
 
-#[test]
+#[atari_test::case]
 fn shared_index_keeps_full_addresses_for_forwarded_device_and_volatile_operands() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_native_indexed_copy: true,
             ..Mir6502Config::optimized()
@@ -1200,9 +1202,9 @@ fn shared_index_keeps_full_addresses_for_forwarded_device_and_volatile_operands(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_index_fetches_both_pointer_lanes_again_after_each_store() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut config = Mir6502Config::optimized();
         for enabled in [false, true] {
             config.enable_native_indexed_copy = enabled;
@@ -1236,9 +1238,9 @@ fn shared_index_fetches_both_pointer_lanes_again_after_each_store() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_index_runtime_address_wraps_modulo_65536() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_native_indexed_copy: true,
             ..Mir6502Config::optimized()
@@ -1255,7 +1257,7 @@ fn shared_index_runtime_address_wraps_modulo_65536() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn scaled_bytes_keep_captures_word_results_and_low_projections() {
     let source = "VOLATILE BYTE port=$5000
 BYTE input=$800,low=$810,above=$811
@@ -1277,7 +1279,7 @@ RETURN
 PROC Main()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let (image, entry) = compile(source, runtime, false, &Mir6502Config::optimized());
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &image).unwrap();
@@ -1304,7 +1306,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn linked_inline_products_preserve_captured_reads_and_result_width() {
     for (runtime, statement, factor, full) in [
         (Runtime::Standalone, "wide=7*CARD(input)", 7u16, true),
@@ -1312,6 +1314,9 @@ fn linked_inline_products_preserve_captured_reads_and_result_width() {
         (Runtime::Standalone, "low=input*20+1", 20, false),
         (Runtime::ActionCart, "low=CARD(input)*20+1", 20, false),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let source = format!(
             "BYTE input=$800,low=$804 CARD wide=$802
              PROC Scale() {statement} RETURN
@@ -1338,7 +1343,7 @@ fn linked_inline_products_preserve_captured_reads_and_result_width() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn inline_subtraction_reuses_the_first_volatile_capture_only() {
     struct Port(u8, usize);
     impl VmRunHooks for Port {
@@ -1371,5 +1376,369 @@ fn inline_subtraction_reuses_the_first_volatile_capture_only() {
         assert_eq!(port.1, 2);
         assert_eq!(vm.bus().ram().read_word(0x4602), u16::from(n) * 7);
         assert_eq!(vm.bus().ram().read(0x4600), !n);
+    }
+}
+
+#[atari_test::case]
+fn static_byte_copies_and_masks_preserve_access_order_and_indices() {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
+        for fixed in [false, true] {
+            let at = |n: u16| {
+                if fixed {
+                    format!("=${:04X}", 0x50F3 + 256 * n)
+                } else {
+                    String::new()
+                }
+            };
+            let source = format!(
+                "BYTE i=$0800,j=$0801
+BYTE ARRAY oldFlags(256){},newFlags(256){},keep(256){},bits(256){}
+PROC CopyOne()
+ LET k=i
+ newFlags(k)=oldFlags(k)
+RETURN
+PROC CopyOther()
+ newFlags(i)=oldFlags(j)
+RETURN
+PROC SetFlags()
+ LET k=i
+ LET m=j
+ newFlags(k)=(newFlags(k) AND keep(m))%bits(m)
+RETURN
+PROC Main()
+ CopyOne()
+ CopyOther()
+ SetFlags()
+RETURN
+",
+                at(0),
+                at(1),
+                at(2),
+                at(3)
+            );
+            let (image, entry) = compile(&source, runtime, false, &Mir6502Config::optimized());
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let base = if fixed { 0x50F3 } else { 0x3000 };
+            for (name, next, opcodes) in [
+                ("CopyOne", "CopyOther", &[0xb9, 0x99][..]),
+                ("CopyOther", "SetFlags", &[0xbd, 0x99][..]),
+                ("SetFlags", "Main", &[0xb9, 0x3d, 0x1d, 0x99][..]),
+            ] {
+                let code = machine::bytes(&vm, entry[name], usize::from(entry[next] - entry[name]));
+                let tables = if name == "SetFlags" {
+                    &[1, 2, 3, 1][..]
+                } else {
+                    &[0, 1][..]
+                };
+                let expected_code: Vec<_> = opcodes
+                    .iter()
+                    .zip(tables)
+                    .flat_map(|(&op, &table)| {
+                        let [lo, hi] = (base + table * 256u16).to_le_bytes();
+                        [op, lo, hi]
+                    })
+                    .collect();
+                assert!(
+                    code.windows(expected_code.len())
+                        .any(|w| w == expected_code),
+                    "{runtime:?} {name} {code:02x?}"
+                );
+                for (i, j) in [
+                    (0u16, 255u16),
+                    (255, 0),
+                    (255, 255),
+                    (0, 0),
+                    (37, 181),
+                    (181, 37),
+                ] {
+                    let mut data: Vec<_> = (0..1024)
+                        .map(|k| (59 * k + 73 * (k / 256) + 19) as u8)
+                        .collect();
+                    let ram = vm.bus_mut().ram_mut();
+                    ram.map(base, &data).unwrap();
+                    ram.map(0x800, &[i as u8, j as u8]).unwrap();
+                    let dst = base + 256 + i;
+                    let k = usize::from(256 + i);
+                    let m = usize::from(j);
+                    let reads = match name {
+                        "CopyOne" => {
+                            data[k] = data[usize::from(i)];
+                            vec![base + i]
+                        }
+                        "CopyOther" => {
+                            data[k] = data[m];
+                            vec![base + j]
+                        }
+                        _ => {
+                            data[k] = (data[k] & data[512 + m]) | data[768 + m];
+                            vec![dst, base + 512 + j, base + 768 + j]
+                        }
+                    };
+                    let mut trace = Accesses::default();
+                    trace.1.push(base..base + 1024);
+                    vm = machine::call(vm, &mut trace, entry[name], &[]);
+                    let mut expected: Vec<_> = reads.iter().map(|&a| (false, a)).collect();
+                    expected.push((true, dst));
+                    assert_eq!(trace.0, expected, "{name} i={i} j={j}");
+                    assert_eq!(machine::bytes(&vm, base, 1024), data);
+                }
+            }
+        }
+    }
+}
+
+#[atari_test::case]
+fn overlapping_copy_views_observe_a_changed_index() {
+    let source = "BYTE i=$50FF
+BYTE ARRAY dst(256)=$5000,src(256)=$50FE
+PROC Test()
+ dst(i)=src(7)
+ dst(i)=src(i)
+RETURN
+PROC Main()
+ Test()
+RETURN
+";
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
+        let (image, entry) = compile(source, runtime, false, &Mir6502Config::optimized());
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        let ram = vm.bus_mut().ram_mut();
+        ram.write(0x50ff, 255);
+        ram.write(0x5105, 3);
+        ram.write(0x5101, 0x88);
+        ram.write(0x5003, 0);
+        vm = machine::call(vm, &mut Accesses::default(), entry["Test"], &[]);
+        assert_eq!(vm.bus().ram().read(0x50ff), 3);
+        assert_eq!(vm.bus().ram().read(0x5003), 0x88);
+    }
+}
+
+#[atari_test::case]
+fn counted_lookups_cross_pages_and_revisit_slots() {
+    #[derive(Default)]
+    struct PageCycles(u64);
+    impl VmRunHooks for PageCycles {
+        type Error = String;
+
+        fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+            self.0 += indexed_reads::page_penalty(vm);
+            Ok(())
+        }
+    }
+
+    let measure = |runtime, low: u8, delayed| {
+        let source = format!(
+            "BYTE ARRAY newFlags(256)=$5100,keep(256)=$5200,bits(256)=$5300,
+           records(256)=$54{low:02X},slots(256)=$56{low:02X}
+PROC Update()
+  BYTE row,num,slot
+  FOR row=0 TO 95 DO
+    num=records(row)
+    slot=slots(num)
+    newFlags(slot)=(newFlags(slot) AND keep(num))%bits(num)
+  OD
+RETURN
+PROC Main()
+  Update()
+RETURN
+"
+        );
+        let mut config = Mir6502Config::optimized();
+        config.enable_delayed_callee_analysis = delayed;
+        let (image, entry) = compile(&source, runtime, false, &config);
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        let code = machine::bytes(
+            &vm,
+            entry["Update"],
+            usize::from(entry["Main"] - entry["Update"]),
+        );
+        for opcode in [[0xbe, low, 0x54], [0xbc, low, 0x56]] {
+            assert!(code.windows(3).any(|w| w == opcode), "{code:02x?}");
+        }
+        let ram = vm.bus_mut().ram_mut();
+        let mut flags = vec![0x5a; 256];
+        ram.map(0x5100, &flags).unwrap();
+        for row in 0..96u16 {
+            let num = (row * 73) as u8;
+            let slot = (num % 29).wrapping_mul(11);
+            let keep = num.rotate_left(2);
+            let bits = num ^ 0x39;
+            ram.write(0x5400 + u16::from(low) + row, num);
+            ram.write(0x5600 + u16::from(low) + u16::from(num), slot);
+            ram.write(0x5200 + u16::from(num), keep);
+            ram.write(0x5300 + u16::from(num), bits);
+            let value = &mut flags[usize::from(slot)];
+            *value = (*value & keep) | bits;
+        }
+        let mut pages = PageCycles::default();
+        let (vm, cycles, _) = machine::timed_call(vm, &mut pages, entry["Update"], &[]);
+        assert_eq!(machine::bytes(&vm, 0x5100, 256), flags);
+        cycles + pages.0
+    };
+    for (runtime, delayed) in [(Runtime::Standalone, false), (Runtime::ActionCart, true)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
+        let aligned = measure(runtime, 0, delayed);
+        let unaligned = measure(runtime, 255, delayed);
+        // Except for row zero, both the row and its record number are
+        // nonzero. Each of the two lookups crosses a page 95 times.
+        assert_eq!(unaligned, aligned + 2 * 95);
+    }
+}
+
+#[atari_test::case]
+fn ordered_writes_keep_captured_indices_and_force_fresh_table_reads() {
+    let source = "BYTE ARRAY outExtra(256)=$5900,outOther(256)=$5A00
+BYTE ARRAY other(256)=$5700,extra(256)=$5800
+BYTE ARRAY records(256)=$5400,slots(256)=$5500,
+           keep(256)=$5200,bits(256)=$5300,
+           flags(256)=$5100,out(256)=$5600
+VOLATILE BYTE port=$0700
+PROC Update()
+  BYTE row,num,slot
+  FOR row=0 TO 7 DO
+    num=records(row)
+    port=num
+    slot=slots(num)
+    flags(slot)=(flags(slot) AND keep(num))%bits(num)
+    extra(slot)=(extra(slot) AND keep(num))%bits(num)
+    other(slot)=(other(slot) AND keep(num))%bits(num)
+    port=slot
+    out(slot)=flags(slot)
+    outExtra(slot)=extra(slot)
+    outOther(slot)=other(slot)
+  OD
+RETURN
+PROC Main()
+  Update()
+RETURN
+";
+    let zeros = source
+        .replace("port=num", "port=0")
+        .replace("port=slot", "port=0");
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
+        for (text, captured) in [(source, true), (zeros.as_str(), false)] {
+            let (image, entry) = compile(text, runtime, false, &Mir6502Config::optimized());
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let code = machine::bytes(
+                &vm,
+                entry["Update"],
+                usize::from(entry["Main"] - entry["Update"]),
+            );
+            if captured {
+                for opcode in [[0x8e, 0, 7], [0x8c, 0, 7]] {
+                    assert!(code.windows(3).any(|w| w == opcode), "{code:02x?}");
+                }
+            }
+            let [lo, hi] = entry["Update"].to_le_bytes();
+            let ram = vm.bus_mut().ram_mut();
+            ram.map(0x600, &[0x20, lo, hi]).unwrap();
+            let tables = [(0x5100, 0x5600), (0x5800, 0x5900), (0x5700, 0x5a00)];
+            for row in 0..8u16 {
+                let num = 17 + row;
+                ram.write(0x5400 + row, num as u8);
+                ram.write(0x5500 + num, 0);
+                ram.write(0x5200 + num, 0xf0);
+                ram.write(0x5300 + num, row as u8);
+                for (i, (src, _)) in tables.iter().enumerate() {
+                    ram.write(src + 255 - row, 0x1f + 16 * i as u8);
+                }
+            }
+            vm.bus_mut().add_watchpoint(0x700);
+            vm.set_pc(0x600);
+            let mut writes = 0u16;
+            let start = vm.cpu().cycles();
+            while vm.cpu().registers().pc != 0x603 {
+                assert!(vm.cpu().cycles() - start < 5000);
+                let mark = vm.bus().events().len();
+                vm.step_cpu().unwrap();
+                let events = &vm.bus().events()[mark..];
+                if events.is_empty() {
+                    continue;
+                }
+                assert_eq!(events.len(), 1);
+                let event = &events[0];
+                assert_eq!(event.access, BusAccess::Write);
+                assert_eq!(event.address, 0x700);
+                assert!(writes < 16);
+                let row = writes / 2;
+                let num = 17 + row;
+                let slot = 255 - row;
+                let value = event.value;
+                let ram = vm.bus_mut().ram_mut();
+                if writes % 2 == 0 {
+                    assert_eq!(value, if captured { num as u8 } else { 0 });
+                    ram.write(0x5400 + row, 0);
+                    ram.write(0x5500 + num, slot as u8);
+                } else {
+                    assert_eq!(value, if captured { slot as u8 } else { 0 });
+                    ram.write(0x5500 + num, 0);
+                    for (i, (src, _)) in tables.iter().enumerate() {
+                        assert_eq!(ram.read(src + slot), 16 * (1 + i as u8) + row as u8);
+                        ram.write(src + slot, 100 + 10 * i as u8 + row as u8);
+                    }
+                }
+                writes += 1;
+            }
+            assert_eq!(writes, 16);
+            for row in 0..8u16 {
+                for (i, (_, dst)) in tables.iter().enumerate() {
+                    assert_eq!(
+                        vm.bus().ram().read(dst + 255 - row),
+                        100 + 10 * i as u8 + row as u8
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[atari_test::case]
+fn guarded_lookups_preserve_the_counter_on_empty_and_early_exits() {
+    let source = "BYTE ARRAY records(256)=$5400,slots(256)=$5500,
+           keep(256)=$5200,bits(256)=$5300,flags(256)=$5100
+BYTE start=$700,last=$701
+PROC Update()
+  BYTE row,num,slot
+  FOR row=start TO 7 DO
+    num=records(row)
+    IF num=$FF THEN EXIT FI
+    slot=slots(num)
+    flags(slot)=(flags(slot) AND keep(num))%bits(num)
+  OD
+  last=row
+RETURN
+PROC Main()
+  Update()
+RETURN
+";
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
+        let (image, entry) = compile(source, runtime, false, &Mir6502Config::optimized());
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        for (start, end) in [(0u8, 3u8), (3, 3), (4, 8), (8, 8), (255, 255)] {
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(0x700, start);
+            ram.write(0x701, 99);
+            ram.map(0x5100, &[0x35; 256]).unwrap();
+            let mut expected = [0x35; 256];
+            for i in 0..8u16 {
+                ram.write(0x5400 + i, if i == 3 { 255 } else { i as u8 });
+                ram.write(0x5500 + i, 255 - i as u8);
+                ram.write(0x5200 + i, 0xf0);
+                ram.write(0x5300 + i, i as u8);
+                if (start..end).contains(&(i as u8)) {
+                    expected[255 - usize::from(i)] = 0x30 | i as u8;
+                }
+            }
+            vm = machine::call(vm, &mut Accesses::default(), entry["Update"], &[]);
+            assert_eq!(vm.bus().ram().read(0x701), end, "start={start}");
+            assert_eq!(machine::bytes(&vm, 0x5100, 256), expected);
+        }
     }
 }

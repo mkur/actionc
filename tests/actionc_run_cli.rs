@@ -74,7 +74,40 @@ fn help_documents_the_canonical_runtime_selector_and_no_cart_convenience() {
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stderr);
     assert!(help.contains("[--runtime cart|standalone]"));
+    assert!(help.contains("[--wait-for-key]"));
     assert!(help.contains("[--cart <path>|--no-cart]"));
+}
+
+#[atari_test::case]
+fn wait_for_key_is_in_the_saved_program_for_both_runtimes() {
+    let temp = TestDir::new();
+    for (name, runtime, file) in [
+        ("cart", Runtime::ActionCart, "PROGRAM.AR1"),
+        ("standalone", Runtime::Standalone, "PROGRAM.AR0"),
+    ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
+        let path = temp.path().join(format!("{name}.atr"));
+        let result = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
+            .args(["--no-run", "--wait-for-key", "--runtime", name, "--out-atr"])
+            .arg(&path)
+            .arg(hello_world())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let disk = AtrImage::from_bytes(fs::read(path).unwrap()).unwrap();
+        let program = disk.read_file_named(file).unwrap().unwrap();
+        let options = CompileOptions::default()
+            .with_runtime(runtime)
+            .with_wait_for_key(true);
+        let expected = compile_file(hello_world(), &options).unwrap();
+        assert_eq!(program, expected.object_bytes());
+    }
 }
 
 #[test]
@@ -82,6 +115,7 @@ fn no_run_writes_an_atr_with_the_bootstrap_and_compiler_object() {
     let temp = TestDir::new();
     let output_atr = temp.path().join("nested/hello world.atr");
     let output = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
+        .args(["--runtime", "cart"])
         .arg("--mode")
         .arg("optimized")
         .arg("--no-run")
@@ -113,7 +147,7 @@ fn no_run_writes_an_atr_with_the_bootstrap_and_compiler_object() {
         .expect("find PROGRAM.AR1");
     let compiled = compile_file(
         hello_world(),
-        &CompileOptions::for_mode(CompileMode::Optimized),
+        &CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::ActionCart),
     )
     .expect("compile expected object");
 
@@ -139,7 +173,7 @@ fn no_run_writes_an_atr_with_the_bootstrap_and_compiler_object() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn no_cart_writes_the_compiler_object_directly_as_ar0() {
     let temp = TestDir::new();
     let output_atr = temp.path().join("no-cart.atr");
@@ -167,7 +201,7 @@ fn no_cart_writes_the_compiler_object_directly_as_ar0() {
         .expect("find PROGRAM.AR0");
     let compiled = compile_file(
         standalone_minimal(),
-        &CompileOptions::default().with_runtime(Runtime::Standalone),
+        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
     )
     .expect("compile expected standalone object");
 
@@ -186,7 +220,7 @@ fn no_cart_writes_the_compiler_object_directly_as_ar0() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn no_cart_warns_when_the_program_uses_sys_runtime_code() {
     let temp = TestDir::new();
     let output_atr = temp.path().join("sys-warning.atr");
@@ -207,14 +241,23 @@ fn no_cart_warns_when_the_program_uses_sys_runtime_code() {
     assert!(output_atr.is_file());
 }
 
-#[test]
-fn runtime_standalone_writes_the_compiler_object_directly_as_ar0() {
+#[atari_test::case]
+fn default_and_explicit_standalone_write_the_same_program_directly_as_ar0() {
     let temp = TestDir::new();
+    let default_atr = temp.path().join("default.atr");
+    let default = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
+        .args(["--no-run", "--out-atr"])
+        .arg(&default_atr)
+        .arg(hello_world())
+        .output()
+        .expect("run actionc-run with the default runtime");
+    assert!(default.status.success(), "{}", String::from_utf8_lossy(&default.stderr));
+
     let output_atr = temp.path().join("standalone-runtime.atr");
     let output = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
         .args(["--runtime", "standalone", "--no-run", "--out-atr"])
         .arg(&output_atr)
-        .arg(standalone_minimal())
+        .arg(hello_world())
         .output()
         .expect("run actionc-run --runtime standalone --no-run");
 
@@ -224,15 +267,16 @@ fn runtime_standalone_writes_the_compiler_object_directly_as_ar0() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let image = AtrImage::from_bytes(fs::read(&output_atr).expect("read output ATR"))
-        .expect("parse output ATR");
+    let bytes = fs::read(&output_atr).expect("read standalone ATR");
+    assert_eq!(fs::read(default_atr).expect("read default ATR"), bytes);
+    let image = AtrImage::from_bytes(bytes).expect("parse output ATR");
     let program = image
         .read_file_named("PROGRAM.AR0")
         .expect("read output directory")
         .expect("find PROGRAM.AR0");
     let compiled = compile_file(
-        standalone_minimal(),
-        &CompileOptions::default().with_runtime(Runtime::Standalone),
+        hello_world(),
+        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
     )
     .expect("compile expected standalone object");
 
@@ -267,7 +311,7 @@ fn runtime_standalone_rejects_an_explicit_cartridge() {
 }
 
 #[cfg(unix)]
-#[test]
+#[atari_test::case]
 fn no_cart_launches_atari800_with_standalone_program_and_no_cart_argument() {
     let temp = TestDir::new();
     let record = temp.path().join("atari800-no-cart-args.txt");
@@ -322,7 +366,7 @@ fn no_cart_launches_atari800_with_standalone_program_and_no_cart_argument() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn no_run_replaces_an_existing_atr() {
     let temp = TestDir::new();
     let output_atr = temp.path().join("existing.atr");
@@ -377,6 +421,7 @@ fn launches_atari800_with_embedded_assets_and_the_prepared_atr() {
     );
 
     let output = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
+        .args(["--runtime", "cart"])
         .arg("--emulator")
         .arg("atari800")
         .arg("--emulator-path")
@@ -421,6 +466,7 @@ fn launches_altirra_with_separate_switch_and_media_arguments() {
     );
 
     let output = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
+        .args(["--runtime", "cart"])
         .arg("--emulator=altirra")
         .arg("--emulator-path")
         .arg(&emulator)
@@ -479,7 +525,7 @@ fn unsuccessful_emulator_exit_is_reported_and_the_run_directory_is_removed() {
 
     assert_eq!(output.status.code(), Some(1));
     let args = fs::read_to_string(record).expect("read failed launch arguments");
-    let os_rom = Path::new(args.lines().nth(2).expect("find OS ROM argument"));
+    let os_rom = Path::new(args.lines().nth(5).expect("find OS ROM argument"));
     assert!(!os_rom.exists(), "failed run directory should be removed");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("exited unsuccessfully"));
@@ -509,7 +555,7 @@ fn keep_retains_and_reports_the_complete_run_directory() {
     assert!(output.status.success());
     let args = fs::read_to_string(record).expect("read kept launch arguments");
     let args = args.lines().collect::<Vec<_>>();
-    let run_directory = Path::new(args[2])
+    let run_directory = Path::new(args[5])
         .parent()
         .expect("OS ROM has a parent")
         .to_path_buf();
@@ -525,7 +571,8 @@ fn keep_retains_and_reports_the_complete_run_directory() {
     assert!(metadata.is_dir());
     assert!(!metadata.file_type().is_symlink());
     assert!(run_directory.join("program.atr").is_file());
-    assert!(run_directory.join("action.car").is_file());
+    assert!(!run_directory.join("action.car").exists());
+    assert!(run_directory.join("atari800-no-cart.cfg").is_file());
     assert!(run_directory.join("altirraos-xl.rom").is_file());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains(&format!("Run directory: {}", run_directory.display())));
@@ -533,17 +580,72 @@ fn keep_retains_and_reports_the_complete_run_directory() {
     fs::remove_dir_all(&run_directory).expect("remove validated kept test directory");
 }
 
-#[test]
+#[atari_test::case]
+fn unannotated_atari_programs_default_to_modern_mir6502_across_tools() {
+    let temp = TestDir::new();
+    let source = temp.path().join("modern.act");
+    fs::write(&source, "PROC Main() LET value=42 PrintCE(value) RETURN").unwrap();
+    let expected = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502)).unwrap();
+    assert_eq!(
+        compile_file(&source, &CompileOptions::default()).unwrap(),
+        expected
+    );
+
+    let run = |bin: &str, args: &[&str]| {
+        let out = Command::new(bin)
+            .current_dir(temp.path())
+            .args(args)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    run(env!("CARGO_BIN_EXE_actionc"), &[]);
+    assert_eq!(
+        fs::read(temp.path().join("modern.xex")).unwrap(),
+        expected.object_bytes()
+    );
+    let emit = env!("CARGO_BIN_EXE_actionc-emit");
+    assert_eq!(run(emit, &["--emit-load"]), expected.object_bytes());
+    run(env!("CARGO_BIN_EXE_actionc-run"), &["--no-run", "-O2"]);
+    let disk = AtrImage::from_bytes(fs::read(temp.path().join("modern.atr")).unwrap()).unwrap();
+    assert_eq!(
+        disk.read_file_named("PROGRAM.AR0").unwrap().unwrap(),
+        expected.object_bytes()
+    );
+
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_optimization_goal(actionc::compiler::OptimizationGoal::Size)
+        .with_integer_card_output(true)
+        .with_initial_error_handler_exits(false);
+    let optimized = compile_file(&source, &options).unwrap();
+    let flags = [
+        "-Os",
+        "--integer-card-output",
+        "--initial-error-handler-may-return",
+        "--emit-load",
+    ];
+    assert_eq!(run(emit, &flags), optimized.object_bytes());
+}
+
+#[atari_test::case]
 fn optimization_goal_reaches_compiler_runner_and_inspection() {
     use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
     let temp = TestDir::new();
     let src = temp.path().join("goal.act");
     let atr = temp.path().join("goal.atr");
     let xex = temp.path().join("goal.xex");
+    // Keep the three goals distinguishable in the emitted program. Size
+    // keeps both calls, balanced inlines Small, and speed also inlines ShiftMix.
     let program = ";@actionc profile modern\n;@actionc backend mir6502\n\
         BYTE input=$600,output=$601\n\
         BYTE FUNC ShiftMix(BYTE x) RETURN((((((((((x LSH 5) XOR 1) RSH 5) XOR 2) LSH 5) XOR 3) RSH 5) XOR 4) LSH 5) XOR 5)\n\
-        INLINE BYTE FUNC Small(BYTE x) IF x>127 THEN RETURN(x XOR 5) FI RETURN(x LSH 1)\n\
+        INLINE BYTE FUNC Small(BYTE x) RETURN(x+3)\n\
         PROC Main() output=Small(input) output=ShiftMix(output) RETURN\n";
     for (runtime, name, text) in [
         (Runtime::ActionCart, "PROGRAM.AR1", program.to_owned()),
@@ -553,6 +655,9 @@ fn optimization_goal_reaches_compiler_runner_and_inspection() {
             program.replace('\n', "\r\n"),
         ),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         fs::write(&src, text).unwrap();
         let options = CompileOptions::default().with_runtime(runtime);
         let mut images = Vec::new();
@@ -624,7 +729,10 @@ fn optimization_goal_reaches_compiler_runner_and_inspection() {
             images.push(bytes.len());
             dumps.push(run(emit, &[flag, "--emit-materialized-mir6502"]));
         }
-        assert!(images[0] < images[1] && images[1] < images[2], "{images:?}");
+        assert!(
+            images[0] < images[1] && images[1] < images[2],
+            "{runtime:?} {images:?}"
+        );
         assert_ne!(dumps[0], dumps[1]);
         assert_ne!(dumps[1], dumps[2]);
     }
@@ -639,7 +747,8 @@ fn explicit_goals_reject_conflicts_unsupported_routes_and_unused_requests() {
     assert!(
         compile_file(
             &src,
-            &CompileOptions::default().with_optimization_goal(OptimizationGoal::Balanced)
+            &CompileOptions::for_mode(CompileMode::Compatibility)
+                .with_optimization_goal(OptimizationGoal::Balanced)
         )
         .is_err()
     );
@@ -658,7 +767,7 @@ fn explicit_goals_reject_conflicts_unsupported_routes_and_unused_requests() {
         );
     };
     let compiler = env!("CARGO_BIN_EXE_actionc");
-    reject(compiler, &["-Os"]);
+    reject(compiler, &["--mode", "compatibility", "-Os"]);
     reject(compiler, &["--mode", "optimized", "-O2"]);
     reject(compiler, &["--target", "motorola-68000", "-O3"]);
     for flags in [
