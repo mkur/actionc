@@ -3,13 +3,21 @@
 import argparse
 import hashlib
 import shutil
+import subprocess
 import sys
 import tarfile
 import zipfile
 from pathlib import Path
 
 from nightly_demos import ARCHIVE as DEMO_ARCHIVE
-from nightly_demos import ROOT, archive_readme, load_manifest, validate_xex
+from nightly_demos import (
+    ROOT,
+    archive_readme,
+    demo_licenses,
+    load_manifest,
+    mydos_image,
+    validate_xex,
+)
 
 TARGET_ASSETS = {
     "x86_64-unknown-linux-musl": "actionc-nightly-x86_64-unknown-linux-musl.tar.gz",
@@ -193,21 +201,24 @@ def validate_demos(path: Path, commit: str) -> dict[str, bytes]:
     require_regular_file(path, "demo archive")
     try:
         demos = load_manifest()
-        names = [demo.output for demo in demos]
+        names = [name for demo in demos for name in demo.downloads]
+        licenses = demo_licenses(demos)
         with zipfile.ZipFile(path) as archive:
-            if sorted(archive.namelist()) != sorted([*names, "README.txt", "LICENSE"]):
+            if sorted(archive.namelist()) != sorted([*names, "README.txt", *licenses]):
                 raise ReleaseError(f"{path.name} inventory mismatch")
             if archive.read("README.txt") != archive_readme(demos, commit):
                 raise ReleaseError(f"{path.name} has inconsistent commit or demo descriptions")
-            if archive.read("LICENSE") != (ROOT / "LICENSE").read_bytes():
-                raise ReleaseError(f"{path.name} has inconsistent LICENSE")
-            files = {}
-            for name in names:
-                data = archive.read(name)
-                validate_xex(name, data)
-                files[name] = data
+            for name, data in licenses.items():
+                if archive.read(name) != data:
+                    raise ReleaseError(f"{path.name} has inconsistent {name}")
+            files = {name: archive.read(name) for name in names}
+            for demo in demos:
+                program = files[demo.output]
+                validate_xex(demo.output, program)
+                if demo.atr and files[demo.atr] != mydos_image(program):
+                    raise ReleaseError(f"{demo.atr} does not match MyDOS and {demo.output}")
             return files
-    except (ValueError, zipfile.BadZipFile) as error:
+    except (ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         raise ReleaseError(f"invalid demo archive {path}: {error}") from error
 
 

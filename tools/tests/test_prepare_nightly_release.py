@@ -58,10 +58,15 @@ class DemoManifestTests(unittest.TestCase):
             gallery, table = result.split("Middle")
             featured = [demo for demo in demos if demo.screenshot]
             targets = [demo.guide or demo.source for demo in featured]
-            outputs = [demo.output for demo in featured]
+            outputs = [name for demo in featured for name in demo.downloads]
             for section in (gallery, table):
                 self.assertEqual(re.findall(r"\]\(samples/([^)]+)\)", section), targets)
-                self.assertEqual(re.findall(r"/nightly/([^/)]+\.xex)\)", section), outputs)
+                self.assertEqual(re.findall(r"/nightly/([^/)]+\.(?:atr|xex))\)", section), outputs)
+                self.assertIn(
+                    "[ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr)"
+                    " · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex)",
+                    section,
+                )
             for item in featured:
                 self.assertIn(f"![{item.alt}](docs/images/{item.screenshot})", gallery)
                 self.assertIn(f"<br>{item.name}](samples/{item.guide or item.source})", gallery)
@@ -128,6 +133,18 @@ class DemoManifestTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ValueError, "duplicate demo filename"):
+                BUILDER["load_manifest"](manifest)
+
+    def test_unknown_disk_format_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "file.act").touch()
+            manifest = root / "demos.toml"
+            manifest.write_text(
+                '[[demo]]\nname="One"\nsource="file.act"\ndisk="unknown"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "unknown demo disk"):
                 BUILDER["load_manifest"](manifest)
 
 
@@ -238,7 +255,7 @@ class NightlyReleasePreparationTests(unittest.TestCase):
             self.assertEqual(
                 (self.output_dir / name).read_bytes(), (REPO_ROOT / "manual" / name).read_bytes()
             )
-        expected.update(demo.output for demo in self.demos)
+        expected.update(name for demo in self.demos for name in demo.downloads)
         self.assertEqual({path.name for path in self.output_dir.iterdir()}, expected)
         self.assertEqual(
             (self.output_dir / self.demo_zip.name).read_bytes(), self.demo_zip.read_bytes()
@@ -248,6 +265,14 @@ class NightlyReleasePreparationTests(unittest.TestCase):
                 self.assertEqual(
                     (self.output_dir / demo.output).read_bytes(), archive.read(demo.output)
                 )
+            disk = archive.read("toms-navigator.atr")
+            self.assertEqual(disk, (self.output_dir / "toms-navigator.atr").read_bytes())
+            self.assertEqual(disk, (self.root / "demos/toms-navigator.atr").read_bytes())
+            self.assertIn(b"PROGRAM AR0", disk)
+            self.assertIn(archive.read("toms-navigator.xex"), disk)
+            self.assertIn(b"toms-navigator.atr", archive.read("README.txt"))
+            for name in ("atr/MYDOS-NOTICE.md", "atr/source/README.md", "atr/source/MYDOS453.ARC"):
+                self.assertEqual(archive.read(name), (REPO_ROOT / name).read_bytes())
         self.assertEqual(
             (self.output_dir / ACTION_SOURCE_NAME).read_bytes(),
             ACTION_SOURCE.read_bytes(),
@@ -305,6 +330,28 @@ class NightlyReleasePreparationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("inventory mismatch", result.stderr)
         self.assertFalse(self.output_dir.exists())
+
+    def test_rejects_mismatched_mydos_disk_and_source(self) -> None:
+        with zipfile.ZipFile(self.demo_zip) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        for name, replacement, error in (
+            ("toms-navigator.atr", (REPO_ROOT / "atr/mydos.atr").read_bytes(), "does not match MyDOS"),
+            # A different valid XEX must fail even though both files are well formed.
+            (
+                "toms-navigator.xex",
+                bytes.fromhex("ff ff 00 30 01 30 ea 60 e2 02 e3 02 00 30"),
+                "does not match MyDOS",
+            ),
+            ("atr/source/MYDOS453.ARC", b"wrong source", "inconsistent atr/source/MYDOS453.ARC"),
+        ):
+            with self.subTest(name=name):
+                with zipfile.ZipFile(self.demo_zip, "w") as archive:
+                    for filename, data in members.items():
+                        archive.writestr(filename, replacement if filename == name else data)
+                result = self.run_preparer()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(error, result.stderr)
+                self.assertFalse(self.output_dir.exists())
 
 
 if __name__ == "__main__":

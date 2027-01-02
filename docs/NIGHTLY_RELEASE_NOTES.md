@@ -20,7 +20,10 @@ Disable BASIC before loading them.
   Datamost disk image. Use a 64 KB PAL XL/XE. Move the joystick left or
   right to choose a room and press fire or START.
 - **[TOMS Navigator](https://github.com/mkur/actionc/blob/nightly/samples/tn/README.md)**
-  needs MyDOS. Save the download as `TN.XEX` and load it from the MyDOS menu.
+  starts automatically when you boot its [MyDOS disk](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr)
+  as drive `D1:`. Use the separate XEX if you already run MyDOS.
+  The demo ZIP includes the [MyDOS notice](https://github.com/mkur/actionc/blob/nightly/atr/MYDOS-NOTICE.md)
+  and [source archive](https://github.com/mkur/actionc/tree/nightly/atr/source).
 - **Spheres** and **Unlimited Bobs for VBXE** require VBXE FX 1.2x.
   Enable a second POKEY at `$D210` for sound in Unlimited Bobs.
 

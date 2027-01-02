@@ -1,6 +1,7 @@
 # A screenshot and alt text feature the demo in both landing-page sections.
 # Sources and optional landing-page guides are relative to samples/.
-# All entries ship in the ZIP and as separate XEX files.
+# All entries ship in the ZIP and as separate XEX files. disk = "mydos"
+# also makes a bootable ATR with the same base name.
 [[demo]]
 name = "Mr. Robot"
 source = "mr-robot/main.act"
@@ -25,7 +26,8 @@ name = "TOMS Navigator"
 source = "tn/modern/TN.ACT"
 guide = "tn/README.md"
 output = "toms-navigator.xex"
-description = "A two-panel file manager. Load the XEX from MyDOS."
+disk = "mydos"
+description = "A two-panel file manager. Boot the ATR to start TN automatically."
 screenshot = "toms-navigator.png"
 alt = "Two file panels showing a MyDOS disk"
 

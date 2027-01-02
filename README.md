@@ -8,7 +8,7 @@ a real Atari or in an emulator. **No Action! cartridge required.**
 
 <!-- showcase:start -->
 
-| [![Platforms and ladders in the first room](docs/images/mr-robot.png)<br>Mr. Robot](samples/mr-robot/README.md) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) | [![Purple and white bars folding into a wave](docs/images/kefrens.png)<br>Kefrens Bars](samples/demoscene/kefrens.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) | [![Two file panels showing a MyDOS disk](docs/images/toms-navigator.png)<br>TOMS Navigator](samples/tn/README.md) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
+| [![Platforms and ladders in the first room](docs/images/mr-robot.png)<br>Mr. Robot](samples/mr-robot/README.md) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) | [![Purple and white bars folding into a wave](docs/images/kefrens.png)<br>Kefrens Bars](samples/demoscene/kefrens.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) | [![Two file panels showing a MyDOS disk](docs/images/toms-navigator.png)<br>TOMS Navigator](samples/tn/README.md) · [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
 |:---:|:---:|:---:|
 | **[![Interference patterns in rainbow bands](docs/images/plasma.png)<br>Plasma](samples/demoscene/plasma.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex)** | **[![Yellow and pink balls tracing butterfly wings](docs/images/bobs-vbxe.png)<br>Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex)** | **[![Two spheres reflecting a checkerboard floor](docs/images/spheres.png)<br>Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex)** |
 
@@ -34,8 +34,10 @@ You can also [build from source](docs/DEVELOPMENT.md).
 
 ## Run a demo
 
-Try a demo without installing the compiler. Download an Atari executable
-(`.xex`) and load it on your XL/XE or in an emulator with BASIC disabled.
+Try a demo without installing the compiler. On your XL/XE or in an emulator,
+disable BASIC and load an Atari executable (`.xex`). For **TOMS Navigator**,
+boot the disk image (`.atr`) as drive `D1:`. It includes MyDOS.
+
 Start with **Kefrens Bars** on a standard machine. Spheres and Unlimited Bobs
 for VBXE require [VBXE FX 1.2x](samples/vbxe/README.md). Enable a second
 POKEY at `$D210` for sound in Unlimited Bobs for VBXE.
@@ -50,7 +52,7 @@ POKEY at `$D210` for sound in Unlimited Bobs for VBXE.
 |---|---|---|
 | [Mr. Robot](samples/mr-robot/README.md) | All 22 original rooms on a 64 KB PAL XL/XE. Pick a room with the joystick and press fire. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) |
 | [Kefrens Bars](samples/demoscene/kefrens.act) | Waving bars built from one row of pixels | [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
-| [TOMS Navigator](samples/tn/README.md) | A two-panel file manager. Load the XEX from MyDOS. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
+| [TOMS Navigator](samples/tn/README.md) | A two-panel file manager. Boot the ATR to start TN automatically. | [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
 | [Plasma](samples/demoscene/plasma.act) | Waves of color in GTIA mode 9 | [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
 
 ### VBXE FX 1.2x

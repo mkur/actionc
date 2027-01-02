@@ -154,7 +154,7 @@ source files, gallery and hardware requirements. The Linux job uses its newly
 built compiler once per demo with standalone MIR6502 at `-O2` by default.
 It uploads `actionc-demos.zip` as a single workflow artifact. The publisher
 checks the exact inventory, source commit, license and XEX load records.
-It takes the individual XEX downloads from that ZIP so both distribution
+It takes the individual XEX and ATR downloads from that ZIP so both distribution
 forms contain identical binaries.
 
 To add a demo, append a `[[demo]]` entry with `name` and `source`.
@@ -168,10 +168,19 @@ a source file.
 To feature a demo, add `screenshot` and `alt` to its `[[demo]]` entry.
 Use the filename of a 336 × 240 PNG in `docs/images/` and describe the scene.
 The showcase and **Run a demo** use the same programs, hardware order,
-links and XEX downloads. By default, a demo's name and screenshot open its
+links and downloads. By default, a demo's name and screenshot open its
 source. Set `guide` to a sample README such as `tn/README.md` to open
 instructions instead. The builder still compiles `source`. Demos without
 screenshots still ship in the ZIP and as individual downloads.
+
+Set `disk = "mydos"` to offer a bootable ATR alongside the XEX, as for
+[TOMS Navigator](../samples/tn/README.md). The disk uses the XEX basename.
+The builder runs the repository's [atrcopy-rs](../crates/atrcopy-rs/README.md)
+with Cargo to add the compiled XEX to a copy of `atr/mydos.atr` as
+`PROGRAM.AR0`, matching standalone `actionc-run`. The publisher uses
+the same tool to recreate the disk from the archived XEX and compares
+every byte before release. Both steps need Cargo. The ZIP also carries
+the [MyDOS notice](../atr/MYDOS-NOTICE.md) and [source archive](../atr/source/README.md).
 
 Mr. Robot uses `prepare = "mr-robot"`. The builder runs the
 [room packer](../tools/mr-robot/pack.py) and [graphics extractor](../tools/mr-robot/graphics.py)

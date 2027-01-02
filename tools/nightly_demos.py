@@ -2,6 +2,8 @@
 
 import re
 import struct
+import subprocess
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +27,16 @@ class Demo:
     screenshot: str = ""
     alt: str = ""
     guide: str | None = None
+    disk: str | None = None
+
+    @property
+    def atr(self) -> str | None:
+        return Path(self.output).with_suffix(".atr").name if self.disk else None
+
+    @property
+    def downloads(self) -> tuple[str, ...]:
+        disk = self.atr
+        return (disk, self.output) if disk else (self.output,)
 
 
 def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
@@ -58,6 +70,8 @@ def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
             raise ValueError(f"invalid optimization for {demo.name}: {demo.optimization}")
         if demo.prepare not in {None, "mr-robot"}:
             raise ValueError(f"unknown demo preparation: {demo.prepare}")
+        if demo.disk not in {None, "mydos"}:
+            raise ValueError(f"unknown demo disk: {demo.disk}")
         for value in (demo.source, demo.module_path, demo.guide):
             if value and (
                 Path(value).is_absolute() or not (base / value).resolve().is_relative_to(base)
@@ -84,18 +98,48 @@ def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
     return demos
 
 
+def mydos_image(program: bytes) -> bytes:
+    """Use the same MyDOS template, writer and startup name as standalone actionc-run."""
+    with tempfile.TemporaryDirectory() as temp:
+        source = Path(temp) / "PROGRAM.AR0"
+        image = Path(temp) / "boot.atr"
+        source.write_bytes(program)
+        subprocess.check_call(
+            [
+                "cargo", "run", "--quiet", "--locked", "--offline",
+                "--manifest-path", "crates/atrcopy-rs/Cargo.toml",
+                "--bin", "atrcopy-rs", "--",
+                "atr/mydos.atr", "add", "-o", image, source,
+            ],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+        )
+        return image.read_bytes()
+
+
+def demo_licenses(demos: list[Demo]) -> dict[str, bytes]:
+    names = ["LICENSE"]
+    if any(demo.disk == "mydos" for demo in demos):
+        names.extend(["atr/MYDOS-NOTICE.md", "atr/source/README.md", "atr/source/MYDOS453.ARC"])
+    return {name: (ROOT / name).read_bytes() for name in names}
+
+
 def archive_readme(demos: list[Demo], commit: str) -> bytes:
     lines = [
         "actionc demos for Atari 8-bit computers",
         "",
-        "Load an XEX on an Atari or in an emulator with BASIC disabled.",
+        "With BASIC disabled, load an XEX or boot an ATR disk image as drive D1.",
         "The demos use standalone MIR6502 builds. No Action! cartridge is required.",
         "",
     ]
     for demo in demos:
-        lines.append(f"{demo.output}  {demo.name} ({demo.hardware}, {demo.optimization})")
+        downloads = " / ".join(demo.downloads)
+        lines.append(f"{downloads}  {demo.name} ({demo.hardware}, {demo.optimization})")
         if demo.description:
             lines.append(f"  {demo.description}")
+        if demo.atr:
+            lines.append("  MyDOS is included on the ATR. Use the XEX if you already have MyDOS.")
+            lines.append("  See atr/MYDOS-NOTICE.md and atr/source/MYDOS453.ARC for MyDOS.")
         lines.append(f"  samples/{demo.source}")
     lines += [
         "",

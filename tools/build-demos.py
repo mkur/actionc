@@ -17,7 +17,9 @@ from nightly_demos import (
     SAMPLES,
     Demo,
     archive_readme,
+    demo_licenses,
     load_manifest,
+    mydos_image,
     validate_xex,
 )
 
@@ -38,6 +40,12 @@ def demo_link(demo: Demo, prefix: str = "") -> str:
     return f"[{prefix}{demo.name}](samples/{quote(demo.guide or demo.source)})"
 
 
+def download_links(demo: Demo) -> str:
+    return " · ".join(
+        f"[{Path(name).suffix[1:].upper()}]({DOWNLOAD}/{name})" for name in demo.downloads
+    )
+
+
 def showcase_rows(gallery: list[Demo]) -> list[str]:
     lines = []
     for start in range(0, len(gallery), 3):
@@ -45,7 +53,7 @@ def showcase_rows(gallery: list[Demo]) -> list[str]:
         for item in gallery[start : start + 3]:
             image = f"![{item.alt}](docs/images/{item.screenshot})"
             link = demo_link(item, f"{image}<br>")
-            caption = f"{link} · [XEX]({DOWNLOAD}/{item.output})"
+            caption = f"{link} · {download_links(item)}"
             cells.append(f"**{caption}**" if start else caption)
         cells.extend([""] * (3 - len(cells)))
         lines.append("| " + " | ".join(cells) + " |")
@@ -68,10 +76,7 @@ def render_readme(text: str, demos: list[Demo]) -> str:
             "| Demo | What you’ll see | Download |", "|---|---|---|",
         ])
         for demo in group:
-            lines.append(
-                f"| {demo_link(demo)} | {demo.description} "
-                f"| [XEX]({DOWNLOAD}/{demo.output}) |"
-            )
+            lines.append(f"| {demo_link(demo)} | {demo.description} | {download_links(demo)} |")
     return replace_section(text, "demos", lines)
 
 
@@ -83,7 +88,7 @@ def build(demos: list[Demo], compiler: Path, output: Path, commit: str) -> None:
         with zipfile.ZipFile(stage / ARCHIVE, "w") as archive:
             members = {
                 "README.txt": archive_readme(demos, commit),
-                "LICENSE": (ROOT / "LICENSE").read_bytes(),
+                **demo_licenses(demos),
             }
             for demo in demos:
                 path = stage / demo.output
@@ -109,11 +114,18 @@ def build(demos: list[Demo], compiler: Path, output: Path, commit: str) -> None:
                 validate_xex(demo.output, data)
                 members[demo.output] = data
                 print(f"{demo.output} ({len(data):,} bytes)")
+                if demo.atr:
+                    image = mydos_image(data)
+                    (stage / demo.atr).write_bytes(image)
+                    members[demo.atr] = image
+                    print(f"{demo.atr} ({len(image):,} bytes)")
             for name, data in members.items():
                 # Use fixed timestamps for identical inputs.
                 archive.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_DEFLATED)
-        for name in [*(demo.output for demo in demos), ARCHIVE]:
-            (stage / name).replace(output / name)
+        for demo in demos:
+            for name in demo.downloads:
+                (stage / name).replace(output / name)
+        (stage / ARCHIVE).replace(output / ARCHIVE)
     print(output / ARCHIVE)
 
 

@@ -4,24 +4,23 @@ TOMS Navigator (TN) is a two-panel file manager for Atari XL/XE computers
 running **MyDOS**. Open a directory on each side, select files in one panel
 and copy them to the other.
 
-**[Download XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex)** · [Source code](modern/TN.ACT) · [Build and run](#build-from-source)
+**[Download ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr)** · [Source code](modern/TN.ACT) · [Build and run](#build-from-source)
 
 ![TN 1.25 showing the files on drive D1 on the left and an empty D8 on the right](../../docs/images/toms-navigator.png)
 
 ## Start TN
 
-If you already have a MyDOS disk, use the download above. You can also
-[let actionc-run make a bootable disk](#build-from-source) with MyDOS included.
+1. Mount the disk image `toms-navigator.atr` as drive `D1:`.
+2. Boot your XL/XE with BASIC disabled. If the emulator is already running,
+   use **Cold Start** after mounting the disk.
+3. MyDOS starts TN automatically. When the two panels appear, you’re ready.
 
-1. Rename the download to `TN.XEX`. Add it to a copy of a MyDOS 4.53
-   disk, such as [the disk image in this repository](../../atr/mydos.atr).
-   Mount that disk as drive `D1:`.
-2. Boot the Atari or emulator with BASIC disabled.
-3. At the MyDOS menu, press **L** (Load Memory). At the file prompt,
-   type `TN.XEX` and press **Return**.
+The disk includes MyDOS 4.53/3 and TN. The file named `PROGRAM.AR0`
+in the left panel is TN itself. MyDOS runs it each time you boot the disk.
 
-If TN says it requires MyDOS, boot the disk first. Opening the XEX directly
-in an emulator can skip loading MyDOS.
+**Already running MyDOS?** [Download the XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex)
+and save it as `TN.XEX` on your own disk. At the MyDOS menu, press **L**
+(Load Memory), type `TN.XEX` and press **Return**.
 
 ## Try the two panels
 
@@ -52,8 +51,8 @@ and can overwrite files.
 
 1. From the left panel, press **Tab**, then **2**. Check that the right
    panel now shows `D2:`.
-2. Press **Tab** to return to `D1:`. Use `=` to highlight `TN.XEX`.
-   If you started TN with `actionc-run`, the file is called `PROGRAM.AR0`.
+2. Press **Tab** to return to `D1:`. Use `=` to highlight `PROGRAM.AR0`
+   (or `TN.XEX` if you used your own disk).
 3. Press **C**. When the copy finishes, the file appears on both sides.
 
 ## Build from source
@@ -67,15 +66,18 @@ in the folder that contains `samples`.
 actionc-run samples/tn/modern/TN.ACT
 ```
 
-The runner builds TN and boots a temporary MyDOS disk. The program appears
-as `PROGRAM.AR0` because MyDOS starts that file automatically. To keep a
-bootable disk image for later, run
+The runner builds TN and boots a temporary MyDOS disk. To save the
+same kind of bootable disk as the nightly download, run
 
 ```sh
-actionc-run --no-run --out-atr navigator.atr samples/tn/modern/TN.ACT
+actionc-run --no-run --out-atr toms-navigator.atr samples/tn/modern/TN.ACT
 ```
 
 To build just the executable, use `actionc -o TN.XEX samples/tn/modern/TN.ACT`.
+
+The [MyDOS notice](../../atr/MYDOS-NOTICE.md) describes the disk and its
+[source archive](../../atr/source/README.md). Both are in the
+[demo ZIP](https://github.com/mkur/actionc/releases/download/nightly/actionc-demos.zip).
 
 ## Read the code
 
