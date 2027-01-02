@@ -68,10 +68,10 @@ PROC Movement()
   LET walking=direction=PLAY.StickLeft OR direction=PLAY.StickRight
 
   CASE PLAY.robot.state OF
-  WHEN PLAY.Motion.Teleporting(ticksLeft) THEN
+  WHEN .Teleporting(ticksLeft) THEN
     Teleport(ticksLeft,walking)
     RETURN
-  WHEN PLAY.Motion.Jumping(phase) THEN
+  WHEN .Jumping(phase) THEN
     IF phase=PLAY.LaunchPhase THEN
       jumpPitch=120
       jumpRipple=15

@@ -65,36 +65,36 @@ PUBLIC Status FUNC Unpack(BYTE index)
   CARD next,limit,dest,count
   BYTE token,code,extra
   position=0
-  IF index>=PACK.RoomCount THEN RETURN(Status.Bounds) FI
+  IF index>=PACK.RoomCount THEN RETURN(.Bounds) FI
   next=PACK.offsets(index)
   limit=PACK.offsets(index+1)
   position=next
-  IF next>=limit OR limit>PACK.PackedSize THEN RETURN(Status.Bounds) FI
+  IF next>=limit OR limit>PACK.PackedSize THEN RETURN(.Bounds) FI
   dest=0
   WHILE next<limit DO
     position=next
     token=PACK.data(next)
     next==+1
     IF token=$FF THEN
-      IF next#limit OR dest#Capacity THEN RETURN(Status.Length) FI
-      RETURN(Status.OK)
+      IF next#limit OR dest#Capacity THEN RETURN(.Length) FI
+      RETURN(.OK)
     FI
     code=token & $7F
     IF code=$10 THEN code=$90 FI
-    IF Known(code)=0 THEN RETURN(Status.Unknown) FI
+    IF Known(code)=0 THEN RETURN(.Unknown) FI
     count=1
     IF token & $80 THEN
-      IF next=limit THEN RETURN(Status.Truncated) FI
+      IF next=limit THEN RETURN(.Truncated) FI
       extra=PACK.data(next)
       next==+1
       IF extra=0 THEN count=257 ELSE count==+extra FI
     FI
-    IF dest+count>Capacity THEN RETURN(Status.Overflow) FI
+    IF dest+count>Capacity THEN RETURN(.Overflow) FI
     SYS.SetBlock(BYTE POINTER(@cells(0,0))+dest,count,code)
     dest==+count
   OD
   position=next
-RETURN(Status.Truncated)
+RETURN(.Truncated)
 
 PUBLIC Status FUNC IndexMarkers()
   INT row,col
@@ -109,27 +109,27 @@ PUBLIC Status FUNC IndexMarkers()
     col=Columns-1
     WHILE col>=0 DO
       CASE cells(row,col) OF
-      WHEN Cell.Start THEN
+      WHEN .Start THEN
         spawn.x=col spawn.y=row
         found=1
-        cells(row,col)=Cell.Empty
-      WHEN Cell.Monster THEN
-        IF enemies=4 THEN RETURN(Status.TooMany) FI
+        cells(row,col)=.Empty
+      WHEN .Monster THEN
+        IF enemies=4 THEN RETURN(.TooMany) FI
         foes(enemies).x=col foes(enemies).y=row
         enemies==+1
-        cells(row,col)=Cell.Empty
-      WHEN Cell.Portal THEN
-        IF portals=4 THEN RETURN(Status.TooMany) FI
+        cells(row,col)=.Empty
+      WHEN .Portal THEN
+        IF portals=4 THEN RETURN(.TooMany) FI
         pads(portals).x=col pads(portals).y=row
         portals==+1
-      WHEN Cell.Light THEN remaining==+1
+      WHEN .Light THEN remaining==+1
       ESAC
       col==-1
     OD
     row==-1
   OD
-  IF found=0 THEN RETURN(Status.NoStart) FI
-RETURN(Status.OK)
+  IF found=0 THEN RETURN(.NoStart) FI
+RETURN(.OK)
 
 PUBLIC Status FUNC Load(BYTE index)
   LET result=Unpack(index)

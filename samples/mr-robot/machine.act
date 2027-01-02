@@ -498,7 +498,7 @@ PUBLIC PROC Paint()
 
   StatusLine()
   CASE PLAY.robot.state OF
-  WHEN PLAY.Motion.Teleporting(ticksLeft) THEN
+  WHEN .Teleporting(ticksLeft) THEN
     OS.PCOLR0=(ticksLeft RSH 2) & 14
   ELSE
     OS.PCOLR0=ARTWORK.White
@@ -534,11 +534,21 @@ PUBLIC PROC Show(BYTE level)
   missed=0 worst=0
 RETURN
 
-PUBLIC PROC LoadError(BYTE level,code CARD offset)
+PROC ErrorHeader(BYTE level,code)
   SYS.SetBlock(Screen,Capacity+40,0)
   SYS.SetBlock(hud,40,64)
   Label(0,"ROOM") Number(6,level,2)
   Label(9,"ERROR") Number(16,code,2)
+RETURN
+
+PUBLIC PROC MarkerError(BYTE level,code)
+  ErrorHeader(level,code)
+  OS.SDMCTL=$22
+  DO OD
+RETURN
+
+PUBLIC PROC LoadError(BYTE level,code CARD offset)
+  ErrorHeader(level,code)
   Label(19,"AT")
   Number(24,offset/1000,2)
   Number(27,offset MOD 1000,3)

@@ -1,6 +1,6 @@
 # Mr. Robot as a Modern Action! showcase
 
-28 December 2026 · [Sample](../samples/mr-robot/README.md) · [Abstraction review](MR_ROBOT_ABSTRACTIONS.md) · [Design](MR_ROBOT_DESIGN.md)
+2 January 2027 · [Sample](../samples/mr-robot/README.md) · [Abstraction review](MR_ROBOT_ABSTRACTIONS.md) · [Design](MR_ROBOT_DESIGN.md)
 
 Use Mr. Robot to show how expressive Modern Action! can be on a 6502 and to
 measure what those abstractions cost. The sample already uses named modules,
@@ -9,7 +9,7 @@ input for each tick. Keep those boundaries. Start with rules whose meaning
 becomes clearer when expressed as a value, a pattern or a group of related
 fields.
 
-The snippets below are proposed refactorings. The measurements at the end
+Section 2 describes the current game. The other snippets are proposals. The measurements at the end
 describe the earlier baseline. See the [current PAL results](MR_ROBOT_ABSTRACTIONS.md#pal-timing-for-both-graphics-options)
 for the version with the movement variant.
 
@@ -49,47 +49,44 @@ horizontal movement in their current order. Check that phases 15, 16 and
 31 still produce zero vertical displacement. Compare the generated code
 with the original comparisons before deciding whether to request `INLINE`.
 
-## 2. Return a variant from the room loader
+## 2. Match the result of a tick
 
-[ROOM.Load](../samples/mr-robot/room.act) returns a status. The caller
-also reads the public `ROOM.position` to report an error. A packed-data
-failure has a useful byte offset. A missing start marker is a property of
-the expanded room. A [variant](tutorials/VARIANTS.md) can distinguish them.
+[PLAY](../samples/mr-robot/play.act) uses a [variant](tutorials/VARIANTS.md)
+because only a death needs a cause.
 
 ```action
-PUBLIC TYPE LoadResult=VARIANT [
-  Loaded
-  DecodeError [Status reason CARD offset]
-  MarkerError [Status reason]
+PUBLIC TYPE Death=ENUM [Blast Collision LongFall OutOfEnergy]
+PUBLIC TYPE Outcome=VARIANT [
+  Running
+  Cleared
+  Died [Death cause]
 ]
 ```
 
-Keep the decoder position private. Construct the appropriate result in
-`Load` after `Unpack` or `IndexMarkers`. In [MAIN](../samples/mr-robot/main.act),
-the room-entry block could then match the result exhaustively.
+[PlayRoom](../samples/mr-robot/main.act) handles the blast animation before
+returning control to the room loop. The selector supplies the type of
+`.Died`, and its payload supplies the type of `.Blast`.
 
 ```action
-BEGIN
-  USE ALL FROM ROOM.LoadResult
-  CASE ROOM.Load(index) OF
-  WHEN Loaded THEN
-    PLAY.Enter()
-    MACHINE.Show(index+1)
-  WHEN DecodeError(reason,offset) THEN
-    MACHINE.LoadError(index+1,BYTE(reason),offset)
-    RETURN
-  WHEN MarkerError(reason) THEN
-    MACHINE.MarkerError(index+1,BYTE(reason))
-    RETURN
-  ESAC
-END
+CASE PLAY.PlayTick(MACHINE.input) OF
+WHEN .Running THEN
+  AUDIO.Update()
+  MACHINE.Paint()
+WHEN .Cleared THEN RETURN(.Completed)
+WHEN .Died(.Blast) THEN
+  BlastDeath()
+  RETURN(.LifeLost)
+WHEN .Died(_) THEN RETURN(.LifeLost)
+ESAC
 ```
 
-The proposed `MACHINE.MarkerError` would omit the offset. This example
-demonstrates aggregate function results, local constructor imports,
-immutable pattern bindings and exhaustiveness checking outside the frame
-deadline. The [test driver](../tools/mr-robot/test.act) calls the two
-loader stages separately, so add coverage of the public result as well.
+[ROOM.Load](../samples/mr-robot/room.act) keeps its one-byte status.
+`.NoStart` and `.TooMany` describe the expanded grid, so `MarkerError`
+omits the offset. For a bad token, `LoadError` shows `ROOM.position`.
+In separate trials on the same Atari artwork build at `-O3`, adding this
+distinction cost 61 bytes with the enum and 468 bytes with a three-way
+variant carrying the offset on decoding errors. The [VM tests](../tools/vm-runtime-tests/tests/mr_robot.rs)
+check the text on the status line for both kinds of error.
 
 ## 3. Group parallel arrays in a record
 
@@ -185,7 +182,7 @@ Measure the cost of any record passed by value inside the frame loop.
 | High | `IF` and `CASE` expressions | Direction, jump displacement and sound selection |
 | High | Guarded `CASE` | Terrain interactions and collectible items |
 | High | Embedded arrays | Bomb pool, enemy cache and dirty spans |
-| High | Variants | Room loading and diagnostics |
+| High | Variants | Movement state and the cause of a lost life |
 | Medium | Record results | Small groups of calculated values |
 | Medium | `INLINE` | Small scalar functions with measured call overhead |
 | Low | Generics | A shared result type if several APIs need the same structure |

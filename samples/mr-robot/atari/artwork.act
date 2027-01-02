@@ -167,10 +167,10 @@ BYTE FUNC Pose()
   BYTE index
 
   CASE PLAY.robot.state OF
-  WHEN PLAY.Motion.Climbing THEN RETURN(18+((BYTE(PLAY.robot.y) RSH 2) & 1))
-  WHEN PLAY.Motion.Jumping(_) THEN index=3
-  WHEN PLAY.Motion.Falling THEN index=3
-  WHEN PLAY.Motion.Sliding THEN index=8
+  WHEN .Climbing THEN RETURN(18+((BYTE(PLAY.robot.y) RSH 2) & 1))
+  WHEN .Jumping(_) THEN index=3
+  WHEN .Falling THEN index=3
+  WHEN .Sliding THEN index=8
   ELSE
     IF PLAY.robot.moveDir & PLAY.HorizontalMask THEN
       IF oldX#PLAY.robot.x THEN stride=(stride+1) & 7 FI

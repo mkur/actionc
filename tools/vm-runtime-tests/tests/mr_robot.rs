@@ -14,8 +14,15 @@ const MOTION_OFFSET: u16 = MOVE_DIR_OFFSET + 1;
 const MAGNETIC_OFFSET: u16 = MOTION_OFFSET + 2;
 const WALKING: u8 = 1;
 const JUMPING: u8 = 2;
+const CLIMBING: u8 = 4;
 const TELEPORTING: u8 = 6;
 const RIDING_ELEVATOR: u8 = 7;
+
+// The replay driver preserves its numeric outcome and records PLAY.Death on loss.
+const DEATH_BLAST: u8 = 0;
+const DEATH_COLLISION: u8 = 1;
+const DEATH_LONG_FALL: u8 = 2;
+const DEATH_OUT_OF_ENERGY: u8 = 3;
 
 struct Game {
     vm: CompilerVm,
@@ -94,11 +101,15 @@ impl Game {
         }
     }
 
-    fn start_practice(&mut self) {
+    fn choose_practice(&mut self) {
         self.until("MACHINE.Sample");
         self.input(7, 0, 1, 0);
         self.until("MACHINE.Sample");
         self.input(7, 0, 0, 0);
+    }
+
+    fn start_practice(&mut self) {
+        self.choose_practice();
         self.until("ROOM.IndexMarkers");
     }
 
@@ -169,6 +180,46 @@ fn practice_and_bounded_records() {
 }
 
 #[test]
+fn only_packed_data_errors_display_a_byte_offset() {
+    for code in [5, 6, 7] {
+        let mut game = Game::from_image(Game::practice_image());
+        game.choose_practice();
+        if code == 5 {
+            game.until("ROOM.Unpack");
+            game.write(game.word("PACK_data") + 2, 7); // Unknown token at offset 2.
+            game.until("MACHINE.LoadError");
+        } else {
+            game.until("ROOM.IndexMarkers");
+            let grid = game.word("ROOM_cells");
+            if code == 6 {
+                game.write(grid + 18 * 40 + 1, 0); // Missing start.
+            } else {
+                for col in 0..5 {
+                    game.write(grid + col, 43); // One too many enemies.
+                }
+            }
+            game.until("MACHINE.MarkerError");
+        }
+        // Both handlers enable the display after drawing the diagnostic, then stop.
+        for _ in 0..50_000 {
+            game.vm.step_cpu().unwrap();
+            if game.read(0x022f) == 0x22 {
+                break;
+            }
+        }
+        assert_eq!(game.read(0x022f), 0x22);
+        let hud = 0xa320;
+        assert_eq!(game.read(hud + 16), 80 + code);
+        let suffix: Vec<_> = (19..=27).map(|i| game.read(hud + i) - 32).collect();
+        if code == 5 {
+            assert_eq!(suffix, b"AT  00002");
+        } else {
+            assert_eq!(suffix, b"         ");
+        }
+    }
+}
+
+#[test]
 fn landing_precedes_collection() {
     let mut game = Game::new();
     assert_eq!(game.load(), 0);
@@ -208,7 +259,9 @@ fn slot_contact_and_retry() {
         game.write(hits, 1);
         game.until("DRIVER.Done");
         assert_eq!(game.read(result), if protected { 0 } else { 2 });
-        if protected {
+        if !protected {
+            assert_eq!(game.read(game.addr("DRIVER_cause")), DEATH_COLLISION);
+        } else {
             assert_eq!(game.read(shield), 254);
             assert_eq!(game.word("PLAY_score"), 610);
             game.write(shield, 1);
@@ -259,9 +312,41 @@ fn expiry_and_session_counters() {
     assert_eq!(game.read(game.addr("DRIVER_result")), 0);
     game.advance(64);
     assert_eq!(game.read(game.addr("DRIVER_result")), 2);
+    assert_eq!(game.read(game.addr("DRIVER_cause")), DEATH_OUT_OF_ENERGY);
     game.surface(18);
     assert_eq!(game.read(energy), 99);
     assert_eq!(game.read(sound), 0);
+}
+
+#[test]
+fn long_fall_reports_the_cause_and_retry_starts_running() {
+    let mut game = Game::new();
+    game.surface(17);
+    game.advance(1);
+    game.write(game.addr("PLAY_robot") + 4, 113); // Landing at y=152 after 39 scanlines.
+    game.advance(1);
+    assert_eq!(game.read(game.addr("DRIVER_result")), 2);
+    assert_eq!(game.read(game.addr("DRIVER_cause")), DEATH_LONG_FALL);
+    game.surface(17);
+    game.advance(1);
+    assert_eq!(game.read(game.addr("DRIVER_result")), 0);
+}
+
+#[test]
+fn climbing_keeps_its_direction_until_the_next_row() {
+    let mut game = Game::new();
+    game.surface(22); // Left ladder half with a platform one row up.
+    game.write(game.word("ROOM_cells") + 18 * 40 + 1, 17);
+    let controls = game.addr("DRIVER_input");
+    let y = game.addr("PLAY_robot") + 2;
+    game.write(controls, 1);
+    game.advance(4);
+    assert_eq!((game.motion().0, game.read(y)), (CLIMBING, 151));
+    game.write(controls, 0); // Releasing the stick between rows does not cancel the climb.
+    game.advance(7);
+    assert_eq!((game.motion().0, game.read(y)), (CLIMBING, 144));
+    game.advance(1);
+    assert_eq!((game.motion().0, game.read(y)), (WALKING, 144));
 }
 
 #[test]
@@ -320,6 +405,7 @@ fn ignition_explosion_and_expiry() {
     assert_eq!(game.read(tile), 10);
     game.advance(1);
     assert_eq!(game.read(game.addr("DRIVER_result")), 2);
+    assert_eq!(game.read(game.addr("DRIVER_cause")), DEATH_BLAST);
     game.advance(19);
     assert_eq!(game.read(tile), 0);
     game.surface(19);
@@ -661,6 +747,25 @@ fn defeated_enemy_waits_for_the_bonus_sweep() {
 }
 
 #[test]
+fn blast_animation_depends_on_the_death_cause() {
+    for fell_out_of_room in [false, true] {
+        let mut game = Game::with_audio_trace();
+        game.write(game.word("ROOM_cells") + 761, 10); // Blast under the robot.
+        if fell_out_of_room {
+            // A fall ends the tick before contact can refresh the old floor.
+            game.write(game.addr("PLAY_floor"), 10);
+            game.write(game.addr("PLAY_robot") + 2, 178);
+        }
+        game.input(7, 0, 0, 0);
+        game.until("ROOM.Unpack");
+        assert_eq!(
+            game.sound_writes().contains(&(AUDF1 + 1, 0xaa)),
+            !fell_out_of_room
+        );
+    }
+}
+
+#[test]
 fn bonus_and_blast_death_play_their_pulses_before_room_change() {
     let mut game = Game::with_audio_trace();
     game.write(game.addr("PLAY_energy"), 2);
@@ -906,7 +1011,7 @@ fn standalone_selected_ladder_paths() {
     for (tag, phase, stick, fire, tile, expected) in [
         (WALKING, 0, 0, 0, 22, WALKING),
         (WALKING, 0, 0, 1, 22, JUMPING),
-        (WALKING, 0, 1, 0, 22, 4), // TryClimb
+        (WALKING, 0, 1, 0, 22, CLIMBING),
         (JUMPING, 8, 0, 0, 22, JUMPING),
         (JUMPING, 8, 0, 0, 17, WALKING),
         (JUMPING, 25, 0, 0, 17, JUMPING),
@@ -917,7 +1022,7 @@ fn standalone_selected_ladder_paths() {
         game.input(7, stick, fire, 0);
         game.until("PLAY.PlayTick");
         game.set_motion(tag, phase);
-        game.write(game.addr("PLAY_held"), 0);
+        game.write(game.addr("PLAY_fireHeld"), 0);
         let name = if tag == WALKING { "PLAY.Walk" } else { "PLAY.Jump" };
         game.until(name);
         game.write(game.addr("PLAY_floor"), tile);

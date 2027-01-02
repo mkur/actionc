@@ -1,6 +1,6 @@
 # Mr. Robot in modern Action!
 
-Implemented design · 21 December 2026 · Atari XL/XE, 64 KB, PAL · Standalone MIR6502
+Implemented design · 2 January 2027 · Atari XL/XE, 64 KB, PAL · Standalone MIR6502
 
 **Use the original 22 packed rooms and write the rules in readable Action!**
 One room grid stores terrain and pickups. The game advances
@@ -18,8 +18,8 @@ are outside the initial scope.
 
 ## What a reader should see
 
-Start at `Main`, follow one call to `PlayTick`, then open the movement procedure
-for the state of interest. Use [named modules](tutorials/MODULES.md) under
+Start at `Main` and follow `PlayRoom` into `PLAY.PlayTick`. In `AdvanceRobot`,
+open the movement procedure for the state of interest. Use [named modules](tutorials/MODULES.md) under
 [the sample directory](../samples/mr-robot/README.md). Each row describes who can
 change a piece of state.
 
@@ -98,6 +98,11 @@ After game over, the title returns with room 1 selected.
    owns lives and score across retries. A fresh game starts in the chosen room.
    Completing the last room wraps to the first, as in the supplied edition.
 
+`ROOM.Load` returns a `Status`. A missing start or too many markers is a
+problem with the expanded grid. For `.NoStart` and `.TooMany`, display the
+room and error code alone. For a decoding error, include the byte offset
+from `ROOM.position`.
+
 Use an explicit flag for a missing start. Room 14 has three markers and the
 last one encountered is (0, 0). Room 18 also starts at (0, 0). Both cases
 follow the same rule. A room number selects data and has no role in movement
@@ -130,9 +135,13 @@ a transition ends play in the current room.
    redraws leave sound alone. Pause mutes every channel and freezes the
    effects. Room changes, retry, game over and sound off clear them.
 
+`PlayTick` returns `.Running`, `.Cleared` or `.Died(cause)`. The cause records
+which rule ended play even when the tick ends before a terrain check.
+`PlayRoom` plays a rising tone for `.Died(.Blast)`. An enemy collision, a long
+fall and energy depletion lead straight to the same loss of a life.
+
 After the last light, `MAIN` schedules a pulse every other frame while
-`PLAY.AwardBonus()` converts one energy unit into 100 points. A blast death
-plays a rising tone before retry.
+`PLAY.AwardBonus()` converts one energy unit into 100 points.
 
 On the last death, replace the room and sprites with **THE END** and show
 the final score below it. `MAIN` gives the unlit bombs, burning fuses and

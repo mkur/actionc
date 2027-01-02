@@ -1,6 +1,6 @@
 # Mr. Robot abstraction review
 
-Updated 28 December 2026 · [Design](MR_ROBOT_DESIGN.md) · [Earlier PAL measurements](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
+Updated 2 January 2027 · [Design](MR_ROBOT_DESIGN.md) · [Earlier PAL measurements](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
 
 **Keep the explicit input to each game tick and schedule sound independently
 of drawing.** Both graphics options share the simulation, display code and
@@ -26,6 +26,18 @@ from the previous frame and a random byte. A test driver can supply all four
 values without starting the display. Preserve each enemy slot's identity
 when interpreting collision bits, even when an enemy moves or disappears
 during the tick.
+
+### What ends a tick
+
+`PlayTick` starts with `.Running`. Collecting the last light changes the
+result to `.Cleared`. A fatal event sets `.Died(cause)`. The movement and
+hazard routines share one private two-byte result. Only `PlayTick` returns
+it to the caller. Returning a variant separately from `Teleport` and
+`ResolveHazards` pushed the full Atari build 167 bytes into the work font.
+
+`MAIN.PlayRoom` matches `.Died(.Blast)` before `.Died(_)`. This matters when
+a fall ends the tick before the next terrain check. The previous floor
+can still contain a blast even though the fall caused the death.
 
 ### What belongs to a movement state
 
@@ -216,12 +228,12 @@ deterministic decision byte. GTIA supplied the contacts.
 
 | Artwork | Build | XEX bytes | Play ticks | Redraw checks | Missed deadlines | Peak elapsed VCOUNT | Approx. scanlines left |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| Sample | `-O2` | 21,915 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
-| Datamost with DLIs | `-O3` | 25,601 | 38,315 | 392 | 0 | 154 in rooms 3 and 9 | 4 |
+| Sample | `-O2` | 21,515 | 38,481 | 393 | 0 | 147 in rooms 4 and 10 | 18 |
+| Datamost with DLIs | `-O3` | 25,098 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
 
 With the Datamost artwork at the default `$3000` origin, the XEX loads
-through `$93F4`. Static arrays extend beyond it. The last one,
-`MACHINE.bitmap`, ends at `$955C`, leaving 675 bytes before the work font
+through `$91FD`. Static arrays extend beyond it. The last one,
+`MACHINE.bitmap`, ends at `$9365`, leaving 1,178 bytes before the work font
 at `$9800`. The PAL monitor checks that boundary before starting the game.
 
 `MACHINE.Sample()` measures elapsed VCOUNT before waiting for the next
@@ -242,6 +254,6 @@ The builds use different optimization levels and some routes differ.
 Compare each build with its own baseline. After a frame-loop change, run
 the [VM checks and both PAL progressions](../samples/mr-robot/README.md#build-and-test).
 Check collisions and redraws as well as peak time and missed deadlines.
-The four-scanline margin in rooms 3 and 9 makes the Datamost run particularly
+The four-scanline margin in room 9 makes the Datamost run particularly
 important. All four POKEY channels are in use. Any future music driver
 would need an explicit sharing policy and coordinated writes to `AUDCTL`.
