@@ -6,7 +6,25 @@ use actionc::semantic::{SemanticOptions, analyze_compilation_with_options};
 // Seed, three output bytes and two callback counts.
 type PathCheck = (u8, [u8; 3], [u8; 2]);
 
-fn run_pair(source: &str, goal: OptimizationGoal, label: &str, paths: &[PathCheck]) {
+fn execute_reader(program: &CompiledProgram, seed: u8, len: u16) -> (Vec<u8>, u64) {
+    let vm = cio_device::run("reader", program, 1, |vm, _| match seed {
+        0 => cio_device::block(vm, 1, &[], 0x88),
+        134 => cio_device::block(vm, 1, &[], 134),
+        byte => cio_device::block(vm, 1, &[byte], 1),
+    });
+    let bytes = (0x600..0x600 + len)
+        .map(|p| vm.bus().ram().read(p))
+        .collect();
+    (bytes, vm.cpu().cycles())
+}
+
+fn run_pair(
+    source: &str,
+    goal: OptimizationGoal,
+    label: &str,
+    paths: &[PathCheck],
+    run: fn(&CompiledProgram, u8, u16) -> (Vec<u8>, u64),
+) {
     let newline = if goal == OptimizationGoal::Size {
         "\r\n"
     } else {
@@ -20,7 +38,7 @@ fn run_pair(source: &str, goal: OptimizationGoal, label: &str, paths: &[PathChec
     let checked = support::Source::new(&instrumented.replace('\n', newline));
     let check = build(&checked.0, goal);
     for &(seed, out, counts) in paths {
-        let bytes = execute(&check, seed, 5).0;
+        let bytes = run(&check, seed, 5).0;
         assert_eq!(&bytes[..3], out, "{label} {goal:?} {seed}");
         assert_eq!(&bytes[3..], counts, "{label} {goal:?} {seed}");
     }
@@ -29,7 +47,7 @@ fn run_pair(source: &str, goal: OptimizationGoal, label: &str, paths: &[PathChec
     let cycles = paths
         .iter()
         .map(|&(seed, out, _)| {
-            let (bytes, cycles) = execute(&timed, seed, 3);
+            let (bytes, cycles) = run(&timed, seed, 3);
             assert_eq!(bytes, out, "{label} {goal:?} {seed}");
             cycles
         })
@@ -109,6 +127,7 @@ fn compare(name: &str, goal: OptimizationGoal, variants: &[&str], paths: &[PathC
             goal,
             &format!("{name} {expr}"),
             paths,
+            execute,
         );
     }
 }
@@ -142,7 +161,7 @@ fn reuse(goal: OptimizationGoal) {
     ] {
         // This driver only instantiates Map. Count instances before inlining.
         assert_eq!(specializations(&source).1, bodies);
-        run_pair(&source, goal, name, &[(7, [8, 8, 8], counts)]);
+        run_pair(&source, goal, name, &[(7, [8, 8, 8], counts)], execute);
     }
 }
 
@@ -213,6 +232,7 @@ fn score_and_reader_syntax() {
                     (10, [2, 0, 0], [1, 1]),
                     (42, [3, 42, 0], [1, 0]),
                 ],
+                execute,
             );
             run_pair(
                 &fixture(&reader),
@@ -225,6 +245,7 @@ fn score_and_reader_syntax() {
                     (0, [3, 0, 0], [1, 0]),
                     (134, [4, 134, 0], [1, 0]),
                 ],
+                execute_reader,
             );
         }
     }

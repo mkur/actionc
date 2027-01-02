@@ -5,7 +5,7 @@ USE RESULTS AS R
 USE Result FROM RESULTS
 TYPE MaybeDigit=Option<BYTE>
 TYPE Checked<T>=Result<T,CIO.IOError>
-BYTE seed=$6FF,kind=$600
+BYTE kind=$600
 CARD output=$601
 PROC Done=$7F0()
 
@@ -30,10 +30,7 @@ RETURN(ReadDigit(input) |> Map(Points))
 PROC Main()
   CIO.Reader input
   ; counters
-  CIO.InitReader(@input,2,@seed,1)
-  input.atEnd=1
-  IF seed=134 THEN input.error=CIO.IOError(seed)
-  ELSEIF seed<>0 THEN input.limit=input.next+1 FI
+  CIO.InitReader(@input,2,0,0)
   output=0
   CASE ReadScore(@input) OF
     WHEN .OK(.SOME(n)) THEN kind=1 output=n

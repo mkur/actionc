@@ -217,46 +217,50 @@ fn check_reader(mir_standalone: bool, fixture: &str) {
 #[path = "support/fixed_point.rs"]
 mod support;
 
-// Inspect the actual register/IOCB arguments before the host file bridge runs.
-// The stub supplies A and Y, then returns through the driver's own JSR.
+#[path = "support/cio_device.rs"]
+mod cio_device;
+
 fn controlled_device(
     fixture: &str,
     options: &actionc::compiler::CompileOptions,
     expected_calls: usize,
-    mut respond: impl FnMut(&CompilerVm, usize) -> (u8, u8),
+    respond: impl FnMut(&mut CompilerVm, usize) -> (u8, u8),
 ) -> CompilerVm {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
         .join(fixture);
     let program = compile_file(path, options).unwrap();
-    let (mut vm, profile) = support::vm_for(program.runtime());
-    vm.load_atari_object_for_execution(profile, program.object_bytes())
-        .unwrap();
-    // Poison the IOCBs and the next slot so a missing zero write or an
-    // out-of-range channel is observable even without a real device.
-    vm.bus_mut().ram_mut().map(0x0340, &[0x5a; 9 * 16]).unwrap();
-    let mut calls = 0;
-    for _ in 0..1_000_000 {
-        match vm.cpu().registers().pc {
-            0x07f0 => {
-                assert_eq!(calls, expected_calls, "{fixture}");
-                return vm;
-            }
-            actionc_vm::CIOV => {
-                assert!(calls < expected_calls, "unexpected CIOV call {calls}");
-                let (a, y) = respond(&vm, calls);
-                calls += 1;
-                vm.bus_mut()
-                    .ram_mut()
-                    .map(0x0780, &[0xa9, a, 0xa0, y, 0x60])
-                    .unwrap();
-                vm.set_pc(0x0780);
-            }
-            _ => {}
+    cio_device::run(fixture, &program, expected_calls, respond)
+}
+
+#[atari_test::case]
+fn raw_block_reports_zero_progress_separately_from_eof() {
+    let source = support::Source::new(
+        "MODULE RAWBLOCK
+         USE ATARI.CIO
+         BYTE ARRAY data(4)
+         CARD count=$600
+         BYTE eof=$602
+         PROC Done=$7F0()
+         PROC Main()
+           count=99 eof=99
+           CASE CIO.BGet(2,@data(0),4) OF
+             WHEN .OK(part) THEN count=part.count eof=part.atEnd
+             WHEN .ERROR(e) THEN eof=BYTE(e)
+           ESAC
+           Done()
+         RETURN ENDMODULE",
+    );
+    for (_, _, options) in io_modes::cases(true) {
+        let program = compile_file(&source.0, &options).unwrap();
+        for (status, eof) in [(1, 0), (0x88, 1)] {
+            let vm = cio_device::run("raw block", &program, 1, |vm, _| {
+                cio_device::block(vm, 4, &[], status)
+            });
+            assert_eq!(vm.bus().ram().read_word(0x600), 0);
+            assert_eq!(vm.bus().ram().read(0x602), eof);
         }
-        vm.step_cpu().unwrap();
     }
-    panic!("{fixture} did not finish after {calls} calls");
 }
 
 #[atari_test::case]
