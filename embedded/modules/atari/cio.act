@@ -60,25 +60,41 @@ PUBLIC TYPE Reader=[
 PUBLIC CONST BYTE READ_ONLY=4, WRITE_ONLY=8
 CONST BYTE OPEN_FILE=3, GET_BYTES=7, PUT_BYTES=11, CLOSE_FILE=12
 
-PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
-  BYTE ARRAY name(256)
+; Open and XIO consume the copy during the call. Keep the counted string intact.
+CARD FUNC Specification(STRING spec)
+  OWN BYTE ARRAY name(256)
   BYTE i
+  i=0
+  WHILE i<spec(0) DO
+    name(i)=spec(i+1)
+    i==+1
+  OD
+  name(i)=$9B
+RETURN(CARD(@name(0)))
+
+PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
   IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
   LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
   IF block^.handler#$FF THEN RETURN(.ERROR(.ALREADY_OPEN)) FI
 
-  ; CIO expects an ATASCII EOL after the file name. Leave path unchanged.
-  i=0
-  WHILE i<path(0) DO
-    name(i)=path(i+1)
-    i==+1
-  OD
-  name(i)=$9B
-  block^.buffer=CARD(@name(0))
+  block^.buffer=Specification(path)
   block^.length=0
   block^.mode=mode
   block^.aux=aux
   LET status=DRIVER.Execute(channel,OPEN_FILE)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK)
+
+; Special commands that take an EOL-terminated input specification.
+PUBLIC Result FUNC XIO(BYTE channel,command,aux1,aux2 STRING spec)
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  IF command<$0E THEN RETURN(.ERROR(.INVALID_COMMAND)) FI
+  LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
+  block^.buffer=Specification(spec)
+  block^.length=0
+  block^.mode=aux1
+  block^.aux=aux2
+  LET status=DRIVER.Execute(channel,command)
   IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
 RETURN(.OK)
 

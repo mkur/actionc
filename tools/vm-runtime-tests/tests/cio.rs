@@ -232,6 +232,9 @@ fn controlled_device(
     let (mut vm, profile) = support::vm_for(program.runtime());
     vm.load_atari_object_for_execution(profile, program.object_bytes())
         .unwrap();
+    // Poison the IOCBs and the next slot so a missing zero write or an
+    // out-of-range channel is observable even without a real device.
+    vm.bus_mut().ram_mut().map(0x0340, &[0x5a; 9 * 16]).unwrap();
     let mut calls = 0;
     for _ in 0..1_000_000 {
         match vm.cpu().registers().pc {
@@ -444,6 +447,43 @@ fn character_echo_preserves_binary_data_and_reports_closed_input() {
             for offset in 0..16 {
                 assert_eq!(run.memory().read(0x380 + offset), 0x5a);
             }
+        }
+    }
+}
+
+#[atari_test::case]
+fn xio_stages_the_specification_and_preserves_auxiliary_bytes() {
+    let requests = [
+        (0x0e, 0, 0, 0, 1),
+        (0xff, 0x12, 0x34, 255, 0xed),
+        (0x20, 0, 0, 255, 0),
+    ];
+    for (_, _, options) in io_modes::cases(false)
+        .into_iter()
+        .chain(io_modes::cases(true))
+    {
+        let vm = controlled_device("cio-xio.act", &options, requests.len(), |vm, n| {
+            let (command, aux1, aux2, len, status) = requests[n];
+            assert_eq!(vm.cpu().registers().x, 0x30);
+            let ram = vm.bus().ram();
+            assert_eq!(ram.read(0x372), command);
+            assert_eq!(ram.read_word(0x378), 0);
+            assert_eq!((ram.read(0x37a), ram.read(0x37b)), (aux1, aux2));
+            let buffer = ram.read_word(0x374);
+            assert_eq!(ram.read(0x800), len as u8);
+            for i in 0..len {
+                assert_eq!(ram.read(buffer + i), (i + 1) as u8);
+                assert_eq!(ram.read(0x801 + i), (i + 1) as u8);
+            }
+            assert_eq!(ram.read(buffer + len), 0x9b);
+            (0, status)
+        });
+        let ram = vm.bus().ram();
+        for (i, code) in [134, 132, 0, 0xed, 0].into_iter().enumerate() {
+            assert_eq!(ram.read(0x600 + i as u16), code);
+        }
+        for addr in (0x340..0x370).chain(0x380..0x3d0) {
+            assert_eq!(ram.read(addr), 0x5a, "unexpected write at {addr:#x}");
         }
     }
 }

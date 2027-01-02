@@ -1,0 +1,26 @@
+MODULE CIO_XIO
+USE ATARI.CIO
+
+STRING name(256)=$0800
+BYTE ARRAY resultCodes(5)=$0600
+PROC Finished=$07F0()
+
+BYTE FUNC Code(CIO.Result outcome)
+  CASE outcome OF
+    WHEN .OK THEN RETURN(0)
+    WHEN .ERROR(e) THEN RETURN(BYTE(e))
+  ESAC
+
+PROC Main()
+  CARD i
+  name(0)=0
+  resultCodes(0)=Code(CIO.XIO(8,$0D,1,2,name))
+  resultCodes(1)=Code(CIO.XIO(4,$0D,1,2,name))
+  resultCodes(2)=Code(CIO.XIO(3,$0E,0,0,name))
+  name(0)=255
+  FOR i=1 TO 255 DO name(i)=BYTE(i) OD
+  resultCodes(3)=Code(CIO.XIO(3,$FF,$12,$34,name))
+  resultCodes(4)=Code(CIO.XIO(3,$20,0,0,name))
+  Finished()
+RETURN
+ENDMODULE
