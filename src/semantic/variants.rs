@@ -75,7 +75,7 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn open_variant_constructors(
+    pub(super) fn open_local_names(
         &mut self,
         parent: ScopeId,
         syntax_id: LexicalBlockSyntaxId,
@@ -90,38 +90,58 @@ impl Analyzer {
             self.diagnostics.push(Diagnostic::new(span, "local USE ALL FROM is only allowed inside routines"));
             return None;
         };
-        let resolution = resolve_semantic_name(&self.symbols, &self.modules, parent, target);
-        let variant = match resolution {
-            SemanticNameResolution::Symbol(owner) => self.variants.types.get(&owner).cloned(),
-            _ => None,
-        };
-        let Some(variant) = variant else {
-            self.diagnostics.push(Diagnostic::new(span,
-                format!("local USE ALL FROM requires a visible VARIANT type; `{target}` is not one")));
-            return None;
-        };
-        let mut opened = HashMap::new();
-        let initial_errors = self.diagnostics.len();
         let module = module_for_scope(&self.symbols, parent);
-        for constructor in &variant.constructors {
-            let previous = self.opened_variant_constructor(parent, &constructor.name);
-            let alias = module
-                .and_then(|id| self.modules.get(id.0 as usize))
-                .and_then(|module| module.module_alias(&constructor.name));
-            if previous.is_some_and(|id| id != constructor.id)
-                || self.symbols.lookup(parent, &constructor.name).is_some()
-                || alias.is_some()
-            {
-                self.diagnostics.push(Diagnostic::new(span,
-                    format!("local USE ALL FROM collision: `{}` already denotes another visible name; use qualified constructors", constructor.name)));
-            }
-            opened.insert(normalize_name(&constructor.name), constructor.id);
-        }
-        if self.diagnostics.len() != initial_errors {
-            return None;
-        }
+        let imported = target.simple_name()
+            .filter(|name| self.symbols.lookup(parent, name).is_none())
+            .and_then(|name| self.modules[module?.0 as usize].module_alias(name));
         let scope = self.symbols.add_scope(ScopeKind::LexicalBlock, Some(parent));
-        self.variants.opened.insert(scope, opened);
+        if let (Some(owner), Some(id)) = (module, imported) {
+            let owner = &self.modules[owner.0 as usize];
+            for &symbol in self.modules[id.0 as usize].public_symbols.values() {
+                let name = &self.symbols.symbols[symbol.0].name;
+                if self.symbols.lookup(parent, name).is_some_and(|other| other != symbol)
+                    || self.opened_variant_constructor(parent, name).is_some()
+                    || owner.module_alias(name).is_some()
+                {
+                    self.diagnostics.push(Diagnostic::new(span,
+                        format!("local USE ALL FROM collision for `{name}`; use a qualified name")));
+                    continue;
+                }
+                self.symbols.bind_alias(scope, name.clone(), symbol)
+                    .expect("public names in one module are unique");
+            }
+        } else {
+            let resolution = resolve_semantic_name(&self.symbols, &self.modules, parent, target);
+            let variant = match resolution {
+                SemanticNameResolution::Symbol(owner) => self.variants.types.get(&owner).cloned(),
+                _ => None,
+            };
+            let Some(variant) = variant else {
+                self.diagnostics.push(Diagnostic::new(span,
+                    format!("local USE ALL FROM requires a visible VARIANT type or module alias; `{target}` is not one")));
+                return None;
+            };
+            let mut opened = HashMap::new();
+            let initial_errors = self.diagnostics.len();
+            for constructor in &variant.constructors {
+                let previous = self.opened_variant_constructor(parent, &constructor.name);
+                let alias = module
+                    .and_then(|id| self.modules.get(id.0 as usize))
+                    .and_then(|module| module.module_alias(&constructor.name));
+                if previous.is_some_and(|id| id != constructor.id)
+                    || self.symbols.lookup(parent, &constructor.name).is_some()
+                    || alias.is_some()
+                {
+                    self.diagnostics.push(Diagnostic::new(span,
+                        format!("local USE ALL FROM collision: `{}` already denotes another visible name; use qualified constructors", constructor.name)));
+                }
+                opened.insert(normalize_name(&constructor.name), constructor.id);
+            }
+            if self.diagnostics.len() != initial_errors {
+                return None;
+            }
+            self.variants.opened.insert(scope, opened);
+        }
         self.active_lexical_path.push(syntax_id.0);
         self.lexical_blocks.push(SemanticLexicalBlock {
             syntax_id, scope, parent, routine, module: self.active_module,

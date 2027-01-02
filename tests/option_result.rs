@@ -123,3 +123,25 @@ fn aggregate_call_diagnostics_are_reported_before_lowering() {
     reject(&score_client("R.Map(input,Points)"), "cannot infer");
     reject(&score_client(".OK(1)"), "expected");
 }
+
+#[atari_test::case]
+fn local_module_opening_tracks_public_identity_and_visibility() {
+    let source = |body: &str| {
+        format!(
+            "MODULE APP USE OPTIONS AS O USE RESULTS AS R
+PROC Main()
+{body}
+RETURN ENDMODULE"
+        )
+    };
+    reject(
+        &source("USE ALL FROM O\nUSE ALL FROM R"),
+        "collision for `Map`",
+    );
+    let body = "BEGIN\nUSE ALL FROM O\nLET a=IsSome(Option<BYTE>.SOME(1))\nEND";
+    checked_bodies(&source(body)).unwrap();
+    reject(
+        &source(&format!("{body}\nLET b=IsSome(O.Option<BYTE>.NONE)")),
+        "IsSome",
+    );
+}
