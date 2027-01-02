@@ -185,3 +185,34 @@ fn pipelines_call_the_named_stage_and_require_unambiguous_checks() {
     );
     actionc::semantic::analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
 }
+
+#[atari_test::case]
+fn selective_import_preserves_public_type_identity_only() {
+    let source = "MODULE CLIENT
+USE RESULTS AS R
+USE Result FROM RESULTS
+USE ReadError FROM ATARI.CIO
+USE ATARI.CIO
+PROC Main()
+  LET reason=CIO.ReadError.END_OF_FILE
+  LET Result<BYTE,ReadError> v=R.Result<BYTE,CIO.ReadError>.ERROR(reason)
+  LET x=R.IsOk(v)
+RETURN ENDMODULE";
+    checked_bodies(source).unwrap();
+    reject(&source.replace("R.IsOk", "IsOk"), "IsOk");
+    reject(
+        &source.replace("USE Result FROM", "USE Map FROM"),
+        "not a type",
+    );
+    reject(
+        &source.replace("USE ReadError FROM", "USE Refill FROM"),
+        "no public type",
+    );
+    reject(
+        &source.replace(
+            "USE RESULTS AS R",
+            "USE RESULTS AS R USE Option FROM OPTIONS USE Option FROM STACKS",
+        ),
+        "collision",
+    );
+}

@@ -346,6 +346,11 @@ impl<'a> Parser<'a> {
         let start = self.peek().span.start;
         self.eat_contextual("USE");
         let all = self.eat_contextual("ALL");
+        let selected_type = if !all && self.is_contextual_at(self.pos + 1, "FROM") {
+            let name = self.expect_ident();
+            self.eat_contextual("FROM");
+            name
+        } else { None };
         if all && !self.eat_contextual("FROM") {
             self.diagnostics.push(Diagnostic::new(
                 self.peek().span,
@@ -389,7 +394,10 @@ impl<'a> Parser<'a> {
                 "USE ALL FROM cannot use AS",
             ));
         }
-        let alias = if all {
+        if selected_type.is_some() && explicit_alias.is_some() {
+            self.diagnostics.push(Diagnostic::new(path.span, "selective type imports cannot use AS"));
+        }
+        let alias = if all || selected_type.is_some() {
             None
         } else {
             explicit_alias.or_else(|| path.components.last().cloned())
@@ -398,6 +406,7 @@ impl<'a> Parser<'a> {
         UseDecl {
             path,
             alias,
+            selected_type,
             all,
             span: Span::new(start, self.previous_end()),
         }

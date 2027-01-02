@@ -50,6 +50,7 @@ pub struct UseDecl {
     /// The explicit or default alias. `USE ALL FROM` clauses have no alias.
     pub alias: Option<String>,
     pub all: bool,
+    pub selected_type: Option<String>,
     pub span: Span,
 }
 

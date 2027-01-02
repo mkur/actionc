@@ -1437,7 +1437,28 @@ impl Analyzer {
                     ));
                     continue;
                 };
-                if use_decl.all {
+                if let Some(name) = &use_decl.selected_type {
+                    if !self.options.let_bindings {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span, "selective type imports require the modern profile"));
+                        continue;
+                    }
+                    let target = &self.modules[target_id.0 as usize];
+                    let Some(id) = target.public_symbol(name) else {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span,
+                            format!("module `{}` has no public type `{name}`", use_decl.path.display_name())));
+                        continue;
+                    };
+                    if !matches!(self.symbols.symbols[id.0].class, SymbolClass::Type | SymbolClass::Record) {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span, format!("`{name}` is not a type")));
+                        continue;
+                    }
+                    let owner = &self.modules[loaded.id.0 as usize];
+                    if owner.module_alias(name).is_some()
+                        || self.symbols.bind_alias(owner.scope, name.clone(), id).is_err()
+                    {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span, format!("type import collision for `{name}`")));
+                    }
+                } else if use_decl.all {
                     self.install_use_all(loaded.id, target_id, use_decl);
                 } else if let Some(alias) = &use_decl.alias {
                     self.install_module_alias(loaded.id, target_id, alias, use_decl.span);

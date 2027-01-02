@@ -345,6 +345,7 @@ impl<'a> CompilationLoader<'a> {
             path: ModulePath::new(vec!["SYS".to_string()], span),
             alias: None,
             all: false,
+            selected_type: None,
             span,
         })?;
         self.modules[using_module.0 as usize]
