@@ -255,15 +255,21 @@ During play you need only read `height(col)`.
 
 ## Generating a table
 
-You can have the compiler calculate the 32 heights in listing 9–4.
-Replace the `height` declaration and its list of numbers with this code.
+A **generator** fills part or all of an array when you compile the
+program. Each `YIELD` adds one element and execution continues with
+the next statement. `RETURN` ends the generator.
+
+Replace the `height` array in Listing 9–4 with this generator and its call.
 
 ```text
-BYTE GENERATOR SineWave(BYTE stride,radius)
+BYTE GENERATOR SineWave(
+    BYTE stride,radius)
   BYTE phase
+  INT offset
   phase=0
   DO
-    YIELD(BYTE(INT(radius)+SIN256(phase,radius)))
+    offset=SIN256(phase,radius)
+    YIELD(BYTE(INT(radius)+offset))
     phase==+stride
   UNTIL phase=0
   OD
@@ -273,8 +279,8 @@ CONST BYTE ARRAY height=[SineWave(8,4)]
 ```
 
 One turn has 256 phases. Starting at zero and adding eight visits
-32 phases before the byte wraps to zero. Each `YIELD` supplies the
-next height. The compiler counts them, so `ELEMENTS(height)` gives 32.
+32 phases before the byte wraps to zero. The compiler counts the
+values supplied by `YIELD`, so `ELEMENTS(height)` gives 32.
 At phase 64, `SIN256(64,4)` gives 4. Adding the radius
 gives 8, the height in column 8. The Atari loads the finished table.
 It never runs the loop that calculated it.
@@ -312,26 +318,76 @@ CONST BYTE ARRAY heights AT $5500=[SineWave(8,4)]
 
 The first declaration gives a name to bytes already in memory.
 The second loads the 32 heights at `$5500–$551F`. Moving the main
-program leaves the table in place. The [Kefrens demo](../../samples/demoscene/kefrens.act)
-uses two such tables and a generated display list. Its final three
-bytes are `ANTIC.JVB <displayList >displayList`. The last two bytes
-point back to the first instruction.
-
-**Limits.** Declare generated tables, `CONST` arrays and initialized
-`AT` arrays at module scope with one dimension. Use `BYTE`, `CHAR`,
-`CARD` or `INT` and match the generator’s result type to the array.
-The compiler counts literals, address selectors and every value yielded.
-If you write a bound, the final count must match it exactly.
-The complete list must occupy 1 to 65,535 bytes. The compiler stops
-an initializer after 1,000,000 evaluation steps.
-Use constant arguments, scalar locals, arithmetic, tests and loops.
-Runtime calls and reads from changing memory are errors.
+program leaves the table in place.
 
 Generated tables and `CONST` arrays work on the Atari, 65816 and
 68000 targets. Initialized `AT` arrays require Atari XEX output.
 Choose free RAM. The compiler rejects wrapping ranges and conflicts
 with another loaded array, the program or loader vectors. It cannot
 tell which memory your own hardware or machine routines use.
+
+## Building an ANTIC display list
+
+ANTIC reads a **display list** to find out what to draw on the screen.
+The [Kefrens demo](../../samples/demoscene/kefrens.act) tells ANTIC to
+read the same 40 bytes at `$5400` for each of 96 rows. In mode D each
+row spans two scanlines, so 96 rows fill 192 scanlines. A generator
+lets you write the three bytes for one row and repeat them 96 times.
+
+### **Listing 9–5.** Count the bytes in a display list
+
+The program loads the list at `$5000` and prints its size on the usual text screen.
+
+```action
+MODULE ROWS
+USE SYS
+USE ATARI.ANTIC
+
+BYTE GENERATOR RepeatedRows(
+    BYTE count, CARD screen)
+  BYTE i
+  FOR i=1 TO count DO
+    YIELD(ANTIC.MODE_D+ANTIC.DL_LMS)
+    YIELD(BYTE(screen))
+    YIELD(BYTE(screen RSH 8))
+  OD
+RETURN
+
+CONST BYTE ARRAY displayList AT $5000=[
+  ANTIC.BLANK_8
+  ANTIC.BLANK_8
+  ANTIC.BLANK_8
+  RepeatedRows(96,$5400)
+  ANTIC.JVB <displayList >displayList
+]
+
+PROC Main()
+  SYS.PrintCE(ELEMENTS(displayList))
+RETURN
+ENDMODULE
+```
+
+```output
+294
+```
+
+The first `YIELD` combines mode D (`$0D`) with the instruction to load
+a memory address (`$40`). The next two split `$5400` into its low byte
+and high byte, in the order ANTIC reads them.
+
+| Array indices | Bytes in hexadecimal | What ANTIC does |
+| --- | --- | --- |
+| 0–2 | `70 70 70` | Leave 24 scanlines blank. |
+| 3–290 | `4D 00 54` × 96 | Read each row from `$5400`. |
+| 291–293 | `41 00 50` | Wait for vertical blank and restart at `$5000`. |
+
+You can mix ordinary values and generator calls in the same list.
+The compiler counts all three parts, giving 3 + 96 × 3 + 3 = 294.
+`<displayList` and `>displayList` supply the low and high bytes of the
+list’s own address. The last instruction points back to the first.
+
+> **Try it.** Change `96` to `48` in the call to `RepeatedRows`. The
+> program prints 150. The first and last three bytes stay the same.
 
 ## Declaring a buffer
 
@@ -367,6 +423,9 @@ Here `ELEMENTS(scores)` gives 4. The last two bytes start at zero.
 | Form | Rule |
 | --- | --- |
 | [`BYTE ARRAY hits(4)=[3 5 2 7]`](#indexing-and-measuring) | Declare four bytes. The first subscript is 0 and the last is 3. |
+| [`BYTE GENERATOR Rows()`](#generating-a-table) | Supply bytes to an array initializer at compile time. End with `RETURN`. |
+| [`YIELD(n)`](#building-an-antic-display-list) | Append one element and continue the generator. |
+| [`CONST BYTE ARRAY a AT $5000=[…]`](#choosing-an-atari-address) | Load a read-only table at a fixed Atari address. |
 | `hits(i)=n` | Replace one element. All other elements keep their values. |
 | `ELEMENTS(hits)` | Count elements using the written bound or the length of the initial list. |
 | `SIZEOF(hits)` | Count bytes. A `CARD` element uses two. |
@@ -390,6 +449,16 @@ that the new length will fit in a byte.
 `FALSE` supplies 0 and `NIL` supplies a zero address.
 [Chapter 10](10-pointers.md#an-absent-pointer) uses `NULL` for
 a missing pointer in an expression.
+
+**Generator and array limits.** Declare generated tables, `CONST` arrays and initialized
+`AT` arrays at module scope with one dimension. Use `BYTE`, `CHAR`,
+`CARD` or `INT` and match the generator’s result type to the array.
+The compiler counts literals, address selectors and every value yielded.
+If you write a bound, the final count must match it exactly.
+The complete list must occupy 1 to 65,535 bytes. The compiler stops
+an initializer after 1,000,000 evaluation steps.
+Use constant arguments, scalar locals, arithmetic, tests and loops.
+Runtime calls and reads from changing memory are errors.
 
 **Tables.** [Chapter 14](14-arrays.md) arranges enemy slots in
 rows and columns. [Chapter 27](27-machine-code.md#addresses-in-data)

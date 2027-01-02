@@ -109,9 +109,7 @@ The whole word `FOR` is reserved, even when written `for`.
 
 ### Contextual keywords and built-in names
 
-Position matters. In `OWN BYTE wave`, `OWN` qualifies a local variable.
-In `BYTE own`, `own` names the variable. This list also includes built-in
-types, literal values and layout queries such as `SIZEOF`.
+In `OWN BYTE wave`, `OWN` qualifies a local variable. In `BYTE own`, `own` names it.
 
 | Word | Meaning | See |
 | --- | --- | ---: |
@@ -119,9 +117,11 @@ types, literal values and layout queries such as `SIZEOF`.
 | `ALIGNOF` | Find the required alignment in bytes. | [11](chapters/11-records.md#fields-and-layout) |
 | `ALL` | In `USE ALL FROM`, bring names into scope without a prefix. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
 | `AS` | Choose a local name for an imported module. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
+| `AT` | Place an initialized array at a fixed address in an Atari load file. | [9](chapters/09-arrays.md#choosing-an-atari-address) |
 | `BEGIN` | Open a block with its own local names. | [5](chapters/05-variables.md#which-name-is-visible) |
 | `CASE` | Select an arm by value or pattern. | [7](chapters/07-control.md#selecting-with-case) |
-| `CONST` | Name a value calculated at compile time. | [5](chapters/05-variables.md#three-kinds-of-name) |
+| `CONST` | Name a compile-time value or declare a read-only array. | [5](chapters/05-variables.md#three-kinds-of-name), [9](chapters/09-arrays.md#generating-a-table) |
+| `COS256` | Calculate a scaled cosine at compile time. One turn is 256 phases. | [9](chapters/09-arrays.md#generating-a-table) |
 | `DATA` | Name a block of bytes and addresses. | [27](chapters/27-machine-code.md#addresses-in-data) |
 | `ELEMENTS` | Count the elements in an array of known dimensions. | [9](chapters/09-arrays.md#indexing-and-measuring) |
 | `END` | Close a `BEGIN` block. | [5](chapters/05-variables.md#which-name-is-visible) |
@@ -131,7 +131,8 @@ types, literal values and layout queries such as `SIZEOF`.
 | `ESAC` | End a `CASE`. | [7](chapters/07-control.md#selecting-with-case) |
 | `EXTERNAL` | Declare a public routine supplied by the runtime. | [20](chapters/20-interfaces.md#reading-a-library-interface) |
 | `FALSE` | Supply zero in an initializer list. | [9](chapters/09-arrays.md#indexing-and-measuring) |
-| `FROM` | Select a public type with `USE T FROM M` or open names with `USE ALL FROM`. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
+| `FROM` | Import one type (`USE T FROM M`) or all public names (`USE ALL FROM M`). | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
+| `GENERATOR` | Declare a routine that supplies array elements at compile time. | [9](chapters/09-arrays.md#generating-a-table) |
 | `INLINE` | Request expansion of a routine at its call site. | [8](chapters/08-routines.md#a-note-on-inline) |
 | `LET` | Give a result an immutable local name. | [5](chapters/05-variables.md#three-kinds-of-name) |
 | `LONGCARD` | Unsigned 32-bit integer. | [5](chapters/05-variables.md#integer-types) |
@@ -147,6 +148,7 @@ types, literal values and layout queries such as `SIZEOF`.
 | `PUBLIC` | Make a declaration available to other modules. | [19](chapters/19-modules.md#building-the-project) |
 | `REAL` | Store a floating-point number. | [13](chapters/13-numbers.md#writing-a-real-number) |
 | `REM` | In a compound update, `==REM` means `==MOD`. | [7](chapters/07-control.md#updating-a-value) |
+| `SIN256` | Calculate a scaled sine at compile time. One turn is 256 phases. | [9](chapters/09-arrays.md#generating-a-table) |
 | `SIZE` | Unsigned integer for sizes on the target machine. | [5](chapters/05-variables.md#integer-types) |
 | `SIZEOF` | Find the size of a type or object in bytes. | [11](chapters/11-records.md#fields-and-layout) |
 | `STRING` | Refer to a length-prefixed Action! string. | [9](chapters/09-arrays.md#strings-carry-their-length) |
@@ -156,6 +158,7 @@ types, literal values and layout queries such as `SIZEOF`.
 | `VARIANT` | Define alternatives distinguished by a tag. | [16](chapters/16-variants.md#constructing-a-value) |
 | `VOLATILE` | Preserve each read and write in program order. | [10](chapters/10-pointers.md#working-with-known-addresses) |
 | `WHEN` | Introduce a label, range or pattern in `CASE`. | [7](chapters/07-control.md#selecting-with-case) |
+| `YIELD` | Supply the next array element and continue the generator. | [9](chapters/09-arrays.md#building-an-antic-display-list) |
 
 ### Operators and special symbols
 

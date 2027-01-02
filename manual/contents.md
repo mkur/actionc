@@ -109,8 +109,9 @@ Pass arguments and return results. Divide a bonus round into
 ## Working with memory
 
 [**9. Arrays and strings**](chapters/09-arrays.md)\
-Count elements and check bounds. [Collect three initials](chapters/09-arrays.md#building-a-string-one-character-at-a-time)
-and [plot an enemy’s flight](chapters/09-arrays.md#plotting-an-enemy-flight-path).
+[Collect three initials](chapters/09-arrays.md#building-a-string-one-character-at-a-time),
+[plot an enemy’s flight](chapters/09-arrays.md#plotting-an-enemy-flight-path)
+and use a generator to [build an ANTIC display list](chapters/09-arrays.md#building-an-antic-display-list).
 
 [**10. Pointers and addresses**](chapters/10-pointers.md)\
 [Choose a scoring rule](chapters/10-pointers.md#choosing-a-routine-at-run-time)
