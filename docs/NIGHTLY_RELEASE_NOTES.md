@@ -3,25 +3,28 @@
 This is an automated development build from the latest tested commit on
 `main`. Nightly behavior and compiler output may change without notice.
 
+Open `README.md` in the extracted compiler package to compile the included
+`hello.act`. Both editions of the **Modern Action! Programmer’s Manual**
+are in the `manual` folder. You can also download them separately.
+
+[PDF](https://github.com/mkur/actionc/releases/download/nightly/actionc-manual.pdf) · [Offline HTML](https://github.com/mkur/actionc/releases/download/nightly/actionc-manual.html)
+
 ## Atari demos
 
 Load an individual `.xex` on your Atari or in an emulator, or download
 `actionc-demos.zip` for the whole collection. These are standalone builds.
 Disable BASIC. Spheres and Unlimited Bobs for VBXE require VBXE FX 1.2x.
 For sound in the VBXE edition of Unlimited Bobs, enable a second POKEY
-at `$D210`. The
-[demo table](https://github.com/mkur/actionc/blob/nightly/README.md#run-a-demo)
+at `$D210`.
+
+The [demo table](https://github.com/mkur/actionc/blob/nightly/README.md#run-a-demo)
 links each download to its source. The [nightly source tree](https://github.com/mkur/actionc/tree/nightly)
 includes the demos, build tools and Action! runtime sources.
 
 ## Compiler downloads
 
-The release provides separate archives for:
-
-- Linux x86-64;
-- Windows x86-64;
-- macOS Apple Silicon;
-- macOS Intel.
+Choose the archive for Windows x86-64, macOS (Apple silicon or Intel)
+or Linux x86-64.
 
 Each package includes `actionc`, `actionc-run`, `actionc-emit` and the
 experimental WDC 65816 compiler, `actionc-65816`. Run `actionc-65816 --help`

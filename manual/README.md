@@ -3,14 +3,15 @@
 **Programmer’s Manual for Atari 8-bit computers · Preview edition**
 
 [Read the PDF](actionc-manual.pdf) for a printable book with bookmarks and
-a clickable contents page. For a searchable offline copy, save the
-[HTML edition](actionc-manual.html) and open it in a browser. On GitHub,
-use **Download raw file** to save the HTML. It includes the illustrations
-and fonts.
+a clickable contents page. Open the [HTML edition](actionc-manual.html)
+in a browser for offline reading. It includes the illustrations and fonts.
+Both editions come with the compiler. You can also
+[download the nightly HTML](https://github.com/mkur/actionc/releases/download/nightly/actionc-manual.html)
+separately.
 
-Start with [the greeting on the cover](guide.md), then
-[read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard). Use
-`actionc --wait-for-key` with the default MIR6502 mode and standalone runtime.
+Start with [the greeting on the cover](guide.md). Follow the
+[installation instructions](contents.md#2-installing-and-using-the-compiler)
+to compile it, then [read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard).
 
 The [core language reference](contents.md#part-ii-the-core-language) covers
 Chapters 4–12, from [using the system library](chapters/04-structure.md#calling-the-system-library)

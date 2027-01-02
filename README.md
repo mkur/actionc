@@ -22,9 +22,9 @@ Choose the [nightly build](https://github.com/mkur/actionc/releases/tag/nightly)
 |:---:|:---:|:---:|
 | [x86-64 · ZIP][win] | [Apple silicon][mac-arm] · [Intel][mac-intel] | [x86-64 · tar.gz][linux] |
 
-Extract the archive, open a terminal in the extracted folder and
-[compile your first program](#your-first-program). Windows and macOS may
-display a warning because the builds are unsigned.
+Extract the archive and [compile your first program](#your-first-program).
+Each package includes `hello.act`, a quick start and the Programmer’s Manual.
+Windows and macOS may display a warning because the builds are unsigned.
 You can also [build from source](docs/DEVELOPMENT.md).
 
 [win]: https://github.com/mkur/actionc/releases/download/nightly/actionc-nightly-x86_64-pc-windows-msvc.zip
@@ -64,8 +64,8 @@ Unlimited Bobs for VBXE, enable a second POKEY at `$D210`.
 
 ## Your first program
 
-In a plain text editor, save [this program](samples/hello-world.act) as `hello.act`
-in the extracted folder. The line below the program shows its output.
+Open `hello.act` in a plain text editor, or save [this sample](samples/hello-world.act)
+under that name in the extracted folder. Here’s the program and its output.
 
 ```action
 PROC Main()
@@ -91,14 +91,14 @@ Open a terminal in the same folder and run the command for your system.
 ./actionc --wait-for-key hello.act
 ```
 
-Load `hello.xex` on your Atari to see the greeting. `--wait-for-key` keeps
+Load `hello.xex` on your Atari with BASIC disabled. `--wait-for-key` keeps
 it on screen until you press a key. Press SPACE to return to DOS.
 The compiler’s [GPL notice](USAGE.md#runtimes) appears because the program
 includes the runtime code for `PrintE`.
 
-**Using an emulator?** Replace `actionc` with `actionc-run` in the command
-above to compile and launch in one step. Install [Atari800](https://atari800.github.io/)
-or, on Windows, [Altirra](https://www.virtualdub.org/altirra.html).
+**Using an emulator?** Install [Atari800](https://atari800.github.io/)
+or, on Windows, [Altirra](https://www.virtualdub.org/altirra.html). Replace
+`actionc` with `actionc-run` in the command above to compile and launch in one step.
 The [emulator guide](docs/ACTIONC_RUN.md) also explains how to make a bootable disk.
 
 ## Modern Action!
@@ -141,7 +141,10 @@ system library. Change `level` to 2 and the program prints `BONUS 10`.
 
 <a href="manual/actionc-manual.pdf"><img align="right" width="116" src="docs/images/manual-cover.png" alt="Modern Action! Programmer’s Manual cover"></a>
 
-**[Read the PDF](manual/actionc-manual.pdf) · [Offline HTML](manual/actionc-manual.html)**
+**[Read the PDF](manual/actionc-manual.pdf) · [Download offline HTML](https://github.com/mkur/actionc/releases/download/nightly/actionc-manual.html)**
+
+Both editions open offline. The [HTML file](manual/actionc-manual.html)
+includes the illustrations and fonts.
 
 Start with [the greeting on the cover](manual/guide.md) and
 [read a name from the keyboard](manual/contents.md#3-reading-a-name-from-the-keyboard).

@@ -33,7 +33,10 @@ ACTION_RUNTIME_SOURCE_FILES = {
     "SYSMISC.ACT",
     "SYSSTR.ACT",
 }
+MANUALS = ("actionc-manual.pdf", "actionc-manual.html")
 COMMON_PACKAGE_FILES = {
+    "hello.act",
+    *(f"manual/{name}" for name in MANUALS),
     "BUILD-INFO.txt",
     "LICENSE",
     "README.md",
@@ -132,6 +135,11 @@ def validate_member_inventory(path: Path, names: list[str], target: str) -> None
         )
 
 
+def validate_manual(path: Path, name: str, data: bytes) -> None:
+    if data != (ROOT / "manual" / name).read_bytes():
+        raise ReleaseError(f"{path.name} has an inconsistent {name}")
+
+
 def validate_zip(path: Path, target: str, commit: str, channel: str) -> None:
     try:
         with zipfile.ZipFile(path) as package:
@@ -144,6 +152,8 @@ def validate_zip(path: Path, target: str, commit: str, channel: str) -> None:
             validate_member_inventory(path, names, target)
             root = f"actionc-nightly-{target}"
             build_info = package.read(f"{root}/BUILD-INFO.txt").decode("utf-8")
+            for name in MANUALS:
+                validate_manual(path, name, package.read(f"{root}/manual/{name}"))
     except (UnicodeDecodeError, zipfile.BadZipFile) as error:
         raise ReleaseError(f"invalid nightly archive {path}: {error}") from error
     validate_build_info(build_info, target, commit, channel)
@@ -162,6 +172,9 @@ def validate_tar(path: Path, target: str, commit: str, channel: str) -> None:
             if extracted is None:
                 raise ReleaseError(f"{path.name} is missing BUILD-INFO.txt")
             build_info = extracted.read().decode("utf-8")
+            for name in MANUALS:
+                with package.extractfile(f"{root}/manual/{name}") as book:
+                    validate_manual(path, name, book.read())
     except (UnicodeDecodeError, tarfile.TarError) as error:
         raise ReleaseError(f"invalid nightly archive {path}: {error}") from error
     validate_build_info(build_info, target, commit, channel)
@@ -279,6 +292,11 @@ def prepare(args: argparse.Namespace) -> Path:
     for name, data in demos.items():
         destination = output_dir / name
         destination.write_bytes(data)
+        output_assets.append(destination)
+
+    for name in MANUALS:
+        destination = output_dir / name
+        shutil.copyfile(ROOT / "manual" / name, destination)
         output_assets.append(destination)
 
     source_destination = output_dir / ACTION_SOURCE_NAME

@@ -123,13 +123,22 @@ actionc-nightly-x86_64-apple-darwin.tar.gz
 Every compiler archive has one root directory and contains:
 
 - `actionc`, `actionc-run`, `actionc-emit` and the experimental `actionc-65816`
-  with the host executable suffix;
-- `README.md`, `USAGE.md`, and `LICENSE`;
-- `docs/ACTIONC_RUN.md`;
-- `BUILD-INFO.txt`;
+  with the host executable suffix
+- a platform-specific `README.md` with commands to compile and run the
+  included `hello.act`, copied from [Hello World](../samples/hello-world.act)
+- `manual/actionc-manual.pdf` and `manual/actionc-manual.html`
+- `USAGE.md`, `LICENSE` and `docs/ACTIONC_RUN.md`
+- `BUILD-INFO.txt`
 - the notices and license texts for embedded third-party components.
 
-The release also contains the pinned Action! corresponding-source snapshot,
+Links between the packaged guides work offline. In the packaged command
+references, links to additional tutorials and scripts open the matching
+source revision on GitHub.
+
+The publisher compares both manuals in every archive with the files in
+`manual/` and publishes the same editions as separate downloads. To update
+them, follow the [manual build instructions](../manual/README.md). The
+release also contains the pinned Action! corresponding-source snapshot,
 the Atari demos and `SHA256SUMS` covering every other release asset.
 The compiler archives exclude demo binaries, ATR images and emulators.
 

@@ -14,29 +14,31 @@ keep the text.
 
 ## 2. Installing and using the compiler
 
-From the repository root with a current Rust toolchain, install the compiler
-and the optional [emulator runner](../docs/ACTIONC_RUN.md).
+Download the [nightly build](https://github.com/mkur/actionc/releases/tag/nightly)
+for Windows, macOS or Linux. Extract the archive and open a terminal in
+the folder with `hello.act`. Use the [compile command](guide.md#run-it-on-your-atari)
+to make `hello.xex`. The GPL notice refers to the runtime code for `PrintE`.
+Load the file on your Atari with BASIC disabled.
 
-```sh
-cargo install --path . --bin actionc
-cargo install --path . --bin actionc-run
+To compile and run in one step, install [Atari800](https://atari800.github.io/)
+or, on Windows, [Altirra](https://www.virtualdub.org/altirra.html).
+In Windows PowerShell, use this command.
+
+```powershell
+.\actionc-run.exe --wait-for-key hello.act
 ```
 
-In the directory containing `hello.act`, use the first command to build
-`hello.xex`. The second builds and runs it in a configured emulator.
+On macOS or Linux, use this command.
 
 ```sh
-actionc --wait-for-key hello.act
-actionc-run --wait-for-key hello.act
+./actionc-run --wait-for-key hello.act
 ```
 
-Add `--listing hello.asm` to the first command to see the 6502 instructions.
-The default standalone runtime includes the library routines the program
-needs. Use `--runtime cart` for a machine with the Action! cartridge.
-Both choices support modern source. The default mode is `mir6502`.
-Use `--mode optimized` for modern source on the classic backend, or
-`--mode compatibility` for legacy source. See the
-[command reference](../USAGE.md) for other targets and options.
+See the [emulator guide](../docs/ACTIONC_RUN.md) for setup.
+Add `--listing hello.asm` to the compiler command for a 6502 listing.
+By default, `actionc` compiles modern Action! with MIR6502 and includes
+the runtime routines your program needs. See the [command reference](../USAGE.md)
+for other modes or [build from source](../docs/DEVELOPMENT.md).
 
 ## 3. Reading a name from the keyboard
 

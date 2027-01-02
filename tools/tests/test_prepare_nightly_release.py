@@ -208,6 +208,11 @@ class NightlyReleasePreparationTests(unittest.TestCase):
         self.assertEqual(Path(result.stdout.strip()), self.output_dir.resolve())
 
         expected = PACKAGE_NAMES | {ACTION_SOURCE_NAME, "SHA256SUMS", self.demo_zip.name}
+        for name in ("actionc-manual.html", "actionc-manual.pdf"):
+            expected.add(name)
+            self.assertEqual(
+                (self.output_dir / name).read_bytes(), (REPO_ROOT / "manual" / name).read_bytes()
+            )
         expected.update(demo.output for demo in self.demos)
         self.assertEqual({path.name for path in self.output_dir.iterdir()}, expected)
         self.assertEqual(
@@ -231,6 +236,18 @@ class NightlyReleasePreparationTests(unittest.TestCase):
                 digest,
                 hashlib.sha256((self.output_dir / name).read_bytes()).hexdigest(),
             )
+
+    def test_rejects_a_package_with_a_different_manual(self) -> None:
+        path = self.input_dir / "actionc-nightly-x86_64-pc-windows-msvc.zip"
+        with zipfile.ZipFile(path) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in members.items():
+                archive.writestr(name, b"stale" if name.endswith("/actionc-manual.pdf") else data)
+        result = self.run_preparer()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("inconsistent actionc-manual.pdf", result.stderr)
+        self.assertFalse(self.output_dir.exists())
 
     def test_rejects_unexpected_matrix_artifact(self) -> None:
         (self.input_dir / "unexpected.txt").write_text("unexpected\n")

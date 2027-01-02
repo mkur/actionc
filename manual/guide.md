@@ -1,8 +1,8 @@
 # A reader’s guide
 
-Here’s the program from the cover. Type these three lines into a text
-editor and save them as `hello.act`. You can also save a copy of
-[the sample](../samples/hello-world.act) under that name.
+The compiler package includes the program from the cover. Open
+[`hello.act`](../samples/hello-world.act) in a plain text editor or type
+these three lines and save them under that name.
 
 ### **First program.** Hello, world!
 
@@ -18,21 +18,18 @@ Hello, world!
 
 ## Run it on your Atari
 
-If you still need to install `actionc`, start with
-[Chapter 2](contents.md#2-installing-and-using-the-compiler).
-Otherwise, open a terminal in the directory containing `hello.act`
-and compile it.
+[Chapter 2](contents.md#2-installing-and-using-the-compiler) shows how
+to download the compiler. Open a terminal in the extracted folder and
+use the command for your computer.
 
-```sh
-actionc --wait-for-key hello.act
-```
+| Terminal | Compile the program |
+| --- | --- |
+| Windows PowerShell | `.\actionc.exe --wait-for-key hello.act` |
+| macOS or Linux | `./actionc --wait-for-key hello.act` |
 
-Load `hello.xex` on your Atari or in an emulator. The Atari prints
-`Hello, world!` and waits. Press SPACE to return to DOS.
-
-DOS may clear the screen as soon as a program finishes. Use
-`--wait-for-key` with the examples in this book so you have time
-to read the answer. The pause adds no text to the screen.
+Load `hello.xex` on your Atari or in an emulator. You should see
+`Hello, world!`. The `--wait-for-key` option keeps the greeting on
+screen without printing a prompt. Press SPACE to return to DOS.
 
 ## Change the greeting
 
@@ -68,6 +65,5 @@ and programs in several files.
 [Appendix F](action-36.md) connects the original cartridge manual’s
 language chapters to this book.
 
-> **Build setting.** The examples use the default settings for modern
-> Action! on the Atari. The MIR6502 backend builds a standalone program.
+> **Build settings.** The examples use the standalone runtime.
 > Use `--runtime cart` for the Action! cartridge.
