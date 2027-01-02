@@ -1,12 +1,9 @@
 # Koala picture viewer
 
-Both viewers display [`ISLAND.PIC`](ISLAND.PIC), an original four-color
-sunset, in full-screen Graphics 15. Press a key to return to DOS.
-
-| Viewer | Loader | How it draws the picture |
-| --- | --- | --- |
-| [`high-level.act`](high-level.act) | [`KOALA`](koala.act) | Matches a `Run` variant and draws the whole run, even when it crosses columns. |
-| [`viewer.act`](viewer.act) | [`ATARI.IMAGE`](../../../embedded/modules/atari/image.act) | Decodes into a contiguous block, one column at a time for vertical pictures. |
+[The viewer](viewer.act) displays [`ISLAND.PIC`](ISLAND.PIC), an original
+four-color sunset, in full-screen Graphics 15. Press a key to return to DOS.
+The [KOALA module](koala.act) matches a `Run` variant and draws the whole
+run, even when it crosses columns.
 
 ## Run from disk
 
@@ -22,22 +19,21 @@ cargo run --manifest-path crates/atrcopy-rs/Cargo.toml --bin atrcopy-rs -- \
 
 Boot `build/koala/island.atr` as drive 1 with BASIC disabled. To try a different
 picture, replace the last argument to `add` with `your-file.pic=ISLAND.PIC`.
-To build the high-level viewer, substitute `high-level.act` for `viewer.act`
-in the `actionc-run` command and pass `-o build/koala/high-level.atr` to
-`atrcopy-rs`. Boot `high-level.atr` the same way.
 
 ## Use the loader
 
-After `SYS.Graphics(31)`, call `KOALA.LoadPIC(fileName,OS.SAVMSC)` or
-`IMAGE.LoadPIC(fileName,OS.SAVMSC)` with a counted `STRING` and a writable
-7,680-byte destination. `USE KOALA` finds the module beside the viewer.
-`USE ATARI.IMAGE` loads the compiler's built-in module. Leave channel 2 free.
-MyDOS can still be using channel 1 when it starts the viewer.
+After `SYS.Graphics(31)`, call `KOALA.LoadPIC(fileName,OS.SAVMSC)` with
+a counted `STRING` and a writable 7,680-byte destination. Leave channel 2
+free. MyDOS can still be using channel 1 when it starts the viewer.
 
-Both loaders support full-screen
+To migrate from the retired `ATARI.IMAGE` module, put `koala.act` beside
+your source or on the module search path. Change `USE ATARI.IMAGE` to
+`USE KOALA` and use `KOALA.LoadPIC` and `KOALA.Result`. The arguments
+and result cases are unchanged.
+
+The loader supports full-screen
 160 × 192 [Atari Koala MicroIllustrator files](https://ftp.pigwa.net/stuff/collections/atari_forever/Tools%20-%20atr/KOALA%20PICTURE%20FILES.txt)
-with raw, vertical RLE or horizontal RLE data. Both read 2 KB at a time.
-`ATARI.IMAGE` also uses a 192-byte buffer for vertical decoding.
+with raw, vertical RLE or horizontal RLE data. It reads 2 KiB at a time.
 
 Match the return value with `CASE`. On `OK` the loader has installed the five
 palette colors. `IO_ERROR(status)` carries the Atari CIO status. The other
@@ -46,7 +42,7 @@ results are `INVALID_HEADER`, `UNSUPPORTED_FORMAT`, `TRUNCATED` and
 
 ## Read and write binary blocks
 
-Both loaders use [`ATARI.CIO`](../../../embedded/modules/atari/cio.act) for
+The loader uses [`ATARI.CIO`](../../../embedded/modules/atari/cio.act) for
 disk access. To use it independently, add `USE ATARI.CIO` and choose a free
 channel from 0 to 7. Declare `STRING fileName="D:ISLAND.PIC"` as in the
 viewer. The optimized classic backend rejects a string literal passed
@@ -77,7 +73,7 @@ closing the file. Check the result of `Close` on each opened channel.
 
 ## Read through a buffer
 
-Both loaders use `CIO.Reader` to read small fields and large runs from the
+The loader uses `CIO.Reader` to read small fields and large runs from the
 same file. Give each open channel its own reader and storage.
 
 ```action
@@ -133,19 +129,3 @@ The `Bitmap` union gives two views of the same screen memory. Horizontal
 runs use `linear(offset)` for block copies and fills. Vertical runs use
 `pixels(row,column)`. `DrawVertical` visits the even rows of a column, then
 the odd rows, then moves to the next column.
-
-## Follow the same run through ATARI.IMAGE
-
-Start at `LoadPIC` in [image.act](../../../embedded/modules/atari/image.act).
-It opens the file, calls `ReadPicture` and closes the file. The `CASE` in
-`ReadPicture` selects the layout from the header.
-
-| Layout | What the loader does |
-| --- | --- |
-| Raw | `CIO.ReadBytes` copies 7,680 bytes to the screen. |
-| Horizontal | `DecodeBytes` fills the whole screen in one call. |
-| Vertical | `DecodeColumns` asks `DecodeBytes` for 192 bytes at a time. `WriteColumn` puts the first 96 on even rows and the next 96 on odd rows. |
-
-Suppose a vertical column has room for only one more byte when `03 55`
-arrives. The decoder writes one `55` and leaves `run.remaining` at 2.
-The next column starts with the other two copies.

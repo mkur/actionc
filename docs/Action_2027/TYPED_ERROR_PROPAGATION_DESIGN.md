@@ -367,7 +367,7 @@ that prefix and the reader position as they are.
 For the implemented feature, see the [matched comparisons](TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 An earlier experiment at `447639b6` used the
-[high-level viewer](../../samples/graphics/koala/high-level.act) with the
+[high-level viewer](../../samples/graphics/koala/viewer.act) with the
 adapters above. Every proposed check was written out as a `CASE` statement
 with an early `RETURN`. All builds used `--runtime standalone`. The VM
 loaded `ISLAND.PIC`, counted CPU cycles from entry until `WaitForKey`

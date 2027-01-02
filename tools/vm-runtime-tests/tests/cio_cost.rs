@@ -7,7 +7,6 @@ use std::path::Path;
 enum Workload {
     Digit,
     Copy,
-    Image,
     Koala,
 }
 
@@ -25,8 +24,7 @@ fn checked_cio_cost() {
         for (case, path) in [
             (Digit, "samples/option-result/main.act"),
             (Copy, "tools/vm-runtime-tests/fixtures/cio-burst.act"),
-            (Image, "samples/graphics/koala/viewer.act"),
-            (Koala, "samples/graphics/koala/high-level.act"),
+            (Koala, "samples/graphics/koala/viewer.act"),
         ] {
             let program = compile_file(root.join(path), &options).unwrap();
             let mut vm = CompilerVm::default();
@@ -51,7 +49,7 @@ fn checked_cio_cost() {
                     vm.add_host_file_bytes("D:BLOCK.BIN", file.as_slice());
                     vm.add_host_output("D:COPY.BIN");
                 }
-                Image | Koala => {
+                Koala => {
                     ram.write_word(SAVMSC_SCREEN_MEMORY_POINTER, 0x8000);
                     ram.write(CH_KEY_CODE, 0x0c);
                     vm.add_host_file_bytes("D:ISLAND.PIC", island);
@@ -60,7 +58,7 @@ fn checked_cio_cost() {
             let finished = |vm: &CompilerVm| match case {
                 Digit => vm.cpu().registers().pc == 0x603,
                 Copy => vm.cpu().registers().pc == 0x7f0,
-                Image | Koala => vm.bus().ram().read(CH_KEY_CODE) == 0xff,
+                Koala => vm.bus().ram().read(CH_KEY_CODE) == 0xff,
             };
             for _ in 0..3_000_000 {
                 if finished(&vm) {
@@ -72,7 +70,7 @@ fn checked_cio_cost() {
             match case {
                 Digit => assert_eq!(vm.bus().cio_channel0_output(), b"7\x9b"),
                 Copy => assert_eq!(vm.host_file_bytes("D:COPY.BIN"), Some(file.as_slice())),
-                Image | Koala => {
+                Koala => {
                     let hash = (0x8000..0x8000 + 7680).fold(0x811c9dc5u32, |v, addr| {
                         (v ^ u32::from(vm.bus().ram().read(addr))).wrapping_mul(16777619)
                     });

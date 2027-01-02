@@ -7,7 +7,7 @@ byte reads use the buffer directly. Both refills still execute. At
 by dispatching on the outer tag once.
 
 These results apply to the generated comparison readers. The shipped
-[viewer](../../samples/graphics/koala/high-level.act), [reader](../../samples/graphics/koala/koala.act),
+[viewer](../../samples/graphics/koala/viewer.act), [reader](../../samples/graphics/koala/koala.act),
 CIO interfaces and public ABI are unchanged.
 
 ## Separating the changes

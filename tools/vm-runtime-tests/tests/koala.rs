@@ -1,4 +1,4 @@
-//! Exercise both unmodified viewers, including CIO, with binary host files.
+//! Exercise the unmodified Koala viewer, including CIO, with binary host files.
 use actionc::compiler::{CompileMode, CompileOptions, CompiledProgram, Runtime, compile_file};
 use actionc_vm::{
     CH_KEY_CODE, CIO_COMMAND_CLOSE, CIO_COMMAND_GETCHR, CIO_COMMAND_OPEN, CompilerVm,
@@ -16,7 +16,6 @@ const SCREEN: u16 = 0x8000;
 const SIZE: usize = 40 * 192;
 const COLORS: [u8; 5] = [0x44, 0x2a, 0x1e, 0, 0x82];
 const ISLAND: &[u8] = include_bytes!("../../../samples/graphics/koala/ISLAND.PIC");
-const VIEWERS: [&str; 2] = ["viewer.act", "high-level.act"];
 
 fn picture(method: u8, payload: &[u8]) -> Vec<u8> {
     let mut file = vec![0xff, 0x80, 0xc9, 0xc7, 26, 0, 1, method, 14, 0, 40, 0, 192];
@@ -27,9 +26,9 @@ fn picture(method: u8, payload: &[u8]) -> Vec<u8> {
     file
 }
 
-fn viewer(source: &str, options: &CompileOptions) -> CompiledProgram {
+fn viewer(options: &CompileOptions) -> CompiledProgram {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    compile_file(root.join("samples/graphics/koala").join(source), options).unwrap()
+    compile_file(root.join("samples/graphics/koala/viewer.act"), options).unwrap()
 }
 
 fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
@@ -200,27 +199,25 @@ fn check_viewer_decodes_raw_and_both_rle_orders(mir_standalone: bool) {
         }
     }
     for (mode, runtime, options) in io_modes::cases(mir_standalone) {
-        for source in VIEWERS {
-            let program = viewer(source, &options);
-            let case = format!("{source} {mode:?} {runtime:?}");
-            for (method, payload, expected) in [
-                (0, &expanded, &expanded),
-                (1, &packets, &vertical),
-                (2, &packets, &expanded),
-            ] {
-                let (screen, message) = run(&program, Some(&picture(method, payload)));
-                assert!(message.is_empty(), "{case} {method}: {message}");
-                assert_eq!(&screen, expected, "{case} {method}");
-            }
-            eprintln!("{case}");
-            let (screen, message) = run(&program, Some(ISLAND));
-            assert!(message.is_empty(), "{case}: {message}");
-            // FNV-1a of the original uncompressed artwork.
-            let checksum = screen.iter().fold(0x811c9dc5u32, |v, b| {
-                (v ^ u32::from(*b)).wrapping_mul(16777619)
-            });
-            assert_eq!(checksum, 0xfc84d034, "{case}");
+        let program = viewer(&options);
+        let case = format!("{mode:?} {runtime:?}");
+        for (method, payload, expected) in [
+            (0, &expanded, &expanded),
+            (1, &packets, &vertical),
+            (2, &packets, &expanded),
+        ] {
+            let (screen, message) = run(&program, Some(&picture(method, payload)));
+            assert!(message.is_empty(), "{case} {method}: {message}");
+            assert_eq!(&screen, expected, "{case} {method}");
         }
+        eprintln!("{case}");
+        let (screen, message) = run(&program, Some(ISLAND));
+        assert!(message.is_empty(), "{case}: {message}");
+        // FNV-1a of the original uncompressed artwork.
+        let checksum = screen.iter().fold(0x811c9dc5u32, |v, b| {
+            (v ^ u32::from(*b)).wrapping_mul(16777619)
+        });
+        assert_eq!(checksum, 0xfc84d034, "{case}");
     }
 }
 
@@ -255,27 +252,18 @@ fn mir6502_standalone_handles_extended_headers_truncation_and_invalid_input() {
     file[4..6].copy_from_slice(&2048u16.to_le_bytes());
     file.extend([0, 30, 0, 0x55]);
     file[18..20].copy_from_slice(&2052u16.to_le_bytes());
-    for source in VIEWERS {
-        let program = viewer(
-            source,
-            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
+    let program =
+        viewer(&CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone));
+    for (input, reason) in &invalid {
+        let (_, message) = run(&program, Some(input));
+        assert!(
+            message.starts_with(reason),
+            "expected {reason}, got {message:?}"
         );
-        for (input, reason) in &invalid {
-            let (_, message) = run(&program, Some(input));
-            let expected = if source == "viewer.act" {
-                "Invalid or incomplete Koala picture"
-            } else {
-                reason
-            };
-            assert!(
-                message.starts_with(expected),
-                "{source}: expected {expected}, got {message:?}"
-            );
-        }
-        let (_, message) = run(&program, None);
-        assert!(message.starts_with("Disk error "), "{source}: {message}");
-        let (screen, message) = run(&program, Some(&file));
-        assert!(message.is_empty(), "{source}: {message}");
-        assert!(screen.iter().all(|&b| b == 0x55), "{source}");
     }
+    let (_, message) = run(&program, None);
+    assert!(message.starts_with("Disk error "), "{message}");
+    let (screen, message) = run(&program, Some(&file));
+    assert!(message.is_empty(), "{message}");
+    assert!(screen.iter().all(|&b| b == 0x55));
 }

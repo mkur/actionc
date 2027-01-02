@@ -505,7 +505,6 @@ and [Chapter 18](../../manual/chapters/18-errors.md) for examples.
 | `ON BYTE(status)` for CIO and `ON CIO.ReadError(reason)` | Use one `ON CIO.IOError(e)` for local handling. Omit a handler that only repackaged the failure for forwarding. Leave unrelated `BYTE` handlers alone. |
 
 Use a local `CASE` when the operation matters. In
-[ATARI.IMAGE](../../embedded/modules/atari/image.act) and
 [Koala](../../samples/graphics/koala/koala.act), only EOF during a
 required read means `TRUNCATED`. Carry `IOError` in `READ_FAILED` and
 convert with `BYTE(e)` when constructing the public `IO_ERROR` payload.

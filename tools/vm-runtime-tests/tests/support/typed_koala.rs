@@ -4,7 +4,7 @@ use actionc::compiler::OptimizationGoal;
 use std::time::Instant;
 
 const KOALA: &str = include_str!("../../../../samples/graphics/koala/koala.act");
-const VIEWER: &str = include_str!("../../../../samples/graphics/koala/high-level.act");
+const VIEWER: &str = include_str!("../../../../samples/graphics/koala/viewer.act");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
@@ -140,13 +140,13 @@ impl Project {
             std::thread::current().id()
         ));
         std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join("high-level.act"), VIEWER).unwrap();
+        std::fs::write(dir.join("viewer.act"), VIEWER).unwrap();
         Self(dir)
     }
     fn build(&self, reader: &str, options: &CompileOptions) -> CompiledProgram {
         std::fs::write(self.0.join("koala.act"), reader).unwrap();
         let start = Instant::now();
-        let result = compile_file(self.0.join("high-level.act"), options).unwrap();
+        let result = compile_file(self.0.join("viewer.act"), options).unwrap();
         let elapsed = start.elapsed();
         // Count only emitted bytes in the compiler's private value homes.
         // Exclude parameter slots, user locals and reserved zero page.
