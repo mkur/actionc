@@ -34,13 +34,17 @@ def replace_section(text: str, section: str, lines: list[str]) -> str:
     return head + body + tail.partition(end)[2]
 
 
+def demo_link(demo: Demo, prefix: str = "") -> str:
+    return f"[{prefix}{demo.name}](samples/{quote(demo.guide or demo.source)})"
+
+
 def showcase_rows(gallery: list[Demo]) -> list[str]:
     lines = []
     for start in range(0, len(gallery), 3):
         cells = []
         for item in gallery[start : start + 3]:
             image = f"![{item.alt}](docs/images/{item.screenshot})"
-            link = f"[{image}<br>{item.name}](samples/{quote(item.source)})"
+            link = demo_link(item, f"{image}<br>")
             caption = f"{link} · [XEX]({DOWNLOAD}/{item.output})"
             cells.append(f"**{caption}**" if start else caption)
         cells.extend([""] * (3 - len(cells)))
@@ -61,11 +65,11 @@ def render_readme(text: str, demos: list[Demo]) -> str:
     for hardware, group in groups.items():
         lines.extend([
             "", f"### {hardware}", "",
-            "| Demo source | What you’ll see | Download |", "|---|---|---|",
+            "| Demo | What you’ll see | Download |", "|---|---|---|",
         ])
         for demo in group:
             lines.append(
-                f"| [{demo.name}](samples/{quote(demo.source)}) | {demo.description} "
+                f"| {demo_link(demo)} | {demo.description} "
                 f"| [XEX]({DOWNLOAD}/{demo.output}) |"
             )
     return replace_section(text, "demos", lines)

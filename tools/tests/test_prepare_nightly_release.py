@@ -57,14 +57,14 @@ class DemoManifestTests(unittest.TestCase):
             self.assertIn(newline + "Middle" + newline, result)
             gallery, table = result.split("Middle")
             featured = [demo for demo in demos if demo.screenshot]
-            sources = [demo.source for demo in featured]
+            targets = [demo.guide or demo.source for demo in featured]
             outputs = [demo.output for demo in featured]
             for section in (gallery, table):
-                self.assertEqual(re.findall(r"\]\(samples/([^)]+)\)", section), sources)
+                self.assertEqual(re.findall(r"\]\(samples/([^)]+)\)", section), targets)
                 self.assertEqual(re.findall(r"/nightly/([^/)]+\.xex)\)", section), outputs)
             for item in featured:
                 self.assertIn(f"![{item.alt}](docs/images/{item.screenshot})", gallery)
-                self.assertIn(f"<br>{item.name}](samples/{item.source})", gallery)
+                self.assertIn(f"<br>{item.name}](samples/{item.guide or item.source})", gallery)
             for hardware in {demo.hardware for demo in featured}:
                 heading = f"### {hardware}{newline}"
                 self.assertEqual(table.count(heading), 1)
@@ -97,6 +97,25 @@ class DemoManifestTests(unittest.TestCase):
             manifest.write_text(text + 'alt="First screen"\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "missing showcase screenshot"):
                 BUILDER["load_manifest"](manifest)
+
+    def test_demo_guide_must_exist_inside_samples(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            samples = Path(temp) / "samples"
+            samples.mkdir()
+            (samples / "first.act").touch()
+            (samples.parent / "README.md").touch()
+            manifest = samples / "demos.toml"
+            for guide, error in (
+                ("README.md", "missing demo guide"),
+                ("../README.md", "outside samples"),
+            ):
+                with self.subTest(guide=guide):
+                    manifest.write_text(
+                        f'[[demo]]\nname="First"\nsource="first.act"\nguide="{guide}"\n',
+                        encoding="utf-8",
+                    )
+                    with self.assertRaisesRegex(ValueError, error):
+                        BUILDER["load_manifest"](manifest)
 
     def test_duplicate_download_names_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

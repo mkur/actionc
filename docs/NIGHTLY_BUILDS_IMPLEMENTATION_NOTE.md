@@ -168,8 +168,10 @@ a source file.
 To feature a demo, add `screenshot` and `alt` to its `[[demo]]` entry.
 Use the filename of a 336 × 240 PNG in `docs/images/` and describe the scene.
 The showcase and **Run a demo** use the same programs, hardware order,
-source links and XEX downloads. Demos without screenshots still ship in
-the ZIP and as individual downloads.
+links and XEX downloads. By default, a demo's name and screenshot open its
+source. Set `guide` to a sample README such as `tn/README.md` to open
+instructions instead. The builder still compiles `source`. Demos without
+screenshots still ship in the ZIP and as individual downloads.
 
 Mr. Robot uses `prepare = "mr-robot"`. The builder runs the
 [room packer](../tools/mr-robot/pack.py) and [graphics extractor](../tools/mr-robot/graphics.py)

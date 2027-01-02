@@ -1,8 +1,10 @@
 # A screenshot and alt text feature the demo in both landing-page sections.
-# All entries ship in the ZIP and as separate XEX files. Sources are relative to samples/.
+# Sources and optional landing-page guides are relative to samples/.
+# All entries ship in the ZIP and as separate XEX files.
 [[demo]]
 name = "Mr. Robot"
 source = "mr-robot/main.act"
+guide = "mr-robot/README.md"
 module_path = "mr-robot/atari"
 prepare = "mr-robot"
 optimization = "-O3"
@@ -21,6 +23,7 @@ alt = "Purple and white bars folding into a wave"
 [[demo]]
 name = "TOMS Navigator"
 source = "tn/modern/TN.ACT"
+guide = "tn/README.md"
 output = "toms-navigator.xex"
 description = "A two-panel file manager. Load the XEX from MyDOS."
 screenshot = "toms-navigator.png"

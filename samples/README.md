@@ -11,21 +11,22 @@ fujinet/    FujiNet network streams through Atari SIO
 benchmarks/ compiler benchmark suite and its benchmark modules
 demoscene/  Atari raster effects and animation
 graphics/   graphics demonstrations
-mr-robot/   PAL platform game with a practice room and a local disk importer
+mr-robot/   PAL platform game with 22 Atari rooms and a practice room
 music/      Atari music players and playback assets
 reaction/   Atari ports of ReAction's Boing and Lander
 toolkit/    maintained modernized ACTION! Toolkit programs
-tn/         maintained TOMS Navigator sources
+tn/         TOMS Navigator, a two-panel file manager for MyDOS
 vbxe/       VBXE detection, framebuffer, and ray-tracing examples
 ```
 
 [Spaceship 505](music/spaceship-505/README.md) shows how to use the
 embedded `ATARI.POKEY.STREAM` player with a generated song module.
 
-[Mr. Robot](mr-robot/README.md) runs on a 64 KB PAL XL/XE. After the
-Python setup, `./samples/mr-robot/run.sh` plays all 22 rooms with Atari
-artwork and display list interrupts for the row colors. Use `--practice`
-for the single room without Python or a disk image.
+[Mr. Robot](mr-robot/README.md) lets you play all 22 original rooms on a
+64 KB PAL XL/XE. Try changing how many points you earn for each light.
+
+[TOMS Navigator](tn/README.md) manages files on MyDOS disks. Try switching
+panels, then follow a Tab press through the Action! source.
 
 The [Amiga examples](amiga/README.md) use `--runtime amiga` and have their own
 native build and r68k execution coverage.

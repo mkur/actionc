@@ -24,6 +24,7 @@ class Demo:
     description: str = ""
     screenshot: str = ""
     alt: str = ""
+    guide: str | None = None
 
 
 def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
@@ -57,13 +58,15 @@ def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
             raise ValueError(f"invalid optimization for {demo.name}: {demo.optimization}")
         if demo.prepare not in {None, "mr-robot"}:
             raise ValueError(f"unknown demo preparation: {demo.prepare}")
-        for value in (demo.source, demo.module_path):
+        for value in (demo.source, demo.module_path, demo.guide):
             if value and (
                 Path(value).is_absolute() or not (base / value).resolve().is_relative_to(base)
             ):
                 raise ValueError(f"demo path outside samples: {value}")
         if not (base / demo.source).is_file():
             raise ValueError(f"missing demo source: {demo.source}")
+        if demo.guide and not (base / demo.guide).is_file():
+            raise ValueError(f"missing demo guide: {demo.guide}")
         if demo.module_path and not (base / demo.module_path).is_dir():
             raise ValueError(f"missing demo module path: {demo.module_path}")
         if demo.name in names:

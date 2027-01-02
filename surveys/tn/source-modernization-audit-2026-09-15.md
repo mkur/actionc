@@ -124,7 +124,7 @@ to classic TN, 63 to classic TNDBG and 38 to each MIR6502 build. Reserved memory
 grows by the same amounts. Including the subsequent LET menu change, the combined
 changes relative to `1bfb8ea7` are +41/+25 bytes for each root (classic/MIR6502).
 Exact final sizes and copy buffer locations are in the
-[sample notes](../../samples/tn/README.md).
+[sample notes](../../samples/tn/DEVELOPMENT.md).
 The code retains MyDOS's 64-file limit, packed path buffers, row encodings,
 I/O ordering, original copy algorithm and persistent-local initialization rules.
 
@@ -157,7 +157,7 @@ Audit baseline: `1514c41`, 2026-09-15. Scope: existing TN behavior only.
 No application, library or compiler source was changed by this audit.
 
 Follow-up: constants/ORG, CASE command dispatch and PanelState are now implemented. See the
-[sample notes](../../samples/tn/README.md) for the retained allocation controls,
+[sample notes](../../samples/tn/DEVELOPMENT.md) for the retained allocation controls,
 assembly restrictions, measured sizes and dispatch VM coverage. Constants/ORG
 alone preserved the audit binaries; CASE changes their size. The findings below
 describe the audit baseline; the other proposed refactors remain unimplemented.
@@ -180,7 +180,7 @@ This is a source audit. The existing [NIR optimization note](../../docs/archive/
 and MIR listing audits address compiler optimization separately.
 
 Implementation update: the directory migration is complete in both maintained
-roots. The [sample notes](../../samples/tn/README.md) document the shared native
+roots. The [sample notes](../../samples/tn/DEVELOPMENT.md) document the shared native
 data model, source-owned paths, synthetic paging acceptance and memory costs.
 The historical shapes and source line numbers below describe the audit baseline.
 

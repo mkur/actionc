@@ -15,15 +15,17 @@ Load an individual `.xex` on your Atari or in an emulator, or download
 `actionc-demos.zip` for the whole collection. These are standalone builds.
 Disable BASIC before loading them.
 
-- **Mr. Robot** includes all 22 original rooms and Atari artwork from the
+- **[Mr. Robot](https://github.com/mkur/actionc/blob/nightly/samples/mr-robot/README.md)**
+  includes all 22 original rooms and Atari artwork from the
   Datamost disk image. Use a 64 KB PAL XL/XE. Move the joystick left or
   right to choose a room and press fire or START.
-- **TOMS Navigator** needs MyDOS. Boot MyDOS first and load `toms-navigator.xex`.
+- **[TOMS Navigator](https://github.com/mkur/actionc/blob/nightly/samples/tn/README.md)**
+  needs MyDOS. Save the download as `TN.XEX` and load it from the MyDOS menu.
 - **Spheres** and **Unlimited Bobs for VBXE** require VBXE FX 1.2x.
   Enable a second POKEY at `$D210` for sound in Unlimited Bobs.
 
 The [demo table](https://github.com/mkur/actionc/blob/nightly/README.md#run-a-demo)
-links the featured programs to their sources. The ZIP also includes
+links to the sample guides and source files. The ZIP also includes
 Landscape and standard Unlimited Bobs. The [nightly source tree](https://github.com/mkur/actionc/tree/nightly)
 includes the demos, build tools and Action! runtime sources.
 
