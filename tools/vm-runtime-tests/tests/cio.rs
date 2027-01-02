@@ -264,6 +264,49 @@ fn raw_block_reports_zero_progress_separately_from_eof() {
 }
 
 #[atari_test::case]
+fn short_blocks_drain_before_eof_or_a_sticky_device_failure() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cio-refill.act");
+    for (_, _, options) in io_modes::cases(true) {
+        let program = compile_file(&path, &options).unwrap();
+        // The first GET is short without EOF. The second completes the request
+        // exactly, ends early, makes no progress, or reports an unnamed error.
+        for (tail, status, first, later) in [
+            (&[0xff][..], 0x88, 0, 0x88),
+            (&[][..], 0x88, 0x88, 0x88),
+            (&[][..], 1, 0x90, 0x90),
+            (&[][..], 0xfe, 0xfe, 0xfe),
+        ] {
+            let vm = cio_device::run("refill", &program, 2, |vm, n| {
+                if n == 0 {
+                    cio_device::block(vm, 4, &[0, 0x88], 1)
+                } else {
+                    cio_device::block(vm, 4, tail, status)
+                }
+            });
+            let expected = [
+                0,
+                0x88,
+                tail.first().copied().unwrap_or(0x55),
+                0x55,
+                first,
+                later,
+                0,
+                0,
+                later,
+                first,
+            ];
+            for (i, byte) in expected.into_iter().enumerate() {
+                assert_eq!(
+                    vm.bus().ram().read(0x600 + i as u16),
+                    byte,
+                    "status {status}, index {i}"
+                );
+            }
+        }
+    }
+}
+
+#[atari_test::case]
 fn all_status_bytes_use_the_typed_local_handler() {
     for (_, _, options) in io_modes::cases(true) {
         let vm = controlled_device("cio-status.act", &options, 256, |vm, n| {
@@ -306,13 +349,19 @@ fn checked_calls_require_the_right_context_and_error_type() {
         ),
         (
             "CIO.IOError",
-            "CIO.SkipBytes(@input,1)?",
-            Some("? requires exactly"),
+            "Buf.InitReader(@input,2,0,0) Buf.SkipBytes(@input,1)? Buf.ReadBytes(@input,@data(0),16)?",
+            None,
         ),
+        (
+            "CIO.IOError",
+            "Buf.ReadByte(@input)?",
+            Some("OK carries a value"),
+        ),
+        ("CIO.IOError", "data(0)?", Some("? requires exactly")),
         ("BYTE", "CIO.Close(2)?", Some("cannot forward")),
     ] {
         let source = support::Source::new(&format!(
-            "MODULE Checks USE ATARI.CIO CIO.Reader input BYTE ARRAY data(16)
+            "MODULE Checks USE ATARI.CIO USE ATARI.CIO.BUFFER AS Buf Buf.Reader input BYTE ARRAY data(16)
              PROC Main() ON {handler}(e) RETURN {body} RETURN ENDMODULE"
         ));
         let result = compile_file(&source.0, &options);
@@ -423,9 +472,8 @@ fn character_echo_preserves_binary_data_and_reports_closed_input() {
     for (_, _, options) in io_modes::cases(true) {
         let program = compile_file(&path, &options).unwrap();
         let listing = program.source_listing();
-        for name in ["ATARI.CIO.Refill", "ATARI.CIO.ReadByte", "RESULTS.Map"] {
-            assert!(!listing.contains(&format!("; ===== PROC {name} ")));
-        }
+        assert!(!listing.contains("; ===== PROC ATARI.CIO.BUFFER."));
+        assert!(!listing.contains("; ===== PROC RESULTS.Map "));
         for data in [&[][..], &[0, 0x88, 0x9b, 0xff][..]] {
             let mut vm = CompilerVm::default();
             vm.load_bundled_altirra_os().unwrap();

@@ -1496,3 +1496,85 @@ fn option_result_embedded_origins_precede_host_files() {
         "{error:?}"
     );
 }
+
+#[atari_test::case]
+fn cio_buffer_is_embedded_and_optional_for_channel_clients() {
+    let dir = TestDir::new();
+    let client = |imports: &str, body: &str| {
+        dir.source(
+            "main.act",
+            &format!(
+                "MODULE CLIENT USE ATARI.CIO {imports} USE SYS
+             PROC Main() {body} RETURN ENDMODULE"
+            ),
+        )
+    };
+    let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone);
+    let channel = "LET ch=CIO.GetD(2)";
+    let path = client("", channel);
+    let modules = load_compilation(&path, &ModuleLoadOptions::default()).unwrap();
+    let buffer = "<embedded:ATARI.CIO.BUFFER>";
+    assert!(
+        !modules
+            .modules
+            .iter()
+            .any(|m| m.origin.to_string() == buffer)
+    );
+    let direct = compile_file(&path, &options).unwrap();
+    let imports = "USE ATARI.CIO.BUFFER AS Buf";
+    let unused = compile_file(client(imports, channel), &options).unwrap();
+    assert_eq!(direct.object_bytes(), unused.object_bytes());
+    assert!(
+        !unused
+            .source_listing()
+            .contains("; ===== PROC ATARI.CIO.BUFFER.")
+    );
+
+    let source = client(
+        imports,
+        "Buf.Reader input
+        Buf.InitReader(@input,2,0,0)
+        CASE Buf.ReadByte(@input) OF
+          WHEN .OK(b) THEN SYS.PrintBE(b)
+          WHEN .ERROR(e) THEN SYS.PrintBE(BYTE(e))
+        ESAC",
+    );
+    let clean = compile_file(&source, &options).unwrap();
+    fs::create_dir_all(dir.path().join("atari/cio")).unwrap();
+    dir.source("atari/cio/buffer.act", "MODULE ATARI.CIO.BUFFER ENDMODULE");
+    let loaded = load_compilation(&source, &ModuleLoadOptions::default()).unwrap();
+    assert!(
+        loaded
+            .modules
+            .iter()
+            .any(|m| m.origin.to_string() == buffer)
+    );
+    let model = actionc::semantic::analyze_compilation_with_options(
+        &loaded,
+        actionc::semantic::SemanticOptions::modern(),
+    )
+    .unwrap();
+    for name in [
+        "Reader",
+        "InitReader",
+        "ReadByte",
+        "ReadBytes",
+        "SkipBytes",
+        "NextByte",
+        "ReadExact",
+        "SkipExact",
+    ] {
+        let retired = format!("ATARI.CIO.{name}");
+        assert!(
+            !model
+                .symbols
+                .symbols
+                .iter()
+                .any(|symbol| symbol.visibility == Visibility::Public
+                    && symbol.qualified_name.eq_ignore_ascii_case(&retired)),
+            "unexpected public export {retired}"
+        );
+    }
+    let shadowed = compile_file(&source, &options).unwrap();
+    assert_eq!(clean.object_bytes(), shadowed.object_bytes());
+}

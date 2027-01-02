@@ -74,24 +74,28 @@ closing the file. Check the result of `Close` on each opened channel.
 
 ## Read through a buffer
 
-The loader uses `CIO.Reader` to read small fields and large runs from the
-same file. Give each open channel its own reader and storage.
+Import [ATARI.CIO.BUFFER](../../../embedded/modules/atari/cio/buffer.act)
+alongside `ATARI.CIO`. The loader uses one reader for small fields and
+large runs. Give each open channel its own reader and storage.
 
 ```action
-CIO.Reader input
+USE ATARI.CIO
+USE ATARI.CIO.BUFFER AS Buf
+
+Buf.Reader input
 BYTE ARRAY buffer(2048)
 ```
 
 After opening channel 2, call
-`CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))`. The first request
+`Buf.InitReader(@input,2,@buffer(0),SIZEOF(buffer))`. The first request
 fills the buffer. Keep it available until you finish reading. A capacity
 of zero uses one byte inside the reader instead.
 
 | Call | Operation |
 | --- | --- |
-| `CIO.NextByte(@input)?` | Get the next byte. |
-| `CIO.ReadExact(@input,@bytes(0),n)?` | Copy exactly `n` bytes, refilling as needed. |
-| `CIO.SkipExact(@input,n)?` | Advance by `n` bytes without copying them. |
+| `Buf.ReadByte(@input)?` | Get the next byte. |
+| `Buf.ReadBytes(@input,@bytes(0),n)?` | Copy exactly `n` bytes, refilling as needed. |
+| `Buf.SkipBytes(@input,n)?` | Advance by `n` bytes without copying them. |
 
 Each `?` either consumes the successful result or passes a `CIO.IOError`
 to the enclosing routine's handler or caller. `ReadPicture` and `Decode`

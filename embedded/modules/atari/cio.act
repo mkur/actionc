@@ -1,6 +1,5 @@
 ; Atari OS Central Input/Output. Return failures to the caller for local handling.
 MODULE ATARI.CIO
-USE SYS
 USE ATARI.CIO.DRIVER
 USE ATARI.CIO.DRIVER.INPUT
 USE ATARI.CIO.DRIVER.OUTPUT
@@ -47,15 +46,6 @@ PUBLIC TYPE Result=RT.Status<IOError>
 PUBLIC TYPE Value<T>=RT.Result<T,IOError>
 PUBLIC TYPE Block=[CARD count BYTE atEnd]
 PUBLIC TYPE BlockResult=Value<Block>
-
-PUBLIC TYPE Reader=[
-  BYTE channel
-  BYTE POINTER buffer,next,limit
-  CARD capacity
-  BYTE atEnd
-  IOError error
-  BYTE single
-]
 
 PUBLIC CONST BYTE READ_ONLY=4, WRITE_ONLY=8
 CONST BYTE OPEN_FILE=3, GET_BYTES=7, PUT_BYTES=11, CLOSE_FILE=12
@@ -149,111 +139,6 @@ PUBLIC Result FUNC Close(BYTE channel)
   IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
   LET status=DRIVER.Execute(channel,CLOSE_FILE)
   IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
-RETURN(.OK)
-
-; Attach to an open channel. Keep the buffer alive until the last read.
-; A capacity of zero selects single-byte reads with no external buffer.
-PUBLIC PROC InitReader(Reader POINTER input BYTE channel BYTE POINTER buffer CARD capacity)
-  IF capacity=0 THEN
-    buffer=@input^.single
-    capacity=1
-  FI
-
-  input^.channel=channel
-  input^.buffer=buffer
-  input^.capacity=capacity
-  input^.next=buffer
-  input^.limit=buffer
-  input^.atEnd=0
-  input^.error=IOError.END_OF_FILE
-RETURN
-
-; EOF can accompany a final block. Consume its bytes before reporting EOF.
-CARD FUNC Refill(Reader POINTER input)
-  CARD count
-  IF input^.atEnd THEN RETURN(0) FI
-
-  LET start=input^.buffer
-  CASE BGet(input^.channel,start,input^.capacity) OF
-    WHEN .OK(part) THEN
-      count=part.count
-      input^.atEnd=part.atEnd
-    WHEN .ERROR(e) THEN
-      input^.error=e
-      input^.atEnd=1
-      RETURN(0)
-  ESAC
-  input^.next=start
-  input^.limit=start+count
-RETURN(count)
-
-; ReadByte, ReadBytes and SkipBytes return 1 on success. On 0 inspect
-; the reader's error. A failed operation may have consumed a prefix.
-PUBLIC BYTE FUNC ReadByte(Reader POINTER input BYTE POINTER dest)
-  BYTE POINTER src
-  src=input^.next
-  IF src=input^.limit THEN
-    IF Refill(input)=0 THEN RETURN(0) FI
-    src=input^.next
-  FI
-
-  dest^=src^
-  input^.next=src+1
-RETURN(1)
-
-PUBLIC BYTE FUNC ReadBytes(Reader POINTER input BYTE POINTER dest CARD count)
-  CARD take
-  BYTE POINTER src
-
-  WHILE count>0 DO
-    src=input^.next
-    take=input^.limit-src
-    IF take=0 THEN
-      take=Refill(input)
-      IF take=0 THEN RETURN(0) FI
-      src=input^.next
-    FI
-
-    IF take>count THEN take=count FI
-    SYS.MoveBlock(dest,src,take)
-    input^.next=src+take
-    dest==+take
-    count==-take
-  OD
-RETURN(1)
-
-PUBLIC BYTE FUNC SkipBytes(Reader POINTER input CARD count)
-  CARD available
-  available=input^.limit-input^.next
-  WHILE count>available DO
-    count==-available
-    input^.next=input^.limit
-    available=Refill(input)
-    IF available=0 THEN RETURN(0) FI
-  OD
-
-  input^.next==+count
-RETURN(1)
-
-; Snapshot the reason immediately. A short exact read preserves the copied
-; prefix and leaves the reader at the point where it stopped.
-PUBLIC Value<BYTE> FUNC NextByte(Reader POINTER input)
-  BYTE value
-  IF ReadByte(input,@value)=0 THEN
-    RETURN(.ERROR(input^.error))
-  FI
-RETURN(.OK(value))
-
-PUBLIC Result FUNC ReadExact(Reader POINTER input BYTE POINTER dest CARD count)
-  IF ReadBytes(input,dest,count)=0 THEN
-    RETURN(.ERROR(input^.error))
-  FI
-RETURN(.OK)
-
-PUBLIC Result FUNC SkipExact(Reader POINTER input CARD count)
-  IF SkipBytes(input,count)=0 THEN
-    RETURN(.ERROR(input^.error))
-  FI
 RETURN(.OK)
 
 ENDMODULE

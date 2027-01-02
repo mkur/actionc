@@ -310,8 +310,9 @@ each failure a one-byte `CIO.IOError` code.
 
 Suppose the file starts with a one-byte version followed by the
 high byte and low byte from Listing 18–4. This fragment belongs
-in a module with `USE ATARI.CIO`. The caller opens the channel,
-calls `CIO.InitReader` and passes the address of the reader.
+in a module with `USE ATARI.CIO` and `USE ATARI.CIO.BUFFER AS Buf`.
+The caller opens the channel, calls `Buf.InitReader` and passes
+the address of the reader.
 
 ```text
 TYPE Score=VARIANT [
@@ -320,7 +321,7 @@ TYPE Score=VARIANT [
   IO_ERROR [BYTE status]
 ]
 
-Score FUNC ReadScore(CIO.Reader POINTER input)
+Score FUNC ReadScore(Buf.Reader POINTER input)
   ON CIO.IOError(reason)
     CASE reason OF
       WHEN CIO.IOError.END_OF_FILE THEN
@@ -329,17 +330,17 @@ Score FUNC ReadScore(CIO.Reader POINTER input)
         RETURN(Score.IO_ERROR(BYTE(reason)))
     ESAC
 
-  CIO.SkipExact(input,1)?
-  LET high=CIO.NextByte(input)?
-  LET low=CIO.NextByte(input)?
+  Buf.SkipBytes(input,1)?
+  LET high=Buf.ReadByte(input)?
+  LET low=Buf.ReadByte(input)?
 RETURN(Score.POINTS((CARD(high) LSH 8)%low))
 ```
 
-`SkipExact` and `ReadExact` return `CIO.Result` with an empty
-`OK`. Check them as statements. The older `SkipBytes` and `ReadBytes`
-return a flag, so use `IF` with those routines.
+`Buf.SkipBytes` and `Buf.ReadBytes` return `CIO.Result` with an empty
+`OK`. Check them as statements. Both operations require the full
+byte count and can span several refills.
 
-After the version byte, each successful `NextByte` supplies one
+After the version byte, each successful `Buf.ReadByte` supplies one
 byte. All three checks report failures as `CIO.IOError`. The handler
 recognizes end of file by name. Its `ELSE` arm preserves every other
 status, including device-specific codes. An `ON BYTE(status)` handler

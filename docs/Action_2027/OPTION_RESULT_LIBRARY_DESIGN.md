@@ -21,13 +21,14 @@ MODULE DIGITS
 USE OPTIONS AS O
 USE RESULTS AS R
 USE ATARI.CIO
+USE ATARI.CIO.BUFFER AS Buf
 
 O.Option<BYTE> FUNC Digit(BYTE ch)
   IF ch<'0 OR ch>'9 THEN RETURN(O.Option<BYTE>.NONE) FI
 RETURN(O.Option<BYTE>.SOME(ch-'0))
 
-PUBLIC R.Result<O.Option<BYTE>,CIO.IOError> FUNC ReadDigit(CIO.Reader POINTER input)
-  LET ch=CIO.NextByte(input)?
+PUBLIC R.Result<O.Option<BYTE>,CIO.IOError> FUNC ReadDigit(Buf.Reader POINTER input)
+  LET ch=Buf.ReadByte(input)?
 RETURN(R.Result<O.Option<BYTE>,CIO.IOError>.OK(Digit(ch)))
 
 ENDMODULE
@@ -40,7 +41,7 @@ ENDMODULE
 | End of file | `ERROR(CIO.IOError.END_OF_FILE)` | No byte was available. `Digit` never ran. |
 | Device error | `ERROR(CIO.IOError(status))` | The outer failure carries the original CIO reason. |
 
-[`CIO.NextByte`](../../embedded/modules/atari/cio.act) returns
+[`Buf.ReadByte`](../../embedded/modules/atari/cio/buffer.act) returns
 `CIO.Value<BYTE>`. Its error payload is exactly `CIO.IOError`, so
 `?` can construct the enclosing function's failure even though the two
 success types differ. The [digit sample](../../samples/option-result/main.act)

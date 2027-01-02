@@ -14,17 +14,9 @@ and [standalone measurements](TYPED_ERROR_PROPAGATION_RESULTS.md).
 ## Start with a picture
 
 [KOALA](../../samples/graphics/koala/koala.act) reads a header, skips
-any comments and decodes the picture. Today the skip looks like this.
-
-```action
-IF CIO.SkipBytes(@input,extra)=0 THEN
-  RETURN(ReadFailure(input.error))
-FI
-```
-
-The same conversion appears after reading the header. With typed reads,
-the two operations can share one decision about what a failed read
-means. `ReadExact`, `SkipExact` and `NextByte` are [CIO adapters](#cio-adapters).
+any comments and decodes the picture. The header read and the skip
+share one decision about what a failure means. Import `USE ATARI.CIO`
+and `USE ATARI.CIO.BUFFER AS Buf` to use the [buffered operations](#buffered-input).
 `ValidHeader` and `SupportedFormat`
 stand for the two existing checks on the header.
 
@@ -32,14 +24,14 @@ stand for the two existing checks on the header.
 Result FUNC ReadPicture()
   ON CIO.IOError(e) RETURN(ReadFailure(e))
 
-  CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
-  CIO.ReadExact(@input,BYTE POINTER(@header),SIZEOF(PicHeader))?
+  Buf.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
+  Buf.ReadBytes(@input,BYTE POINTER(@header),SIZEOF(PicHeader))?
 
   IF ValidHeader()=0 THEN RETURN(Result.INVALID_HEADER) FI
   IF SupportedFormat()=0 THEN RETURN(Result.UNSUPPORTED_FORMAT) FI
 
   LET extra=header.lastHeaderByte-(SIZEOF(PicHeader)-1)
-  CIO.SkipExact(@input,extra)?
+  Buf.SkipBytes(@input,extra)?
 RETURN(Decode())
 ```
 
@@ -76,7 +68,7 @@ Run FUNC ReadRun(CARD remaining)
 
   IF header.compression=RAW THEN RETURN(LITERAL(remaining)) FI
 
-  LET control=CIO.NextByte(@input)?
+  LET control=Buf.ReadByte(@input)?
   count=control&$7F
   IF count=0 THEN
     count=ReadLength()?
@@ -84,7 +76,7 @@ Run FUNC ReadRun(CARD remaining)
 
   IF count=0 OR count>remaining THEN RETURN(INVALID_LENGTH) FI
   IF control&$80 THEN RETURN(LITERAL(count)) FI
-RETURN(REPEAT(count,CIO.NextByte(@input)?))
+RETURN(REPEAT(count,Buf.ReadByte(@input)?))
 ```
 
 A literal run leaves its bytes for `CopyPixels`. A repeat run reads its
@@ -145,8 +137,8 @@ first. A failed byte read can leave this function as a failed word read.
 
 ```text
 CIO.Value<CARD> FUNC ReadLength()
-  LET high=CIO.NextByte(@input)?
-  LET low=CIO.NextByte(@input)?
+  LET high=Buf.ReadByte(@input)?
+  LET low=Buf.ReadByte(@input)?
 RETURN(CIO.Value<CARD>.OK((CARD(high) LSH 8)%low))
 ```
 
@@ -216,7 +208,7 @@ A picture requires a specific number of bytes. EOF before the last one
 means truncation. A checksum, on the other hand, is complete at EOF.
 The [checksum example](../../tools/vm-runtime-tests/fixtures/io-result.act)
 already uses `IOResult<NextByte>`. Its `ReadByte` is a separate routine
-from the buffered `CIO.ReadByte`. With `?` its loop becomes shorter.
+from the buffered `Buf.ReadByte`. With `?` its loop becomes shorter.
 
 ```text
 IOResult<CARD> FUNC Checksum(BYTE channel)
@@ -251,11 +243,11 @@ a successful check. The extracted value is a snapshot. It cannot itself
 be assigned to or have its address taken. Reject checks in constants,
 static initializers and unevaluated operands such as `SIZEOF`.
 
-For example, `CIO.SkipExact(@input,extra)?` in `ReadPicture` has the
+For example, `Buf.SkipBytes(@input,extra)?` in `ReadPicture` has the
 same effect as the following statement.
 
 ```action
-CASE CIO.SkipExact(@input,extra) OF
+CASE Buf.SkipBytes(@input,extra) OF
   WHEN CIO.Result.ERROR(e) THEN RETURN(ReadFailure(e))
   WHEN CIO.Result.OK THEN
 ESAC
@@ -295,41 +287,15 @@ type. Forwarding still constructs the destination result with its own
 resolved tag. A handler that reads mutable storage again needs evidence
 for that new read. No handler can catch an invalid tag.
 
-## CIO adapters
+## Buffered input
 
-[ATARI.CIO](../../embedded/modules/atari/cio.act) currently returns a
-`BYTE` success flag from `ReadByte`, `ReadBytes` and `SkipBytes`. The
-failure reason lives in the reader. `CIO.SkipBytes(@input,extra)?` would
-therefore be a type error. The compiler cannot infer which object to
-inspect from a flag.
+[ATARI.CIO.BUFFER](ATARI_CIO_BUFFER_DESIGN.md) returns typed results
+directly. The operations share the [CIO error type](ATARI_CIO_LIBRARY_DESIGN.md),
+so one `ON CIO.IOError(e)` handler can cover both `Buf.ReadByte` and
+`Buf.SkipBytes`. A caller can also save a result and match the original
+failure after reinitializing the reader.
 
-The typed adapters capture the reason immediately and reuse the caller's
-buffer. [Checked CIO](ATARI_CIO_LIBRARY_DESIGN.md) specializes the
-shared `RESULTS.TYPES` definitions with the same `IOError` in the status
-and value forms. A caller can use one `ON CIO.IOError(e)` handler for both.
-
-```action
-PUBLIC Value<BYTE> FUNC NextByte(Reader POINTER input)
-  BYTE value
-  IF ReadByte(input,@value)=0 THEN
-    RETURN(.ERROR(input^.error))
-  FI
-RETURN(.OK(value))
-
-PUBLIC Result FUNC ReadExact(Reader POINTER input BYTE POINTER dest CARD count)
-  IF ReadBytes(input,dest,count)=0 THEN
-    RETURN(.ERROR(input^.error))
-  FI
-RETURN(.OK)
-
-PUBLIC Result FUNC SkipExact(Reader POINTER input CARD count)
-  IF SkipBytes(input,count)=0 THEN
-    RETURN(.ERROR(input^.error))
-  FI
-RETURN(.OK)
-```
-
-`NextByte` can return `OK(0)` or `OK($88)`. Both are data. A failed
+`Buf.ReadByte` can return `.OK(0)` or `.OK($88)`. Both are data. A failed
 exact read can already have copied a prefix. Returning an error leaves
 that prefix and the reader position as they are.
 
@@ -368,7 +334,7 @@ For the implemented feature, see the [matched comparisons](TYPED_ERROR_PROPAGATI
 
 An earlier experiment at `447639b6` used the
 [high-level viewer](../../samples/graphics/koala/viewer.act) with the
-adapters above. Every proposed check was written out as a `CASE` statement
+former CIO adapters. Every proposed check was written out as a `CASE` statement
 with an early `RETURN`. All builds used `--runtime standalone`. The VM
 loaded `ISLAND.PIC`, counted CPU cycles from entry until `WaitForKey`
 cleared `CH` and checked all 7,680 screen bytes.
@@ -387,17 +353,16 @@ into the run loop added a further 228,838 cycles on this picture.
 
 These figures include the adapters, the extra calls and the changed
 read strategy. To measure the cost of `?` itself, compare identical
-typed calls written with `?` and with explicit `CASE`. Keep the existing
-flag API available while evaluating the generated code for the loop.
+typed calls written with `?` and with explicit `CASE`.
 
 ## Diagnostics and acceptance tests
 
 | Rejected source | Diagnostic at the relevant use |
 | --- | --- |
-| `CIO.SkipBytes(@input,extra)?` | Operand is `BYTE`. A check requires a result or option variant. |
+| `flag?` for a `BYTE flag` | Operand is `BYTE`. A check requires a result or option variant. |
 | `CIO.BGet(channel,dest,n)?` as a statement | `OK` carries a block. Bind it and consume the returned count. |
 | `LET n=CIO.Close(channel)?` | `OK` carries no value. Use a statement. |
-| `CIO.NextByte(@input)?` as a statement | `OK` carries a value. Bind it or match explicitly. |
+| `Buf.ReadByte(@input)?` as a statement | `OK` carries a value. Bind it or match explicitly. |
 | Missing handler and no compatible return | Show the actual failure type and the routine's return type. Suggest `ON` or a local `CASE`. |
 | Two handlers for the same canonical type | Point to the duplicate and the first declaration. |
 | Handler that falls through | Identify the path that needs a `RETURN`. |

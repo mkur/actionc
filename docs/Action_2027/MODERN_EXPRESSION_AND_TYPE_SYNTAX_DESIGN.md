@@ -20,6 +20,7 @@ an initialized reader and the program also scores the digit.
 ```text
 MODULE DIGITS
 USE ATARI.CIO
+USE ATARI.CIO.BUFFER AS Buf
 USE OPTIONS AS O
 USE RESULTS AS R
 USE Result FROM RESULTS
@@ -32,19 +33,19 @@ MaybeDigit FUNC Digit(BYTE ch)
   IF ch<'0 OR ch>'9 THEN RETURN(.NONE) FI
 RETURN(.SOME(ch-'0))
 
-Checked<MaybeDigit> FUNC ReadDigit(CIO.Reader POINTER input)
-  LET ch=CIO.NextByte(input)?
+Checked<MaybeDigit> FUNC ReadDigit(Buf.Reader POINTER input)
+  LET ch=Buf.ReadByte(input)?
 RETURN(.OK(Digit(ch)))
 
 O.Option<CARD> FUNC Points(MaybeDigit item)
   LET n=item?
 RETURN(.SOME(CARD(n)*100))
 
-Checked<O.Option<CARD>> FUNC ReadScore(CIO.Reader POINTER input)
+Checked<O.Option<CARD>> FUNC ReadScore(Buf.Reader POINTER input)
   USE ALL FROM R
 RETURN(ReadDigit(input) |> Map(Points))
 
-PUBLIC PROC ShowScore(CIO.Reader POINTER input)
+PUBLIC PROC ShowScore(Buf.Reader POINTER input)
   CASE ReadScore(input) OF
     WHEN .OK(.SOME(n)) THEN SYS.PrintCE(n)
     WHEN .OK(.NONE) THEN SYS.PrintE("No digit")

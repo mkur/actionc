@@ -304,13 +304,13 @@ Existing variants with `OK` and `FAILED` also work with `?`. Use the
 declared constructor name in a `CASE` pattern.
 The classic backend supports explicit `CASE` for these results.
 
-The buffered reader in [ATARI.CIO](../../embedded/modules/atari/cio.act)
+The buffered reader in [ATARI.CIO.BUFFER](../../embedded/modules/atari/cio/buffer.act)
 can read a big-endian word one byte at a time.
 
 ```action
-CIO.Value<CARD> FUNC ReadLength(CIO.Reader POINTER input)
-  LET high=CIO.NextByte(input)?
-  LET low=CIO.NextByte(input)?
+CIO.Value<CARD> FUNC ReadLength(Buf.Reader POINTER input)
+  LET high=Buf.ReadByte(input)?
+  LET low=Buf.ReadByte(input)?
 RETURN(.OK((CARD(high) LSH 8)%low))
 ```
 
@@ -324,7 +324,7 @@ A procedure needs a handler. The following routine prints a device status
 or reports a short file. It borrows the reader from its caller.
 
 ```action
-PROC PrintLength(CIO.Reader POINTER input)
+PROC PrintLength(Buf.Reader POINTER input)
   ON CIO.IOError(e)
     CASE e OF
       WHEN CIO.IOError.END_OF_FILE THEN
@@ -335,15 +335,15 @@ PROC PrintLength(CIO.Reader POINTER input)
         RETURN
     ESAC
 
-  CIO.SkipExact(input,2)?
+  Buf.SkipBytes(input,2)?
   SYS.PrintCE(ReadLength(input)?)
 RETURN
 ```
 
-Use both routines in a module with `USE ATARI.CIO` and `USE SYS`.
-`SkipExact` and `ReadExact` return `CIO.Result` with an empty `OK`.
-Check them as statements. A value-producing check needs a value context.
-`SkipBytes` returns a flag, so check it with `IF`. For a block, bind
+Import `USE ATARI.CIO`, `USE ATARI.CIO.BUFFER AS Buf` and `USE SYS`.
+`Buf.SkipBytes` and `Buf.ReadBytes` return `CIO.Result` with an empty `OK`.
+Check them as statements. They succeed only after consuming the requested
+number of bytes. For a block of up to a given size, bind
 `LET part=CIO.BGet(channel,dest,size)?`. Process `part.count` bytes
 before testing `part.atEnd`. Use `CASE` to recover locally.
 

@@ -1,9 +1,10 @@
 MODULE TYPED_READER
 USE ATARI.CIO
+USE ATARI.CIO.BUFFER AS Buf
 USE SYS
 
 STRING path="D:BLOCK.BIN",otherPath="D:OTHER.BIN"
-CIO.Reader input,other
+Buf.Reader input,other
 BYTE ARRAY buffer(64)
 BYTE ARRAY bytes(16)=$0800
 PROC Finished=$07F0()
@@ -21,23 +22,23 @@ PROC Copy()
       Report(reason)
       RETURN
     END
-  bytes(0)=CIO.NextByte(@input)?
-  bytes(12)=CIO.NextByte(@other)?
-  CIO.SkipExact(@input,60)?
-  CIO.ReadExact(@input,@bytes(1),5)?
-  CIO.SkipExact(@input,188)?
-  CIO.ReadExact(@input,@bytes(6),5)?
+  bytes(0)=Buf.ReadByte(@input)?
+  bytes(12)=Buf.ReadByte(@other)?
+  Buf.SkipBytes(@input,60)?
+  Buf.ReadBytes(@input,@bytes(1),5)?
+  Buf.SkipBytes(@input,188)?
+  Buf.ReadBytes(@input,@bytes(6),5)?
   ; $88 is the next data byte.
-  IF CIO.NextByte(@input)?#$88 THEN SYS.PrintE("Incorrect byte") FI
-  bytes(11)=CIO.NextByte(@input)?
-  CIO.ReadExact(@input,@bytes(15),0)?
-  CIO.SkipExact(@input,0)?
-  bytes(15)=CIO.NextByte(@input)?
+  IF Buf.ReadByte(@input)?#$88 THEN SYS.PrintE("Incorrect byte") FI
+  bytes(11)=Buf.ReadByte(@input)?
+  Buf.ReadBytes(@input,@bytes(15),0)?
+  Buf.SkipBytes(@input,0)?
+  bytes(15)=Buf.ReadByte(@input)?
   SYS.PrintE("Unexpected success")
 RETURN
 
 CIO.Result FUNC ReadTail()
-  CIO.ReadExact(@other,@bytes(13),3)?
+  Buf.ReadBytes(@other,@bytes(13),3)?
 RETURN(CIO.Result.OK)
 
 PROC Main()
@@ -48,19 +49,19 @@ PROC Main()
       RETURN
     END
 
-  CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
-  LET closed=CIO.NextByte(@input)
+  Buf.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
+  LET closed=Buf.ReadByte(@input)
   CIO.Open(2,path,CIO.READ_ONLY,0)?
   CIO.Open(3,otherPath,CIO.READ_ONLY,0)?
-  CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
-  CIO.InitReader(@other,3,0,0)
+  Buf.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
+  Buf.InitReader(@other,3,0,0)
   ; The previous failure must survive reader reinitialization.
   CASE closed OF
     WHEN CIO.Value<BYTE>.ERROR(reason) THEN Report(reason)
     WHEN CIO.Value<BYTE>.OK(b) THEN SYS.PrintBE(b)
   ESAC
   Copy()
-  CASE CIO.SkipExact(@input,1) OF
+  CASE Buf.SkipBytes(@input,1) OF
     WHEN CIO.Result.ERROR(reason) THEN Report(reason)
     WHEN CIO.Result.OK THEN SYS.PrintE("Unexpected skip")
   ESAC

@@ -226,14 +226,13 @@ independently of its operations.
 
 ## End of file depends on the request
 
-The table uses the [currently shipped reader names](#buffered-input).
-The [proposed buffer module](ATARI_CIO_BUFFER_DESIGN.md) preserves these
-EOF rules.
+For [buffered input](#buffered-input), the reader delivers every byte
+from the final block before reporting EOF.
 
 | Operation | Device reports EOF | Other failure |
 | --- | --- | --- |
-| `GetD` or `NextByte` | `.ERROR(.END_OF_FILE)` once no character or buffered byte remains | `.ERROR(e)` |
-| `ReadExact` or `SkipExact` | `.ERROR(.END_OF_FILE)` if the request cannot be satisfied | `.ERROR(e)` |
+| `CIO.GetD` or `Buf.ReadByte` | `.ERROR(.END_OF_FILE)` once no character or buffered byte remains | `.ERROR(e)` |
+| `Buf.ReadBytes` or `Buf.SkipBytes` | `.ERROR(.END_OF_FILE)` if the request cannot be satisfied | `.ERROR(e)` |
 | `BGet` | `.OK(part)` with `part.atEnd=1` and `part.count` usable bytes | `.ERROR(e)` |
 
 In every row, `e` has type `CIO.IOError`. A successful character with
@@ -349,7 +348,7 @@ RETURN(CIO.GetD(channel) |> R.Map(Digit))
 
 This means `R.Map(CIO.GetD(channel),@Digit)`. The callback runs once
 on success and skips EOF and device failures. Its input must match
-`CHAR`. A callback for the buffered `CIO.NextByte` takes `BYTE`.
+`CHAR`. A callback for the buffered `Buf.ReadByte` takes `BYTE`.
 
 ### Where Option propagation fits
 
@@ -371,33 +370,31 @@ For a letter, `Points` returns `.NONE` and `Map` preserves it inside
 
 ## Buffered input
 
-The [proposed ATARI.CIO.BUFFER design](ATARI_CIO_BUFFER_DESIGN.md)
-supersedes the decision to keep buffering in this module. It moves the
-reader and its state together, with one checked interface and no re-exports.
-The following describes the shipped interface until that migration.
+Import `USE ATARI.CIO.BUFFER AS Buf` alongside `USE ATARI.CIO`.
+[ATARI.CIO.BUFFER](ATARI_CIO_BUFFER_DESIGN.md) owns the reader and its
+cursor. [Migrating an existing reader](ATARI_CIO_BUFFER_DESIGN.md#source-migration)
+requires changing both the import and the call sites.
 
-Use `CIO.Reader` for repeated small reads such as decoding a
+Use `Buf.Reader` for repeated small reads such as decoding a
 [Koala picture](../../samples/graphics/koala/koala.act).
 A reader borrows an open channel and caller-owned storage. It never
 opens or closes the channel. Give each stream its own reader and buffer.
 
 ```text
-CIO.Reader input
+Buf.Reader input
 BYTE ARRAY cache(2048)
 
-CIO.InitReader(@input,channel,@cache(0),SIZEOF(cache))
-LET first=CIO.NextByte(@input)?
-CIO.SkipExact(@input,1)?
-CIO.ReadExact(@input,dest,count)?
+Buf.InitReader(@input,channel,@cache(0),SIZEOF(cache))
+LET first=Buf.ReadByte(@input)?
+Buf.SkipBytes(@input,1)?
+Buf.ReadBytes(@input,dest,count)?
 ```
 
 The enclosing routine must handle or forward `CIO.IOError`.
-`NextByte` returns `CIO.Value<BYTE>`. The exact operations return
-`CIO.Result`. The current library also exports the flag-returning
-`ReadByte`, `ReadBytes` and `SkipBytes`. A capacity of zero selects the
-reader's single-byte storage. An exact request for zero bytes succeeds
-without a refill. Inspect `Reader.error` only when a flag-returning
-operation fails. A checked failure carries its own copy of the cause.
+`Buf.ReadByte` returns `CIO.Value<BYTE>`. The exact operations return
+`CIO.Result`. A capacity of zero selects the reader's single-byte storage.
+An exact request for zero bytes succeeds without a refill. A checked
+failure carries its own copy of the cause.
 
 When refilling, expose all `part.count` bytes before reporting the EOF
 recorded in `part.atEnd`. Once a reader has prefetched bytes, a direct
@@ -500,7 +497,7 @@ and [Chapter 18](../../manual/chapters/18-errors.md) for examples.
 | --- | --- |
 | `CIO.ReadBlock(...)` or three-way `CIO.BGet(...)` | Match `.OK(part)` and `.ERROR(e)` on `CIO.BGet(...)`, or bind `LET part=CIO.BGet(...)?`. Consume `part.count` bytes before acting on `part.atEnd`. |
 | `CIO.ReadStatus` and `CIO.ReadValue<T>` | Use `CIO.Result` and `CIO.Value<T>`. |
-| `CIO.ReadError` in a field, parameter or generic argument | Use `CIO.IOError`. This includes `Reader.error`. |
+| `CIO.ReadError` in a field, parameter or generic argument | Use `CIO.IOError`. Match the failure returned by the reader. |
 | `CIO.ReadError.END_OF_FILE` or `CIO.ReadError.ERROR(status)` | Use `CIO.IOError.END_OF_FILE` or `CIO.IOError(status)` for a known failure. Match `.ERROR(e)` and inspect `e` directly. |
 | `ON BYTE(status)` for CIO and `ON CIO.ReadError(reason)` | Use one `ON CIO.IOError(e)` for local handling. Omit a handler that only repackaged the failure for forwarding. Leave unrelated `BYTE` handlers alone. |
 
@@ -529,10 +526,9 @@ Preserve the distinction between an incomplete image and a device error.
    channels. Verify that empty block requests bypass CIOV.
 4. Exercise EOF with zero and nonzero counts, including the 261-byte
    copy. Verify that the reader drains the final block. Accept
-   `LET part=CIO.BGet(...)?` with a `CIO.IOError` failure path. Reject
-   the shipped `CIO.SkipBytes(...)?` because it returns a flag. The
-   proposed `Buf.SkipBytes(...)?` is a valid statement. Reject a standalone
-   `BGet(...)?` statement because it discards the block.
+   `LET part=CIO.BGet(...)?` with a `CIO.IOError` failure path. Accept
+   `Buf.SkipBytes(...)?` as a statement. Reject a discarded checked
+   `Buf.ReadByte` or `CIO.BGet` because each carries a value.
 5. Use a controlled handler for `XIO`. Check zero auxiliaries, empty and
    maximum-length specifications, preserved caller strings, a rejected
    ordinary command and a device error. Keep the legacy `SYS` fixtures

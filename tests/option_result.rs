@@ -244,7 +244,10 @@ RETURN ENDMODULE";
         "not a type",
     );
     reject(
-        &source.replace("USE IOError FROM", "USE Refill FROM"),
+        &source.replace(
+            "USE IOError FROM ATARI.CIO",
+            "USE IOError FROM ATARI.CIO USE Refill FROM ATARI.CIO.BUFFER",
+        ),
         "no public type",
     );
     reject(

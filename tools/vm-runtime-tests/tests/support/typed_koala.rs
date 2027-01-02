@@ -13,7 +13,10 @@ pub(super) fn report_calls(program: &CompiledProgram, visits: &[u32]) {
         };
         if matches!(
             name,
-            "ATARI.CIO.NextByte" | "ATARI.CIO.ReadByte" | "ATARI.CIO.Refill" | "KOALA.ReadRun"
+            "ATARI.CIO.BUFFER.ReadByte"
+                | "ATARI.CIO.BUFFER.ReadBytes"
+                | "ATARI.CIO.BUFFER.Refill"
+                | "KOALA.ReadRun"
         ) {
             let start = range.split_once("..").unwrap().0;
             let pc = usize::from_str_radix(start, 16).unwrap();
