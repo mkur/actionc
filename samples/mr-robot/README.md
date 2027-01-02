@@ -74,15 +74,20 @@ pixels. The taller robot can hit enemies that the smaller sprite clears.
 draws the title and moves the robot along the belt. The Atari build uses
 the logo from the supplied disk. The sample build draws its own letters.
 
-Follow one frame through [Main](main.act), [PlayTick](play.act),
-[AUDIO.Update](audio.act) and [Paint](machine.act). Sound advances once
-per running tick. Redrawing the screen leaves effects alone. Pause mutes
-all four voices and preserves their progress.
+Start in [PlayRoom](main.act). Each frame it samples the controls and,
+unless paused, calls [PLAY.PlayTick](play.act). Read the four patterns in
+order. `.Running` updates [sound](audio.act) and [paints the frame](machine.act).
+`.Cleared` ends the room. `.Died(.Blast)` plays the explosion before the
+player loses a life. `.Died(_)` handles every other cause of death.
 
-The robot's `Motion` variant carries a phase while jumping and a countdown
-while travelling. Follow `Motion.Transport(ticksLeft)` from `PlayTick` to
-`Travel`, then see how the sound and color routines read the same countdown.
-The last destination survives arrival so the next trip advances to a new pad.
+Inside `PlayTick`, follow `AdvanceRobot` to see how movement works.
+The guard on `.Climbing` keeps the robot moving between rows. At the next
+row, `Walk` checks the floor and reads the stick again. The `Motion` variant
+carries a phase while jumping and a countdown while teleporting.
+Follow `.Teleporting(ticksLeft)` into `Teleport`.
+The countdown starts at 116. With 60 ticks left, the robot moves
+to the next pad. The sound and color routines read the same countdown.
+`lastPad` remembers the destination for the next trip.
 
 `STEP` is a language keyword. [ROOM](room.act)
 expands a bounded record, then scans the 20 × 40 cells from bottom right

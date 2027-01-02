@@ -1,6 +1,6 @@
 # Mr. Robot abstraction review
 
-Updated 28 December 2026 · [Design](MR_ROBOT_DESIGN.md) · [Earlier PAL measurements](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
+Updated 2 January 2027 · [Design](MR_ROBOT_DESIGN.md) · [Earlier PAL measurements](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
 
 **Keep the explicit input to each game tick and schedule sound independently
 of drawing.** Both graphics options share the simulation, display code and
@@ -27,17 +27,34 @@ values without starting the display. Preserve each enemy slot's identity
 when interpreting collision bits, even when an enemy moves or disappears
 during the tick.
 
+### What ends a tick
+
+`PlayTick` starts with `.Running`. Collecting the last light changes the
+result to `.Cleared`. A fatal event sets `.Died(cause)`. The movement and
+hazard routines share one private two-byte result. Only `PlayTick` returns
+it to the caller. Returning a variant separately from `Teleport` and
+`ResolveHazards` pushed the full Atari build 167 bytes into the work font.
+
+`MAIN.PlayRoom` matches `.Died(.Blast)` before `.Died(_)`. This matters when
+a fall ends the tick before the next terrain check. The previous floor
+can still contain a blast even though the fall caused the death.
+
 ### What belongs to a movement state
 
 `PLAY.robot.state` occupies two bytes. The first selects a `Motion`
 constructor. The second holds the phase for `Jumping` or the ticks left
-for `Transport`. A landing switches to `Walking`, including when the jump
+for `Teleporting`. A landing switches to `Walking`, including when the jump
 has spent several frames at phase zero. The audio mixer can keep the jump
 sweep going after landing because it owns the envelope.
 
-A trip starts at `Transport(116)`. At 60 ticks left, `Travel` chooses a pad
-and moves the robot. The last pad belongs to the room and survives arrival.
-The next trip starts its search from that pad.
+`RidingElevator` needs no payload. `RideElevator` uses the game clock to
+lift the robot every fourth tick. `Walk` checks the floor again each tick,
+so the robot can step off when it reaches a platform. Conveyor belts leave
+the robot free to walk or jump.
+
+A trip starts at `Teleporting(116)`. With 60 ticks left, `Teleport` chooses
+a pad and moves the robot. It saves the pad index in `lastPad` so the next
+trip can resume the search from there.
 
 ### Where artwork meets the display
 
@@ -100,7 +117,7 @@ uses no zero page. The sample artwork leaves the display list unchanged.
 The interrupt's opaque assembly prevents MIR6502 from proving that it
 can remove row multiplications. `ROOM.IndexMarkers` records each row's
 address once for both simulation and drawing. The artwork also caches
-frame addresses at setup. `ROOM.Clean` resets only the start of each
+frame addresses at setup. `ROOM.ClearDirtyRows` resets only the start of each
 span. The first mark initializes both ends, and a clean start of 255
 keeps clipped enemies clear of stale end columns.
 
@@ -140,7 +157,7 @@ Each running tick starts with all four volume controls cleared.
 
 | POKEY channel | Effects and priority |
 | --- | --- |
-| 1 | Footsteps, falling, pole sliding and ladder clicks. Transport covers footsteps while their rhythm continues. |
+| 1 | Footsteps, falling, pole sliding and ladder clicks. The transporter masks footsteps while their rhythm continues. |
 | 2 | Shield or extra-life pickup, then a defeated enemy, then the shield buzz. A missile contact starts the enemy sweep on the next tick. |
 | 3 | A jump or spring rebound starts a sweep that continues after landing. |
 | 4 | An explosion covers the fuse hiss while its timer runs down. The magnet sounds when both are quiet. |
@@ -177,28 +194,29 @@ and sampling time observed by `PLAY`.
 
 ## Preserve both fuse updates on arrival
 
-The original Atari program runs **117 fuse updates over 116 transport
-frames**. Each iteration calls the fuse routine at `$8BF3` from `$8B7A`.
+The original Atari program runs **117 fuse updates over 116 frames**
+while teleporting. Each iteration calls the fuse routine at `$8BF3` from `$8B7A`.
 On the last iteration the normal game loop resumes and calls it again
 from `$7F9D` before the clock advances. The Action! code matches this
-order. `Travel()` calls `Fuses()` on every tick. On the final tick it
-switches to `Walking` and calls `Resolve()`, which runs `Fuses()` again.
+order. `Teleport()` calls `UpdateBombs()` on every tick. On the final tick it
+switches to `Walking` and calls `ResolveHazards()`, which runs
+`UpdateBombs()` again.
 
 No [built-in room](benchmarks/6502-mr-robot-feasibility/rooms.csv) contains
 both bombs and transporters. To exercise the boundary, a CPU comparison
 started a trip in room 6 and placed one lit bomb at (0, 0) immediately
-before the last transport frame. The [original program under py65](../tools/mr-robot/replay.py)
+before the final frame of the trip. The [original program under py65](../tools/mr-robot/replay.py)
 and the [compiled Action! driver](../tools/mr-robot/test.act) agreed in all
 three cases.
 
-| Fuse at entry | After travel update | After normal update | Final cell | Points added |
+| Fuse at entry | After teleport update | After normal update | Final cell | Points added |
 | ---: | ---: | ---: | --- | ---: |
 | 22 | 21 | 20 | `Cell.Blast` | 50 |
 | 2 | 1 | 0 | `Cell.Empty` | 0 |
 | 1 | 0 | 0 | `Cell.Empty` | 0 |
 
 The [VM tests](../tools/vm-runtime-tests/tests/mr_robot.rs) cover all three
-cases with `Motion.Transport(1)`. The first catches a missing blast on
+cases with `Motion.Teleporting(1)`. The first catches a missing blast on
 arrival. The last checks that an expired fuse stays inactive and `burning`
 drops only once.
 
@@ -210,12 +228,12 @@ deterministic decision byte. GTIA supplied the contacts.
 
 | Artwork | Build | XEX bytes | Play ticks | Redraw checks | Missed deadlines | Peak elapsed VCOUNT | Approx. scanlines left |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| Sample | `-O2` | 21,915 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
-| Datamost with DLIs | `-O3` | 25,601 | 38,315 | 392 | 0 | 154 in rooms 3 and 9 | 4 |
+| Sample | `-O2` | 21,515 | 38,481 | 393 | 0 | 147 in rooms 4 and 10 | 18 |
+| Datamost with DLIs | `-O3` | 25,098 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
 
 With the Datamost artwork at the default `$3000` origin, the XEX loads
-through `$93F4`. Static arrays extend beyond it. The last one,
-`MACHINE.bitmap`, ends at `$955C`, leaving 675 bytes before the work font
+through `$91FD`. Static arrays extend beyond it. The last one,
+`MACHINE.bitmap`, ends at `$9365`, leaving 1,178 bytes before the work font
 at `$9800`. The PAL monitor checks that boundary before starting the game.
 
 `MACHINE.Sample()` measures elapsed VCOUNT before waiting for the next
@@ -236,6 +254,6 @@ The builds use different optimization levels and some routes differ.
 Compare each build with its own baseline. After a frame-loop change, run
 the [VM checks and both PAL progressions](../samples/mr-robot/README.md#build-and-test).
 Check collisions and redraws as well as peak time and missed deadlines.
-The four-scanline margin in rooms 3 and 9 makes the Datamost run particularly
+The four-scanline margin in room 9 makes the Datamost run particularly
 important. All four POKEY channels are in use. Any future music driver
 would need an explicit sharing policy and coordinated writes to `AUDCTL`.

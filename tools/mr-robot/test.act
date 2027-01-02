@@ -5,6 +5,7 @@ USE PLAY
 USE AUDIO
 
 BYTE index,result
+PLAY.Death cause
 BYTE command,previous,x,y
 PLAY.TickInput input
 
@@ -15,12 +16,18 @@ RETURN
 PROC Main()
   DO
     IF command=1 THEN
-      result=BYTE(PLAY.PlayTick(input))
-      IF result=BYTE(PLAY.Outcome.Running) THEN
+      ; Preserve the Atari replay codes and expose the cause of a lost life.
+      CASE PLAY.PlayTick(input) OF
+      WHEN .Running THEN
+        result=0
         AUDIO.Update()
-      ELSEIF result=BYTE(PLAY.Outcome.Cleared) THEN
+      WHEN .Cleared THEN
+        result=1
         WHILE PLAY.energy DO PLAY.AwardBonus() OD
-      FI
+      WHEN .Died(reason) THEN
+        result=2
+        cause=reason
+      ESAC
     ELSEIF command=2 THEN
       result=PLAY.SelectPad(previous,x,y)
     ELSE

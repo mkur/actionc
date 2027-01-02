@@ -4,14 +4,14 @@ import struct
 
 from pack import audit
 
-# PLAY.Actor has four INTs and the stick before the Motion tag and payload.
+# PLAY.Actor has four INTs and moveDir before the Motion tag and payload.
 MOTION_OFFSET = 9
-WALKING, JUMPING, TRANSPORT = 1, 2, 6
+WALKING, JUMPING, TELEPORTING, RIDING_ELEVATOR = 1, 2, 6, 7
 
 
 def motion(data, actor=0):
     tag, payload = struct.unpack_from("BB", data, actor + MOTION_OFFSET)
-    audit.check(WALKING <= tag <= TRANSPORT, f"Bad motion tag {tag}")
+    audit.check(WALKING <= tag <= RIDING_ELEVATOR, f"Bad motion tag {tag}")
     return tag, payload
 
 
@@ -35,7 +35,7 @@ class Original:
 
     def advance(self, stick, fire, hits=0, random=0):
         m = self.m
-        self.transport_audio = []
+        self.teleport_audio = []
         m[0x278] = stick ^ 15
         m[0xD010] = 1 - fire
         m[0xD20A] = random
@@ -55,7 +55,7 @@ class Original:
             if c.pc == 0x9B48:
                 m[0xD008 + c.x] = (hits >> c.x) & 1
             if c.pc == 0x8BA0:  # After the transporter's channel 1 override.
-                self.transport_audio.append(voices(m))
+                self.teleport_audio.append(voices(m))
             c.step()
         raise RuntimeError(f"Stalled at ${c.pc:04x}")
 
@@ -85,18 +85,18 @@ def trace(driver, game, room, steps, *, complete=False):
         prefix = f"Room {room}, tick {tick}, inputs {inputs.hex()}"
         # The original waits inside its transporter routine for 116 frames.
         tag, payload = motion(ram, a["PLAY_robot"])
-        if original.transport_audio or tag == TRANSPORT:
-            audit.check(tag == TRANSPORT and len(original.transport_audio) == payload == 116,
-                        f"{prefix} transport start")
-            for frame, audio in enumerate(original.transport_audio, 1):
-                audit.check(voices(ram) == audio, f"{prefix} transport sound {frame}")
+        if original.teleport_audio or tag == TELEPORTING:
+            audit.check(tag == TELEPORTING and len(original.teleport_audio) == payload == 116,
+                        f"{prefix} teleport start")
+            for frame, audio in enumerate(original.teleport_audio, 1):
+                audit.check(voices(ram) == audio, f"{prefix} teleport sound {frame}")
                 driver.until("DRIVER.Done")
                 tag, payload = motion(ram, a["PLAY_robot"])
                 if frame < 116:
-                    audit.check((tag, payload) == (TRANSPORT, 116 - frame),
-                                f"{prefix} transport frame {frame}")
+                    audit.check((tag, payload) == (TELEPORTING, 116 - frame),
+                                f"{prefix} teleport frame {frame}")
                 else:
-                    audit.check(tag == WALKING, f"{prefix} transport arrival")
+                    audit.check(tag == WALKING, f"{prefix} teleport arrival")
         actual = driver.byte("DRIVER_result")
         audit.check(
             actual == expected, f"{prefix} outcome {actual} expected {expected}"
@@ -113,7 +113,7 @@ def trace(driver, game, room, steps, *, complete=False):
         for field, value, want in (
             ("x", x, m[0xAB] - 44),
             ("y", y, m[0xAC] - 72),
-            ("cursor", driver.byte("PLAY_cursor"), m[0x4067]),
+            ("enemy slot", driver.byte("PLAY_enemySlot"), m[0x4067]),
             ("shield", driver.byte("PLAY_shield"), m[0xD8]),
             ("phase", phase, m[0xB1]),
             ("remaining", driver.word("ROOM_remaining"), m[0x5412]),

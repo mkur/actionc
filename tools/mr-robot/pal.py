@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from check import BUILD, ROOT, symbols
-from replay import MOTION_OFFSET, TRANSPORT, WALKING, motion
+from replay import MOTION_OFFSET, TELEPORTING, WALKING, motion
 
 
 class Atari:
@@ -469,8 +469,11 @@ def row_palette():
         def check_colors(line, platform, background):
             atari.scanline(line)
             atari.command("GTIA")
-            registers = atari.wait(rb"COLPF2=[0-9A-F]{2}")
-            expected = (platform, 0x0E, background)
+            registers = atari.wait(rb"PRIOR= *[0-9A-F]{2}")
+            if not re.search(rb"PRIOR= *11\b", registers):
+                raise AssertionError(f"Expected fifth-player priority $11 on line {line}")
+            # GTIA ignores bit zero of the original's $0F white for both colors.
+            expected = (platform, 0x0E, background, 0x0E)
             for index, value in enumerate(expected):
                 if f"COLPF{index}={value:02X}".encode() not in registers:
                     raise AssertionError(f"Expected COLPF{index}=${value:02X} on line {line}")
@@ -492,7 +495,7 @@ def row_palette():
         atari.command("BLINE 1000\nG\nCONT")
         atari.wait()
         check_colors(41, colors[0], 0x98)
-    print("PAL playfield colors, black status background and VBI restore passed")
+    print("PAL playfield and missile colors, black status background and VBI restore passed")
 
 
 def shield_animation(shield):
@@ -621,10 +624,10 @@ def progression(use_atari_art=False):
                 frames += 1
                 if fire:
                     tag, payload = atari.motion()
-                    travel = payload if tag == TRANSPORT else 0
-                    for _ in range(travel):
+                    ticks_left = payload if tag == TELEPORTING else 0
+                    for _ in range(ticks_left):
                         controlled(atari, 0, 0, decision)
-                    frames += travel
+                    frames += ticks_left
             state = atari.state()
             if state[0] != room % 22 + 1:
                 raise AssertionError((room, state))

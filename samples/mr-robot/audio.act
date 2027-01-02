@@ -43,17 +43,17 @@ PROC Footstep()
   POKEY.AUDC1=$A2+stepLevel
 RETURN
 
-PROC Transport(BYTE ticksLeft,walking)
+PROC Teleport(BYTE ticksLeft,walking)
   BYTE pitch
 
-  IF ticksLeft=PLAY.TransportTicks THEN
+  IF ticksLeft=PLAY.TeleportTicks THEN
     stepLevel=0 jumpPitch=0 hiss=0 blastPitch=0
   FI
   ; The transporter covers footsteps while their rhythm continues.
   IF walking THEN Footstep() FI
   ; 56 frames fading out, then 60 fading in at the destination.
   IF ticksLeft>PLAY.ArrivalTicks THEN
-    pitch=(ticksLeft-(PLAY.TransportTicks-PLAY.ArrivalTicks)) RSH 2
+    pitch=(ticksLeft-(PLAY.TeleportTicks-PLAY.ArrivalTicks)) RSH 2
   ELSE
     pitch=(PLAY.ArrivalTicks-ticksLeft) RSH 2
   FI
@@ -63,15 +63,15 @@ RETURN
 
 PROC Movement()
   BYTE pitch
-  LET direction=PLAY.robot.stick & PLAY.HorizontalMask
+  LET direction=PLAY.robot.moveDir & PLAY.HorizontalMask
   LET ladder=PLAY.floor=ROOM.Cell.LadderL OR PLAY.floor=ROOM.Cell.LadderR
   LET walking=direction=PLAY.StickLeft OR direction=PLAY.StickRight
 
   CASE PLAY.robot.state OF
-  WHEN PLAY.Motion.Transport(ticksLeft) THEN
-    Transport(ticksLeft,walking)
+  WHEN .Teleporting(ticksLeft) THEN
+    Teleport(ticksLeft,walking)
     RETURN
-  WHEN PLAY.Motion.Jumping(phase) THEN
+  WHEN .Jumping(phase) THEN
     IF phase=PLAY.LaunchPhase THEN
       jumpPitch=120
       jumpRipple=15
@@ -176,7 +176,7 @@ PUBLIC PROC Update()
 
   Shield()
   Jump()
-  Bombs(PLAY.magnetic)
+  Bombs(PLAY.robot.magnetic)
 RETURN
 
 PUBLIC PROC Tone(BYTE pitch)

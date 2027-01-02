@@ -97,9 +97,11 @@ PUBLIC PROC Setup(BYTE ARRAY display)
 
   OS.PCOLR0=White OS.PCOLR1=$96
   OS.PCOLR2=$9A OS.PCOLR3=$9A
-  OS.COLOR1=$0F OS.COLOR2=$98
-  OS.COLOR3=$68 OS.COLOR4=0
-  OS.GPRIOR=$11
+  ; The original ($9CB4) matches the fifth-player missiles to the white
+  ; pixels in each spark by giving COLOR3 the same value as COLOR1.
+  OS.COLOR1=White OS.COLOR2=$98
+  OS.COLOR3=White OS.COLOR4=0
+  OS.GPRIOR=GTIA.PRIOR_FIFTH_PLAYER % 1
   RowPalette(display)
 RETURN
 
@@ -167,17 +169,17 @@ BYTE FUNC Pose()
   BYTE index
 
   CASE PLAY.robot.state OF
-  WHEN PLAY.Motion.Climbing THEN RETURN(18+((BYTE(PLAY.robot.y) RSH 2) & 1))
-  WHEN PLAY.Motion.Jumping(_) THEN index=3
-  WHEN PLAY.Motion.Falling THEN index=3
-  WHEN PLAY.Motion.Sliding THEN index=8
+  WHEN .Climbing THEN RETURN(18+((BYTE(PLAY.robot.y) RSH 2) & 1))
+  WHEN .Jumping(_) THEN index=3
+  WHEN .Falling THEN index=3
+  WHEN .Sliding THEN index=8
   ELSE
-    IF PLAY.robot.stick & PLAY.HorizontalMask THEN
+    IF PLAY.robot.moveDir & PLAY.HorizontalMask THEN
       IF oldX#PLAY.robot.x THEN stride=(stride+1) & 7 FI
     ELSE stride=0 FI
     index=stride
   ESAC
-  IF PLAY.robot.dx<0 THEN index==+9 FI
+  IF PLAY.robot.facing<0 THEN index==+9 FI
 RETURN(index)
 
 PROC Shield(BYTE x,y)
