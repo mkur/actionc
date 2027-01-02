@@ -1,0 +1,34 @@
+MODULE SCORES
+USE OPTIONS AS O
+USE RESULTS AS R
+BYTE seed=$6FF,kind=$600
+CARD output=$601
+PROC Done=$7F0()
+
+O.Option<CARD> FUNC Points(O.Option<BYTE> digit)
+  ; count second
+  CASE digit OF
+    WHEN O.Option<BYTE>.SOME(n) THEN RETURN(O.Option<CARD>.SOME(CARD(n)*100))
+    WHEN O.Option<BYTE>.NONE THEN RETURN(O.Option<CARD>.NONE)
+  ESAC
+
+R.Result<O.Option<CARD>,BYTE> FUNC Score(R.Result<O.Option<BYTE>,BYTE> input)
+  ; count first
+RETURN(R.Map(input,@Points))
+
+R.Result<O.Option<BYTE>,BYTE> FUNC Value(BYTE ch)
+  IF ch=42 THEN RETURN(R.Result<O.Option<BYTE>,BYTE>.ERROR(ch)) FI
+  IF ch>9 THEN RETURN(R.Result<O.Option<BYTE>,BYTE>.OK(O.Option<BYTE>.NONE)) FI
+RETURN(R.Result<O.Option<BYTE>,BYTE>.OK(O.Option<BYTE>.SOME(ch)))
+
+PROC Main()
+  ; counters
+  output=0
+  CASE Score(Value(seed)) OF
+    WHEN R.Result<O.Option<CARD>,BYTE>.OK(O.Option<CARD>.SOME(n)) THEN kind=1 output=n
+    WHEN R.Result<O.Option<CARD>,BYTE>.OK(O.Option<CARD>.NONE) THEN kind=2
+    WHEN R.Result<O.Option<CARD>,BYTE>.ERROR(code) THEN kind=3 output=code
+  ESAC
+  Done()
+RETURN
+ENDMODULE

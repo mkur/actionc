@@ -150,8 +150,15 @@ impl Analyzer {
             {
                 continue;
             }
+            let before = self.diagnostics.len();
             let actual = self.lower_expr(scope, arg);
             if actual.ty.is_error() {
+                if self.diagnostics.len() == before {
+                    self.diagnostics.push(Diagnostic::new(
+                        arg.span,
+                        "cannot infer from this argument; supply a typed value or an explicit specialization",
+                    ));
+                }
                 return None;
             }
             if !self

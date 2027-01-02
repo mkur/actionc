@@ -98,3 +98,28 @@ fn aliases_share_an_option_but_stacks_owns_a_distinct_type() {
     assert_eq!(checked_bodies(&source("OPTIONS")).unwrap(), 2);
     reject(&source("STACKS"), "argument 1 expects");
 }
+
+fn score_client(expr: &str) -> String {
+    format!(
+        "MODULE TEST
+USE OPTIONS AS O
+USE RESULTS AS R
+CARD FUNC Points(BYTE n) RETURN(CARD(n)*100)
+CARD FUNC Wrong(CARD n) RETURN(n)
+R.Result<CARD,BYTE> FUNC Score(R.Result<BYTE,BYTE> input)
+RETURN({expr})
+PROC Main() RETURN
+ENDMODULE"
+    )
+}
+
+#[atari_test::case]
+fn aggregate_call_diagnostics_are_reported_before_lowering() {
+    assert_eq!(
+        checked_bodies(&score_client("R.Map::<BYTE,BYTE,CARD>(input,Points)")).unwrap(),
+        1
+    );
+    reject(&score_client("R.Map(input,@Wrong)"), "conflicting evidence");
+    reject(&score_client("R.Map(input,Points)"), "cannot infer");
+    reject(&score_client(".OK(1)"), "expected");
+}

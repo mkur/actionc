@@ -81,10 +81,14 @@ fn report(program: &CompiledProgram, goal: OptimizationGoal, label: &str, cycles
         | "two widths" => 1,
         _ => 0,
     };
-    assert_eq!(jumps, expected, "{label} {goal:?}");
-    // These fixtures only exceed four ABI bytes when a dynamic callback
-    // remains alongside the aggregate result and input pointers.
-    assert_eq!(uses_sargs(program), expected == 1, "{label} {goal:?}");
+    // The syntax comparisons also use aggregate callbacks and the CIO ABI.
+    // Report their actual costs separately from the scalar callback controls.
+    if !label.starts_with("score-") && !label.starts_with("reader-") {
+        assert_eq!(jumps, expected, "{label} {goal:?}");
+        // These fixtures only exceed four ABI bytes when a dynamic callback
+        // remains alongside the aggregate result and input pointers.
+        assert_eq!(uses_sargs(program), expected == 1, "{label} {goal:?}");
+    }
     eprintln!(
         "{goal:?} {label}: xex={} code={code} private={private} indirect={jumps} cycles={cycles:?}",
         program.object_bytes().len()
@@ -175,5 +179,34 @@ fn comparisons() {
             &[(7, [1, 7, 0], [0, 0]), (134, [0, 134, 1], [1, 0])],
         );
         reuse(goal);
+    }
+}
+
+#[atari_test::case]
+fn score_and_reader_syntax() {
+    for goal in GOALS {
+        run_pair(
+            &fixture("score-explicit"),
+            goal,
+            "score-explicit",
+            &[
+                (7, [1, 188, 2], [1, 1]),
+                (0, [1, 0, 0], [1, 1]),
+                (10, [2, 0, 0], [1, 1]),
+                (42, [3, 42, 0], [1, 0]),
+            ],
+        );
+        run_pair(
+            &fixture("reader-explicit"),
+            goal,
+            "reader-explicit",
+            &[
+                (b'7', [1, 188, 2], [1, 1]),
+                (b'0', [1, 0, 0], [1, 1]),
+                (b'A', [2, 0, 0], [1, 1]),
+                (0, [3, 0, 0], [1, 0]),
+                (134, [4, 134, 0], [1, 0]),
+            ],
+        );
     }
 }

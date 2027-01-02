@@ -2153,6 +2153,7 @@ impl Analyzer {
         let expected = self.active_routine_symbol
             .and_then(|symbol| self.routines_by_symbol.get(&symbol))
             .and_then(|signature| signature.return_type.clone());
+        let before = self.diagnostics.len();
         let typed = expr.map(|expr| self.lower_expr_for_expected_type(scope, expr, expected.as_ref()));
 
         match (routine_kind, expr, typed.as_ref()) {
@@ -2169,6 +2170,9 @@ impl Analyzer {
                     .and_then(|symbol| self.routines_by_symbol.get(&symbol))
                     .and_then(|signature| signature.return_type.clone())
                     .unwrap_or_else(|| ValueType::unresolved_routine_result(return_type));
+                if expected.is_record() && typed.ty.is_error() && self.diagnostics.len() == before {
+                    self.diagnostics.push(Diagnostic::new(expr.span, "expected a valid aggregate return expression"));
+                }
                 if !typed.ty.is_error() && !type_can_assign(&expected, &typed.ty) {
                     self.diagnostics.push(Diagnostic::new(
                         expr.span,
