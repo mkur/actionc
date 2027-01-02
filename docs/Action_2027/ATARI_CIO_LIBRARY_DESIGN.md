@@ -1,17 +1,18 @@
 # Checked Atari CIO with one error type and local handlers
 
-**Adopted design for modern Action!** Every checked CIO operation uses
+**Implemented in modern Action!** Every checked CIO operation uses
 `CIO.IOError`, a one-byte enum that preserves the Atari status code.
 A caller can inspect the result with `CASE`, forward a failure with `?`
 or handle it locally with `ON CIO.IOError(e)`. Only an explicit check
 can transfer control to a handler.
 
-The [bundled library](../../embedded/modules/atari/cio.act) still uses
-the [earlier interfaces](#migration-decisions). The examples below show
-the target API. It uses the [existing language features](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md)
-and requires no compiler changes. Explicit `CASE` works on both modern
-Atari backends. Checks, handlers and [generic operations](OPTION_RESULT_LIBRARY_DESIGN.md#operations)
-require MIR6502 on Atari.
+The [bundled library](../../embedded/modules/atari/cio.act) uses the
+[existing language features](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md).
+See the [migration guide](#migration-decisions) for source changes and the
+[standalone measurements](ATARI_CIO_LIBRARY_RESULTS.md) for costs.
+Explicit `CASE` works on both modern Atari backends. Checks, handlers and
+[generic operations](OPTION_RESULT_LIBRARY_DESIGN.md#operations) require
+MIR6502 on Atari.
 
 ## Start with a channel
 
@@ -38,7 +39,7 @@ Keep [`SYS`](../../embedded/modules/sys.act) and its existing runtime and
 error-vector behavior intact. Write `SYS.GetD` for the system routine
 and `CIO.GetD` for the checked call. Keep the `CIO.` qualifier even inside
 a routine. With the default Atari bindings, `USE ALL FROM CIO` collides
-with the resident names `Open` and `Close` even before adding `GetD`.
+with resident names including `Open`, `Close` and `GetD`.
 Ordinary [import rules](../tutorials/MODULES.md#control-the-imported-names)
 apply. Use `USE RESULTS AS R` when calling `R.Map` alongside `CIO.Result`.
 
@@ -120,7 +121,7 @@ and status data. Existing `SYS.Note` and `SYS.Point` remain available.
 
 ## One byte for every error
 
-Declare this public type in `ATARI.CIO`. The 32 named values follow
+`ATARI.CIO` exports this type. The 32 named values follow
 [Appendix B of the Atari Technical Reference Notes](https://www.atarimania.com/documents/atari-800-technical-reference-notes.pdf#page=182).
 The first group covers general CIO and device errors. The second covers
 disk errors. Explicit numbers keep the interface stable when more devices
@@ -179,10 +180,10 @@ the failure payload. The surrounding result carries the success tag.
 
 ## Share the types, keep the operations optional
 
-The existing `CIO.ReadValue<T>` has a shape accepted by `?` but its own
-nominal identity. Generic operations such as `R.Map` require an instance
-of their own `Result` definition. Define the two success forms once in
-a type-only module.
+The earlier `CIO.ReadValue<T>` supported `?` but had its own nominal
+identity. Generic operations such as `R.Map` require an instance of their
+own `Result` definition. The [type-only module](../../embedded/modules/results/types.act)
+defines both success forms.
 
 ```text
 MODULE RESULTS.TYPES
@@ -191,10 +192,9 @@ PUBLIC TYPE Status<E>=VARIANT [OK ERROR [E reason]]
 ENDMODULE
 ```
 
-In [`RESULTS`](../../embedded/modules/results.act), add
-`USE RESULTS.TYPES AS RT` and replace the old definition with
-`PUBLIC TYPE Result<T,E>=RT.Result<T,E>`. In `ATARI.CIO`, import the
-same module as `RT` and declare these types after `IOError`.
+[`RESULTS`](../../embedded/modules/results.act) imports `RESULTS.TYPES AS RT`
+and exports `PUBLIC TYPE Result<T,E>=RT.Result<T,E>`. `ATARI.CIO` imports
+the same module as `RT` and declares these types after `IOError`.
 
 ```text
 PUBLIC TYPE Result=RT.Status<IOError>
@@ -273,8 +273,7 @@ may already have taken place.
 
 ## Read a digit and close the channel
 
-The [current digit sample](../../samples/option-result/main.act) sets up
-a reader for a single byte. This proposed replacement makes one direct
+The [digit sample](../../samples/option-result/main.act) makes one direct
 character request. The key is to save the read result, close the channel,
 then check the saved results in order of priority.
 
@@ -407,8 +406,8 @@ of names for the same operations.
 
 ## CIOV boundary
 
-Keep the volatile IOCB table and the call to `$E456` in the
-[driver](../../embedded/modules/atari/cio/driver.act). The channel routines
+The [driver](../../embedded/modules/atari/cio/driver.act) owns the volatile
+IOCB table and the status-only call to `$E456`. The channel routines
 check that the channel number is between 0 and 7 before accessing its IOCB.
 Preserve status 134 for an invalid channel and 129 for opening a busy
 one. Test bit 7 of the status returned in Y for failure. Snapshot any
@@ -416,9 +415,11 @@ count before the next operation. The [Atari Technical Reference Notes](https://w
 describe the IOCB fields and actual transfer count.
 
 - **Character transfers.** Use commands `$07` and `$0B` with IOCB length
-  zero. Extend the driver to capture A for `GetD` and supply A for `PutD`.
-  The existing status-only entry loses the returned character. Test the
-  status before exposing a character. A read status of `$88` means EOF.
+  zero. Separate [input](../../embedded/modules/atari/cio/driver/input.act)
+  and [output](../../embedded/modules/atari/cio/driver/output.act) modules
+  capture A for `GetD` and supply A for `PutD`. Each assembly module links
+  independently. A block-only program needs neither. Test the status in Y
+  before exposing a character. A read status of `$88` means EOF.
 - **Block transfers.** After channel validation, short-circuit zero size
   in the library. Every nonempty request uses one CIO transfer. Preserve
   the status and the actual count separately. The reader can refill
@@ -448,7 +449,7 @@ returning to the caller.
 
 | Digit program | XEX bytes at `-O2` | XEX bytes at `-Os` | Cycles at `-O2` |
 | --- | ---: | ---: | ---: |
-| [Current single-byte reader](../../samples/option-result/main.act) | 3,612 | 3,496 | 6,363 |
+| Original single-byte reader | 3,612 | 3,496 | 6,363 |
 | `GetD`, `R.Map(Digit)` and `R.IsOk` before checking the close | 2,621 | 2,539 | 4,672 |
 | Same helper with `LET ch=CIO.GetD(channel)?` and a direct call to `Digit` | 2,462 | 2,377 | 4,484 |
 | One direct read and two saved results with separate error types | 2,201 | 2,114 | 4,228 |
@@ -479,25 +480,22 @@ Using a nested variant with `DATA(n)` and `END_OF_FILE(n)` measured
 2,172 and 2,140 bytes respectively. Both complete results take four
 bytes of data. The record lets the caller read the count directly.
 
-Repeat these comparisons with the bundled implementation. Use these
-figures to investigate extra calls and copies. Keep acceptance tests
-focused on behavior and report size changes separately.
+The [bundled implementation measurements](ATARI_CIO_LIBRARY_RESULTS.md)
+include the same digit workload and the shipped block-copy fixture.
+The earlier block comparison above used a smaller driver.
 
 ## Migration decisions
 
 The [implementation plan](ATARI_CIO_LIBRARY_IMPLEMENTATION_PLAN.md)
 groups the source changes with their callers and verification steps.
 
-Use `BGet` as the sole block read. Remove `ReadBlock` and the three-way
-`ReadResult` when `BGet` adopts `BlockResult`. The only in-tree call to
-`ReadBlock` is in the [channel fixture](../../tools/vm-runtime-tests/fixtures/cio.act).
-Migrate it and the [burst fixture](../../tools/vm-runtime-tests/fixtures/cio-burst.act)
-together. Both can still report `DATA n` or `EOF n` from the flag and
-count. Document the source change for external users in the
-[Koala guide](../../samples/graphics/koala/README.md) and
-[Chapter 18](../../manual/chapters/18-errors.md).
+`BGet` is the sole block read. The [channel fixture](../../tools/vm-runtime-tests/fixtures/cio.act)
+and [burst fixture](../../tools/vm-runtime-tests/fixtures/cio-burst.act)
+show how to preserve the same `DATA n` and `EOF n` reports after removing
+`ReadBlock` and the three-way `ReadResult`. See the [Koala guide](../../samples/graphics/koala/README.md)
+and [Chapter 18](../../manual/chapters/18-errors.md) for examples.
 
-| Current use | Migration |
+| Previous use | Migration |
 | --- | --- |
 | `CIO.ReadBlock(...)` or three-way `CIO.BGet(...)` | Match `.OK(part)` and `.ERROR(e)` on `CIO.BGet(...)`, or bind `LET part=CIO.BGet(...)?`. Consume `part.count` bytes before acting on `part.atEnd`. |
 | `CIO.ReadStatus` and `CIO.ReadValue<T>` | Use `CIO.Result` and `CIO.Value<T>`. |
@@ -512,18 +510,6 @@ required read means `TRUNCATED`. Carry `IOError` in `READ_FAILED` and
 convert with `BYTE(e)` when constructing the public `IO_ERROR` payload.
 Preserve the distinction between an incomplete image and a device error.
 
-### Delivery order
-
-1. Introduce `RESULTS.TYPES` and preserve `RESULTS.Result` through an alias.
-2. Introduce `IOError`, `Result`, `Value<T>` and the block record. Migrate
-   the channel calls, reader refill and exact reads together with their
-   consumers. Include the [reader fixtures](../../fixtures/runtime/option-result)
-   and [Koala test source generator](../../tools/vm-runtime-tests/tests/support/typed_koala.rs).
-3. Add checked `GetD` and `PutD` with their CIOV driver support. Switch
-   the digit example and its test instrumentation to `CHAR`.
-4. Add the five-argument checked `XIO` and test it separately.
-5. Publish the channel and reader examples and repeat the measurements.
-
 ## Acceptance checks
 
 1. Confirm that `CIO.Value<CHAR>` and `R.Result<CHAR,CIO.IOError>`
@@ -536,7 +522,7 @@ Preserve the distinction between an incomplete image and a device error.
    Verify a one-byte error payload, exact numerical recovery and correct
    dispatch. Check that `ON BYTE` cannot handle a CIO failure, a matching
    handler wins over forwarding, and a failed check skips later effects.
-3. Extend the [CIO VM tests](../../tools/vm-runtime-tests/tests/cio.rs).
+3. Run the [CIO VM tests](../../tools/vm-runtime-tests/tests/cio.rs).
    Cover `$00`, `$88`, `$9B` and `$FF` as data, closed and invalid channels,
    a busy open, short exact reads and two independent buffers. Check
    actual commands, counts, auxiliary bytes and untouched neighboring

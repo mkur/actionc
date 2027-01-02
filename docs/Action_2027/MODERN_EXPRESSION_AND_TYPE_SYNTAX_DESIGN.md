@@ -14,7 +14,7 @@ compilation so the Atari pays for the same operations as the explicit program.
 ## A digit read from CIO
 
 The [file reader](../../samples/option-result/main.act) gives a short
-name to `R.Result<O.Option<BYTE>,CIO.ReadError>`. Here the caller supplies
+name to `R.Result<O.Option<BYTE>,CIO.IOError>`. Here the caller supplies
 an initialized reader and the program also scores the digit.
 
 ```text
@@ -26,7 +26,7 @@ USE Result FROM RESULTS
 USE SYS
 
 TYPE MaybeDigit=O.Option<BYTE>
-TYPE Checked<T>=Result<T,CIO.ReadError>
+TYPE Checked<T>=Result<T,CIO.IOError>
 
 MaybeDigit FUNC Digit(BYTE ch)
   IF ch<'0 OR ch>'9 THEN RETURN(.NONE) FI
@@ -48,8 +48,11 @@ PUBLIC PROC ShowScore(CIO.Reader POINTER input)
   CASE ReadScore(input) OF
     WHEN .OK(.SOME(n)) THEN SYS.PrintCE(n)
     WHEN .OK(.NONE) THEN SYS.PrintE("No digit")
-    WHEN .ERROR(.END_OF_FILE) THEN SYS.PrintE("End of file")
-    WHEN .ERROR(.ERROR(status)) THEN SYS.PrintBE(status)
+    WHEN .ERROR(e) THEN
+      CASE e OF
+        WHEN .END_OF_FILE THEN SYS.PrintE("End of file")
+        ELSE SYS.PrintBE(BYTE(e))
+      ESAC
   ESAC
 RETURN
 ENDMODULE
@@ -61,11 +64,11 @@ ENDMODULE
 | Character `0` | Once | `.OK(.SOME(0))` |
 | Character `A` | Once, returning early at `item?` | `.OK(.NONE)` |
 | End of file | No | `.ERROR(.END_OF_FILE)` |
-| Device error 134 | No | `.ERROR(.ERROR(134))` |
+| Device error 134 | No | `.ERROR(.INVALID_CHANNEL)` |
 
-The outer `.ERROR` belongs to `Result`. The inner one belongs to
-[`CIO.ReadError`](../../embedded/modules/atari/cio.act). The type at each
-position determines which constructor the programmer means.
+`.ERROR(e)` binds the [`CIO.IOError`](../../embedded/modules/atari/cio.act)
+code. The inner `CASE` uses this enum to resolve `.END_OF_FILE`.
+Its `ELSE` also handles device codes that have no declared name.
 
 ## Type identity
 
@@ -170,7 +173,7 @@ The call in `ReadScore` has the same meaning as
 1. Insert the pipeline input as the first argument of the named call.
    Resolve the callee by ordinary lexical and module lookup.
 2. Collect generic arguments from independently typed values and callback
-   signatures. `ReadDigit` fixes `T=MaybeDigit` and `E=CIO.ReadError`.
+   signatures. `ReadDigit` fixes `T=MaybeDigit` and `E=CIO.IOError`.
    `Points` confirms `T` and fixes `U=O.Option<CARD>` in
    [`Map<T,E,U>`](../../embedded/modules/results.act).
 3. Check context-dependent arguments against the concrete signature.
@@ -213,9 +216,9 @@ Read no absent payload and invoke no `ON` handler. Reject an option check
 in a procedure or a function whose result cannot represent absence.
 
 Result checks give a matching `ON` handler priority over forwarding.
-In `ReadDigit`, the operand has type `CIO.ReadValue<BYTE>` and the function
+In `ReadDigit`, the operand has type `CIO.Value<BYTE>` and the function
 returns `Checked<MaybeDigit>`. These are distinct variants. The function
-can forward a failed read because the error type is exactly `CIO.ReadError`
+can forward a failed read because the error type is exactly `CIO.IOError`
 on both sides. Converting absence to an error or the reverse requires
 an explicit decision in the program.
 

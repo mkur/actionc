@@ -2,7 +2,7 @@
 
 **Bundled with actionc for modern Atari MIR6502.** Import
 [`OPTIONS`](../../embedded/modules/options.act) or
-[`RESULTS`](../../embedded/modules/results.act) explicitly. Each owns one
+[`RESULTS`](../../embedded/modules/results.act) explicitly. Each exports one
 public variant and six operations. See the [examples](../../samples/option-result/README.md),
 [implementation plan](OPTION_RESULT_LIBRARY_IMPLEMENTATION_PLAN.md)
 and [standalone measurements](OPTION_RESULT_LIBRARY_RESULTS.md).
@@ -14,7 +14,7 @@ the language support.
 
 A reader can successfully consume a character that is not a digit. A
 digit can have value zero. If the read fails, the caller needs the reason.
-Returning `Result<Option<BYTE>,CIO.ReadError>` preserves all three answers.
+Returning `Result<Option<BYTE>,CIO.IOError>` preserves all three answers.
 
 ```action
 MODULE DIGITS
@@ -26,9 +26,9 @@ O.Option<BYTE> FUNC Digit(BYTE ch)
   IF ch<'0 OR ch>'9 THEN RETURN(O.Option<BYTE>.NONE) FI
 RETURN(O.Option<BYTE>.SOME(ch-'0))
 
-PUBLIC R.Result<O.Option<BYTE>,CIO.ReadError> FUNC ReadDigit(CIO.Reader POINTER input)
+PUBLIC R.Result<O.Option<BYTE>,CIO.IOError> FUNC ReadDigit(CIO.Reader POINTER input)
   LET ch=CIO.NextByte(input)?
-RETURN(R.Result<O.Option<BYTE>,CIO.ReadError>.OK(Digit(ch)))
+RETURN(R.Result<O.Option<BYTE>,CIO.IOError>.OK(Digit(ch)))
 
 ENDMODULE
 ```
@@ -37,20 +37,26 @@ ENDMODULE
 | --- | --- | --- |
 | Character `0` | `OK(SOME(0))` | A digit was consumed. Zero is a valid value. |
 | Character `A` | `OK(NONE)` | A byte was consumed. The caller can continue scanning. |
-| End of file | `ERROR(CIO.ReadError.END_OF_FILE)` | No byte was available. `Digit` never ran. |
-| Device error | `ERROR(CIO.ReadError.ERROR(status))` | The outer failure carries the original CIO reason. |
+| End of file | `ERROR(CIO.IOError.END_OF_FILE)` | No byte was available. `Digit` never ran. |
+| Device error | `ERROR(CIO.IOError(status))` | The outer failure carries the original CIO reason. |
 
 [`CIO.NextByte`](../../embedded/modules/atari/cio.act) returns
-`CIO.ReadValue<BYTE>`. Its error payload is exactly `CIO.ReadError`, so
+`CIO.Value<BYTE>`. Its error payload is exactly `CIO.IOError`, so
 `?` can construct the enclosing function's failure even though the two
-result types have different owners and successful payloads.
+success types differ. The [digit sample](../../samples/option-result/main.act)
+uses `GetD` for a single character and the same error type.
 
 ## Public types and names
 
 | File | Module | Declaration |
 | --- | --- | --- |
 | `options.act` | `OPTIONS` | `PUBLIC TYPE Option<T>=VARIANT [NONE SOME [T value]]` |
-| `results.act` | `RESULTS` | `PUBLIC TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]` |
+| [`results/types.act`](../../embedded/modules/results/types.act) | `RESULTS.TYPES` | `PUBLIC TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]` |
+| `results/types.act` | `RESULTS.TYPES` | `PUBLIC TYPE Status<E>=VARIANT [OK ERROR [E reason]]` |
+| `results.act` | `RESULTS` | `PUBLIC TYPE Result<T,E>=RT.Result<T,E>` |
+
+`RT` names the type-only module `RESULTS.TYPES`. It also works with
+explicit `CASE` on the optimized classic backend.
 
 Use `USE OPTIONS AS O` and `USE RESULTS AS R`. The modules are independent.
 A program can use either one alone. Qualify calls such as `O.Map` and
@@ -178,11 +184,10 @@ shows this pattern for an open CIO channel.
   `OPTIONS`, returns `O.Option<T>` from `Pop` and uses `O.Map`.
   Existing APIs can match and reconstruct the destination value explicitly.
 * Use `OK` and `ERROR` consistently with the [generic types sample](../../samples/generic-types.act)
-  and [ATARI.CIO](../../embedded/modules/atari/cio.act). Keep `CIO.Result`
-  for operations with a nullary `OK` and `CIO.ReadValue<T>` for reads.
-  They remain distinct from `R.Result<T,E>`. A checked return constructs
-  the destination's error alternative when the error types match exactly.
-  No implicit conversion or unit type is needed.
+  and [ATARI.CIO](../../embedded/modules/atari/cio.act). `CIO.Result` is
+  `RT.Status<CIO.IOError>` with a nullary `OK`. `CIO.Value<T>` is an alias
+  of `R.Result<T,CIO.IOError>`, so `R.Map` and `R.AndThen` accept checked
+  values directly. Either form can forward a `CIO.IOError`.
 
 ## Qualification and cost
 

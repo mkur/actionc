@@ -1,7 +1,8 @@
 # Implementing checked Atari CIO
 
-**Planned.** Implement the [adopted design](ATARI_CIO_LIBRARY_DESIGN.md)
-in the bundled Action! modules. Each checked operation carries the same
+**Implemented.** See the [design](ATARI_CIO_LIBRARY_DESIGN.md) and
+[standalone results](ATARI_CIO_LIBRARY_RESULTS.md). The slices below
+describe the migration from `b2f20a1d`. Each checked operation carries the same
 one-byte `CIO.IOError`. A caller can inspect a result, forward a failure
 with `?` or handle it with a routine-local `ON CIO.IOError(e)`.
 
@@ -119,7 +120,8 @@ a valid failure path in scope, and reject `SkipBytes(...)?` on a flag.
 
 ## 3. Add character transfers
 
-Keep register handling in [ATARI.CIO.DRIVER](../../embedded/modules/atari/cio/driver.act).
+Keep register handling in the [driver](../../embedded/modules/atari/cio/driver.act)
+and its independently linked input and output modules.
 Preserve the status-only entry. Add narrow receive and send calls using
 X equal to the channel times 16 and IOCB length zero. Capture A and Y
 immediately after command `$07`. Supply A immediately before calling

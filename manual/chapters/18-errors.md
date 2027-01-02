@@ -340,7 +340,7 @@ RETURN(Score.POINTS((CARD(high) LSH 8)%low))
 return a flag, so use `IF` with those routines.
 
 After the version byte, each successful `NextByte` supplies one
-byte. All three checks can fail with a `CIO.IOError`. The handler
+byte. All three checks report failures as `CIO.IOError`. The handler
 recognizes end of file by name. Its `ELSE` arm preserves every other
 status, including device-specific codes. An `ON BYTE(status)` handler
 would miss both failures because the enum has its own type.
@@ -357,6 +357,31 @@ Save the result of `ReadScore`, close the channel and then use
 `ReadScore(input)?` would be an error. An early return does no
 cleanup. The [Koala loader in `samples/graphics/koala/koala.act`](../../samples/graphics/koala/koala.act)
 preserves a read error if closing the file also fails.
+
+For one character, use `CIO.GetD` directly. This function owns
+channel 2 after a successful open. It saves both results before
+checking either one.
+
+```text
+CIO.Value<CHAR> FUNC FirstCharacter(STRING path)
+  CIO.Open(2,path,CIO.READ_ONLY,0)?
+  LET input=CIO.GetD(2)
+  LET closed=CIO.Close(2)
+  LET ch=input?
+  closed?
+RETURN(.OK(ch))
+```
+
+If the file is empty, `input?` forwards `.END_OF_FILE`. If it
+contains the byte `$88`, the function can return that character.
+Only the device status marks the end of the file. The
+[digit example](../../samples/option-result/main.act) shows how
+one `ON CIO.IOError(e)` handler covers open, read and close.
+
+On an open output channel, `CIO.PutD(channel,ch)?` writes one
+character. For a special command taking a string specification,
+use `CIO.XIO(channel,command,aux1,aux2,spec)?`. Commands start at
+`$0E`. Both calls return `CIO.Result`, so check them as statements.
 
 When the end of the file is a normal way to finish, you may need
 the final bytes. Use `CIO.BGet` for a block, replacing the former
