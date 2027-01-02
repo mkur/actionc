@@ -3702,6 +3702,43 @@ impl Analyzer {
         }
     }
 
+    // A routine in a callback slot contributes its own signature, even before
+    // we know the concrete generic parameter types. Pointer variables and
+    // ordinary calls still use normal expression checking.
+    fn named_callback(&mut self, scope: ScopeId, arg: &Expr) -> Option<subject::SemExpr> {
+        let symbol = if let ExprKind::RoutineInstance { definition, arguments } = &arg.kind {
+            let Some(id) = self.select_explicit(scope, definition, arguments, arg.span) else {
+                return Some(self.error_expr(arg.span));
+            };
+            id
+        } else {
+            let name = enums::expression_name(arg)?;
+            let SemanticNameResolution::Symbol(id) =
+                resolve_semantic_name(&self.symbols, &self.modules, scope, &name)
+            else { return None };
+            if !matches!(self.symbols.symbols[id.0].class,
+                SymbolClass::Proc | SymbolClass::Func | SymbolClass::BuiltinProc | SymbolClass::BuiltinFunc)
+            {
+                return None;
+            }
+            id
+        };
+        if self.layout_intrinsics.contains_key(&symbol) {
+            self.diagnostics.push(Diagnostic::new(arg.span, "compile-time layout queries have no runtime address"));
+            return Some(self.error_expr(arg.span));
+        }
+        let subject::SemSubject::Callable(callable) = self.classify_symbol_subject(symbol, arg.span) else {
+            return Some(self.error_expr(arg.span));
+        };
+        let value = subject::SemExpr {
+            ty: ValueType::callable_pointer(callable.ty),
+            kind: subject::SemExprKind::AddressOfSymbol(symbol),
+            span: arg.span,
+        };
+        self.record_sem_expr(&value);
+        Some(value)
+    }
+
     fn expect_argument_expr(
         &mut self,
         scope: ScopeId,
@@ -3709,6 +3746,11 @@ impl Analyzer {
         span: Span,
         expected: Option<&ValueType>,
     ) -> subject::SemExpr {
+        if self.options.generic_parameters && expected.and_then(ValueType::as_callable_pointer).is_some()
+            && let Some(callback) = self.named_callback(scope, expr)
+        {
+            return callback;
+        }
         if self.is_builtin_null(scope, expr) {
             return self.lower_null(scope, expr.span, expected);
         }

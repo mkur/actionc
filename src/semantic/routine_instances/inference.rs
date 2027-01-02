@@ -151,7 +151,13 @@ impl Analyzer {
                 continue;
             }
             let before = self.diagnostics.len();
-            let actual = self.lower_expr(scope, arg);
+            let actual = if matches!(formal.ty.base, TypeBase::Callable(_))
+                && let Some(callback) = self.named_callback(scope, arg)
+            {
+                callback
+            } else {
+                self.lower_expr(scope, arg)
+            };
             if actual.ty.is_error() {
                 if self.diagnostics.len() == before {
                     self.diagnostics.push(Diagnostic::new(

@@ -120,7 +120,26 @@ fn aggregate_call_diagnostics_are_reported_before_lowering() {
         1
     );
     reject(&score_client("R.Map(input,@Wrong)"), "conflicting evidence");
-    reject(&score_client("R.Map(input,Points)"), "cannot infer");
+    reject(&score_client("R.Map(input,Wrong)"), "conflicting evidence");
+    reject(
+        &score_client("R.Map::<BYTE,BYTE,CARD>(input,Wrong)"),
+        "argument 2 expects",
+    );
+    assert_eq!(
+        checked_bodies(&score_client("R.Map(input,Points)")).unwrap(),
+        1
+    );
+    let callbacks = score_client("R.Map(input,Points)").replace(
+        "RETURN(R.Map",
+        "LET another=R.Map(input,@Points) RETURN(R.Map",
+    );
+    assert_eq!(checked_bodies(&callbacks).unwrap(), 1);
+    let generic = score_client("R.Map(input,Widen::<BYTE>)").replace(
+        "CARD FUNC Wrong(CARD n) RETURN(n)",
+        "CARD FUNC Widen<T>(T n) RETURN(CARD(n))",
+    );
+    assert_eq!(checked_bodies(&generic).unwrap(), 2);
+    reject(&generic.replace("Widen::<BYTE>", "Widen"), "specialization");
     reject(&score_client(".OK(1)"), "expected");
 }
 
