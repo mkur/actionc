@@ -16,7 +16,6 @@ from nightly_demos import (
     ROOT,
     SAMPLES,
     Demo,
-    Showcase,
     archive_readme,
     load_manifest,
     validate_xex,
@@ -35,14 +34,15 @@ def replace_section(text: str, section: str, lines: list[str]) -> str:
     return head + body + tail.partition(end)[2]
 
 
-def showcase_rows(gallery: list[Showcase]) -> list[str]:
+def showcase_rows(gallery: list[Demo]) -> list[str]:
     lines = []
     for start in range(0, len(gallery), 3):
         cells = []
         for item in gallery[start : start + 3]:
             image = f"![{item.alt}](docs/images/{item.screenshot})"
             link = f"[{image}<br>{item.name}](samples/{quote(item.source)})"
-            cells.append(f"**{link}**" if start else link)
+            caption = f"{link} · [XEX]({DOWNLOAD}/{item.output})"
+            cells.append(f"**{caption}**" if start else caption)
         cells.extend([""] * (3 - len(cells)))
         lines.append("| " + " | ".join(cells) + " |")
         if not start:
@@ -50,12 +50,14 @@ def showcase_rows(gallery: list[Showcase]) -> list[str]:
     return lines
 
 
-def render_readme(text: str, demos: list[Demo], gallery: list[Showcase]) -> str:
-    text = replace_section(text, "showcase", showcase_rows(gallery))
-    lines = [f"[Download all demos (ZIP)]({DOWNLOAD}/{ARCHIVE})"]
+def render_readme(text: str, demos: list[Demo]) -> str:
     groups: dict[str, list[Demo]] = {}
     for demo in demos:
-        groups.setdefault(demo.hardware, []).append(demo)
+        if demo.screenshot:
+            groups.setdefault(demo.hardware, []).append(demo)
+    gallery = [demo for group in groups.values() for demo in group]
+    text = replace_section(text, "showcase", showcase_rows(gallery))
+    lines = [f"[Download all demos (ZIP)]({DOWNLOAD}/{ARCHIVE})"]
     for hardware, group in groups.items():
         lines.extend([
             "", f"### {hardware}", "",
@@ -89,6 +91,13 @@ def build(demos: list[Demo], compiler: Path, output: Path, commit: str) -> None:
                     "standalone",
                     demo.optimization,
                 ]
+                if demo.prepare == "mr-robot":
+                    # Match the default sample launcher, using only this build's modules.
+                    modules = stage / "mr-robot"
+                    for script in ("pack.py", "graphics.py"):
+                        generator = ROOT / "tools/mr-robot" / script
+                        subprocess.run([sys.executable, generator, "-o", modules], check=True)
+                    command.extend(["--module-path", modules])
                 if demo.module_path:
                     command.extend(["--module-path", SAMPLES / demo.module_path])
                 subprocess.run([*command, "-o", path, SAMPLES / demo.source], check=True)
@@ -117,11 +126,11 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        demos, gallery = load_manifest()
+        demos = load_manifest()
         if args.check_readme or args.update_readme:
             readme = ROOT / "README.md"
             original = readme.read_bytes().decode("utf-8")
-            updated = render_readme(original, demos, gallery)
+            updated = render_readme(original, demos)
             if args.update_readme:
                 readme.write_bytes(updated.encode("utf-8"))
             elif original != updated:

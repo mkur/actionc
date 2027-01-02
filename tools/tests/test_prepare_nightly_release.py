@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import hashlib
+import re
 import runpy
 import struct
 import subprocess
@@ -40,36 +41,42 @@ class DemoManifestTests(unittest.TestCase):
                 BUILDER["validate_xex"]("incomplete.xex", data)
 
     def test_readme_generation_preserves_line_endings_and_surrounding_text(self) -> None:
-        demos, gallery = BUILDER["load_manifest"]()
+        demos = BUILDER["load_manifest"]()
         render = BUILDER["render_readme"]
         for newline in ("\n", "\r\n"):
             original = newline.join(
                 ["Intro", "<!-- showcase:start -->", "stale", "<!-- showcase:end -->",
                  "Middle", "<!-- demos:start -->", "stale", "<!-- demos:end -->", "End"]
             )
-            result = render(original, demos, gallery)
-            self.assertEqual(result, render(result, demos, gallery))
+            result = render(original, demos)
+            self.assertEqual(result, render(result, demos))
             self.assertTrue(result.startswith("Intro" + newline))
             self.assertTrue(result.endswith(newline + "End"))
             self.assertNotIn("stale", result)
             self.assertNotIn("\n", result.replace(newline, ""))
             self.assertIn(newline + "Middle" + newline, result)
-            for item in gallery:
-                self.assertIn(f"![{item.alt}](docs/images/{item.screenshot})", result)
-                self.assertIn(f"<br>{item.name}](samples/{item.source})", result)
-            for hardware in {demo.hardware for demo in demos}:
+            gallery, table = result.split("Middle")
+            featured = [demo for demo in demos if demo.screenshot]
+            sources = [demo.source for demo in featured]
+            outputs = [demo.output for demo in featured]
+            for section in (gallery, table):
+                self.assertEqual(re.findall(r"\]\(samples/([^)]+)\)", section), sources)
+                self.assertEqual(re.findall(r"/nightly/([^/)]+\.xex)\)", section), outputs)
+            for item in featured:
+                self.assertIn(f"![{item.alt}](docs/images/{item.screenshot})", gallery)
+                self.assertIn(f"<br>{item.name}](samples/{item.source})", gallery)
+            for hardware in {demo.hardware for demo in featured}:
                 heading = f"### {hardware}{newline}"
-                self.assertEqual(result.count(heading), 1)
-                group = result.split(heading)[1].split("### ")[0]
-                for demo in demos:
+                self.assertEqual(table.count(heading), 1)
+                group = table.split(heading)[1].split("### ")[0]
+                for demo in featured:
                     self.assertEqual(f"/{demo.output})" in group, demo.hardware == hardware)
-            for name in [BUILDER["ARCHIVE"], *(d.output for d in demos)]:
-                self.assertEqual(result.count(f"/releases/download/nightly/{name})"), 1)
+            self.assertEqual(table.count(f"/nightly/{BUILDER['ARCHIVE']})"), 1)
 
     def test_showcase_uses_matching_screenshots(self) -> None:
-        _, gallery = BUILDER["load_manifest"]()
-        self.assertTrue(gallery)
-        for item in gallery:
+        featured = [demo for demo in BUILDER["load_manifest"]() if demo.screenshot]
+        self.assertTrue(featured)
+        for item in featured:
             with self.subTest(screenshot=item.screenshot):
                 image = REPO_ROOT / "docs" / "images" / item.screenshot
                 with image.open("rb") as stream:
@@ -77,31 +84,18 @@ class DemoManifestTests(unittest.TestCase):
                 self.assertTrue(header.startswith(b"\x89PNG\r\n\x1a\n"))
                 self.assertEqual(struct.unpack(">II", header[16:]), (336, 240))
 
-    def test_showcase_references_resolve_to_one_download_or_source_only(self) -> None:
+    def test_featured_demo_requires_screenshot_and_alt_text(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            samples = root / "samples"
-            images = root / "docs/images"
+            samples = Path(temp) / "samples"
             samples.mkdir()
-            images.mkdir(parents=True)
             (samples / "first.act").touch()
-            (samples / "guide.md").touch()
             manifest = samples / "demos.toml"
-            text = (
-                '[[demo]]\nname="First"\nsource="first.act"\n'
-                '[[showcase]]\ndemo="First"\nscreenshot="a.png"\nalt="First screen"\n'
-                '[[showcase]]\nname="Second"\nsource="guide.md"\nscreenshot="b.png"\nalt="Second screen"\n'
-            )
+            text = '[[demo]]\nname="First"\nsource="first.act"\nscreenshot="a.png"\n'
             manifest.write_text(text, encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "missing showcase screenshot"):
+            with self.assertRaisesRegex(ValueError, "alt text"):
                 BUILDER["load_manifest"](manifest)
-            (images / "a.png").touch()
-            (images / "b.png").touch()
-            demos, gallery = BUILDER["load_manifest"](manifest)
-            self.assertEqual([d.output for d in demos], ["first.xex"])
-            self.assertEqual([item.source for item in gallery], ["first.act", "guide.md"])
-            manifest.write_text(text.replace('demo="First"', 'demo="Unknown"'), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "showcase demo reference"):
+            manifest.write_text(text + 'alt="First screen"\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing showcase screenshot"):
                 BUILDER["load_manifest"](manifest)
 
     def test_duplicate_download_names_are_rejected(self) -> None:
@@ -128,7 +122,7 @@ class NightlyReleasePreparationTests(unittest.TestCase):
         self.output_dir = self.root / "output"
         self.input_dir.mkdir()
         self.make_packages(COMMIT)
-        self.demos, _ = BUILDER["load_manifest"]()
+        self.demos = BUILDER["load_manifest"]()
         self.demo_zip = self.input_dir / BUILDER["ARCHIVE"]
         self.make_demos(COMMIT)
 
@@ -136,11 +130,23 @@ class NightlyReleasePreparationTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def make_demos(self, commit: str) -> None:
+        generated = {}
+
         def compile_demo(command, *, check):
             self.assertTrue(check)
+            if command[0] == sys.executable:
+                generated[command[1].name] = command[command.index("-o") + 1]
+                return
             self.assertIn("mir6502", command)
             self.assertIn("standalone", command)
             path = command[command.index("-o") + 1]
+            if path.name == "mr-robot.xex":
+                self.assertIn("-O3", command)
+                paths = [command[i + 1] for i, arg in enumerate(command) if arg == "--module-path"]
+                self.assertEqual(set(generated), {"pack.py", "graphics.py"})
+                self.assertEqual(paths, [generated["pack.py"], REPO_ROOT / "samples/mr-robot/atari"])
+                self.assertEqual(generated["graphics.py"], generated["pack.py"])
+                self.assertTrue(paths[0].is_relative_to(path.parent))
             # One RTS at $3000 followed by the entry vector.
             path.write_bytes(bytes.fromhex("ff ff 00 30 00 30 60 e2 02 e3 02 00 30"))
 

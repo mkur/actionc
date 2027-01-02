@@ -20,39 +20,29 @@ class Demo:
     hardware: str = "Atari XL/XE"
     optimization: str = "-O2"
     module_path: str | None = None
+    prepare: str | None = None
     description: str = ""
+    screenshot: str = ""
+    alt: str = ""
 
 
-@dataclass(frozen=True)
-class Showcase:
-    name: str
-    source: str
-    screenshot: str
-    alt: str
-
-
-def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> tuple[list[Demo], list[Showcase]]:
+def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
     with manifest.open("rb") as stream:
         data = tomllib.load(stream)
     base = manifest.parent.resolve()
-    if not data.get("demo") or data.keys() - {"demo", "showcase"}:
+    if set(data) != {"demo"} or not isinstance(data["demo"], list) or not data["demo"]:
         raise ValueError(f"{manifest} must contain [[demo]] entries")
-    for section, rows in data.items():
-        if not isinstance(rows, list):
-            raise ValueError(f"expected [[{section}]] entries in {manifest}")
-        for row in rows:
-            if not isinstance(row, dict) or any(
-                not isinstance(v, str) or not v.strip() or re.search(r"[\r\n|]", v)
-                for v in row.values()
-            ):
-                raise ValueError(f"invalid {section} fields in {manifest}: {row}")
-
     demos = []
-    by_name = {}
+    names = set()
     outputs = set()
     for row in data["demo"]:
-        if not {"name", "source"} <= row.keys():
+        if not isinstance(row, dict) or not {"name", "source"} <= row.keys():
             raise ValueError(f"each demo needs a name and source in {manifest}")
+        if any(
+            not isinstance(v, str) or not v.strip() or re.search(r"[\r\n|]", v)
+            for v in row.values()
+        ):
+            raise ValueError(f"invalid demo fields in {manifest}: {row}")
         row.setdefault("output", Path(row["source"]).with_suffix(".xex").name)
         try:
             demo = Demo(**row)
@@ -65,6 +55,8 @@ def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> tuple[list[Demo], 
         outputs.add(demo.output.casefold())
         if demo.optimization not in {"-Os", "-O2", "-O3"}:
             raise ValueError(f"invalid optimization for {demo.name}: {demo.optimization}")
+        if demo.prepare not in {None, "mr-robot"}:
+            raise ValueError(f"unknown demo preparation: {demo.prepare}")
         for value in (demo.source, demo.module_path):
             if value and (
                 Path(value).is_absolute() or not (base / value).resolve().is_relative_to(base)
@@ -74,32 +66,19 @@ def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> tuple[list[Demo], 
             raise ValueError(f"missing demo source: {demo.source}")
         if demo.module_path and not (base / demo.module_path).is_dir():
             raise ValueError(f"missing demo module path: {demo.module_path}")
-        if demo.name in by_name:
+        if demo.name in names:
             raise ValueError(f"duplicate demo name: {demo.name}")
-        by_name[demo.name] = demo
+        names.add(demo.name)
+        if bool(demo.screenshot) != bool(demo.alt):
+            raise ValueError(f"{demo.name} needs both a screenshot and alt text")
+        if demo.screenshot:
+            if not re.fullmatch(r"[a-zA-Z0-9._-]+\.png", demo.screenshot):
+                raise ValueError(f"invalid showcase screenshot: {demo.screenshot}")
+            image = base.parent / "docs" / "images" / demo.screenshot
+            if not image.is_file():
+                raise ValueError(f"missing showcase screenshot: {image}")
         demos.append(demo)
-
-    gallery = []
-    for row in data.get("showcase", []):
-        if "demo" in row:
-            name = row.pop("demo")
-            if name not in by_name or "source" in row or "name" in row:
-                raise ValueError(f"invalid showcase demo reference: {name}")
-            row.update(name=name, source=by_name[name].source)
-        try:
-            item = Showcase(**row)
-        except TypeError as error:
-            raise ValueError(f"invalid showcase entry in {manifest}: {error}") from error
-        source = (base / item.source).resolve()
-        if not source.is_relative_to(base) or not source.is_file():
-            raise ValueError(f"invalid showcase source: {item.source}")
-        if not re.fullmatch(r"[a-zA-Z0-9._-]+\.png", item.screenshot):
-            raise ValueError(f"invalid showcase screenshot: {item.screenshot}")
-        image = base.parent / "docs" / "images" / item.screenshot
-        if not image.is_file():
-            raise ValueError(f"missing showcase screenshot: {image}")
-        gallery.append(item)
-    return demos, gallery
+    return demos
 
 
 def archive_readme(demos: list[Demo], commit: str) -> bytes:

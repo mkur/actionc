@@ -81,6 +81,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python tools/build-demos.py --check-readme
+          python -m pip install py65==1.2.0
           python tools/build-demos.py --compiler target/${{ matrix.target }}/release/actionc --commit ${{ github.sha }}
 
       - name: Upload Atari demos

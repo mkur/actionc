@@ -165,19 +165,28 @@ in order of first appearance. Other optional fields are `module_path`,
 with a `.xex` extension. Use `output` to keep a download URL when renaming
 a source file.
 
-To feature a demo in the gallery, add a `[[showcase]]` entry with `demo`
-set to its name, a `screenshot` filename and `alt` text describing the scene.
-Use a 336 × 240 PNG in `docs/images/`. For projects without a nightly XEX,
-set `name` and `source` in place of `demo`. Only `[[demo]]` entries create
-downloads. The gallery fills rows of three in manifest order.
+To feature a demo, add `screenshot` and `alt` to its `[[demo]]` entry.
+Use the filename of a 336 × 240 PNG in `docs/images/` and describe the scene.
+The showcase and **Run a demo** use the same programs, hardware order,
+source links and XEX downloads. Demos without screenshots still ship in
+the ZIP and as individual downloads.
+
+Mr. Robot uses `prepare = "mr-robot"`. The builder runs the
+[room packer](../tools/mr-robot/pack.py) and [graphics extractor](../tools/mr-robot/graphics.py)
+in a temporary directory, using the supplied Datamost disk image. It
+compiles all 22 rooms with the same Atari artwork and `-O3` setting as
+the [sample launcher](../samples/mr-robot/README.md). Only the XEX enters
+the ZIP. Full demo builds need `py65`. The README commands only need Python.
 
 From the repository root with Python 3.11 or later, regenerate the
 [landing page](../README.md#run-a-demo) and build the downloads locally.
 
 ```sh
 python3 tools/build-demos.py --update-readme
+python3 -m venv build/demo-tools
+build/demo-tools/bin/python -m pip install py65==1.2.0
 cargo build --locked --release --bin actionc
-python3 tools/build-demos.py
+build/demo-tools/bin/python tools/build-demos.py
 ```
 
 Commit the manifest and updated README with the source. Generated files

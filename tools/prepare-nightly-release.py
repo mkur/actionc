@@ -192,7 +192,7 @@ def validate_demos(path: Path, commit: str) -> dict[str, bytes]:
     """Derive individual downloads from the checked ZIP, never a second build."""
     require_regular_file(path, "demo archive")
     try:
-        demos, _ = load_manifest()
+        demos = load_manifest()
         names = [demo.output for demo in demos]
         with zipfile.ZipFile(path) as archive:
             if sorted(archive.namelist()) != sorted([*names, "README.txt", "LICENSE"]):
