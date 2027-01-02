@@ -17,7 +17,7 @@ TYPE Run=VARIANT [
   LITERAL [CARD count]
   REPEAT [CARD count BYTE value]
   INVALID_LENGTH
-  READ_FAILED [CIO.ReadError reason]
+  READ_FAILED [CIO.IOError reason]
 ]
 
 CONST BYTE CHANNEL=2, COLUMNS=40, ROWS=192
@@ -47,7 +47,7 @@ BYTE ARRAY buffer(2048)
 PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   CASE CIO.Open(CHANNEL,path,CIO.READ_ONLY,0) OF
     WHEN CIO.Result.ERROR(status) THEN
-      RETURN(Result.IO_ERROR(status))
+      RETURN(Result.IO_ERROR(BYTE(status)))
     WHEN CIO.Result.OK THEN
       picture=Bitmap POINTER(screen)
   ESAC
@@ -59,7 +59,7 @@ PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
     WHEN Result.OK THEN
       CASE closed OF
         WHEN CIO.Result.ERROR(status) THEN
-          RETURN(Result.IO_ERROR(status))
+          RETURN(Result.IO_ERROR(BYTE(status)))
         WHEN CIO.Result.OK THEN
           SetPalette()
       ESAC
@@ -68,13 +68,9 @@ PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   ESAC
 RETURN(Result.OK)
 
-Result FUNC ReadFailure(CIO.ReadError reason)
-  Result outcome
-  CASE reason OF
-    WHEN CIO.ReadError.END_OF_FILE THEN outcome=Result.TRUNCATED
-    WHEN CIO.ReadError.ERROR(status) THEN outcome=Result.IO_ERROR(status)
-  ESAC
-RETURN(outcome)
+Result FUNC ReadFailure(CIO.IOError reason)
+  IF reason=CIO.IOError.END_OF_FILE THEN RETURN(.TRUNCATED) FI
+RETURN(.IO_ERROR(BYTE(reason)))
 
 Result FUNC ReadPicture()
   CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))

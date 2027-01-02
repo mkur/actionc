@@ -2,13 +2,11 @@
 MODULE DIGITS
 USE OPTIONS AS O
 USE RESULTS AS R
-USE Result FROM RESULTS
 USE ATARI.CIO
 USE SYS
 
 CONST BYTE CHANNEL=2
-TYPE Checked<T>=Result<T,CIO.ReadError>
-TYPE DigitRead=Checked<O.Option<BYTE>>
+TYPE DigitRead=CIO.Value<O.Option<BYTE>>
 
 O.Option<BYTE> FUNC Digit(BYTE ch)
   IF ch<'0 OR ch>'9 THEN RETURN(.NONE) FI
@@ -20,8 +18,6 @@ RETURN(.OK(Digit(ch)))
 
 DigitRead FUNC FirstDigit(STRING path)
   CIO.Reader input
-  ON BYTE(status)
-    RETURN(.ERROR(.ERROR(status)))
 
   CIO.Open(CHANNEL,path,CIO.READ_ONLY,0)?
   CIO.InitReader(@input,CHANNEL,NULL,0)
@@ -33,14 +29,14 @@ DigitRead FUNC FirstDigit(STRING path)
 RETURN(outcome)
 
 PROC Main()
-  ON CIO.ReadError(reason)
+  ON CIO.IOError(reason)
     CASE reason OF
       WHEN .END_OF_FILE THEN
         SYS.PrintE("Empty file")
         RETURN
-      WHEN .ERROR(status) THEN
+      ELSE
         SYS.Print("CIO error ")
-        SYS.PrintBE(status)
+        SYS.PrintBE(BYTE(reason))
         RETURN
     ESAC
   CASE FirstDigit("D:DIGIT.TXT")? OF

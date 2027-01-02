@@ -30,8 +30,8 @@ channel 2. A file starting with `0` prints `0`. A file starting with `A`
 prints `No digit`. An empty file prints `Empty file`. A device failure
 prints `CIO error` and the Atari status.
 
-`Checked<T>` fixes the error type to `CIO.ReadError`. `DigitRead` gives
-`Checked<O.Option<BYTE>>` a name. `ReadDigit` borrows the reader and can
+`DigitRead` names `CIO.Value<O.Option<BYTE>>`. Its error has type
+`CIO.IOError`. `ReadDigit` borrows the reader and can
 return early with `?`.
 `FirstDigit` owns the channel. It saves the result, closes the channel,
 then checks the close status only if the read succeeded. That preserves

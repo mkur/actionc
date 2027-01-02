@@ -10,10 +10,10 @@ O.Option<BYTE> FUNC Digit(BYTE ch)
   IF ch<'0 OR ch>'9 THEN RETURN(O.Option<BYTE>.NONE) FI
 RETURN(O.Option<BYTE>.SOME(ch-'0))
 
-R.Result<O.Option<BYTE>,CIO.ReadError> FUNC ReadDigit(CIO.Reader POINTER input)
+R.Result<O.Option<BYTE>,CIO.IOError> FUNC ReadDigit(CIO.Reader POINTER input)
   ; count first
   LET ch=CIO.NextByte(input)?
-RETURN(R.Result<O.Option<BYTE>,CIO.ReadError>.OK(Digit(ch)))
+RETURN(R.Result<O.Option<BYTE>,CIO.IOError>.OK(Digit(ch)))
 
 O.Option<CARD> FUNC Points(O.Option<BYTE> item)
   ; count second
@@ -22,7 +22,7 @@ O.Option<CARD> FUNC Points(O.Option<BYTE> item)
     WHEN O.Option<BYTE>.NONE THEN RETURN(O.Option<CARD>.NONE)
   ESAC
 
-R.Result<O.Option<CARD>,CIO.ReadError> FUNC ReadScore(CIO.Reader POINTER input)
+R.Result<O.Option<CARD>,CIO.IOError> FUNC ReadScore(CIO.Reader POINTER input)
 RETURN(R.Map(ReadDigit(input),@Points))
 
 PROC Main()
@@ -30,14 +30,15 @@ PROC Main()
   ; counters
   CIO.InitReader(@input,2,@seed,1)
   input.atEnd=1
-  IF seed=134 THEN input.error=CIO.ReadError.ERROR(seed)
+  IF seed=134 THEN input.error=CIO.IOError(seed)
   ELSEIF seed<>0 THEN input.limit=input.next+1 FI
   output=0
   CASE ReadScore(@input) OF
-    WHEN R.Result<O.Option<CARD>,CIO.ReadError>.OK(O.Option<CARD>.SOME(n)) THEN kind=1 output=n
-    WHEN R.Result<O.Option<CARD>,CIO.ReadError>.OK(O.Option<CARD>.NONE) THEN kind=2
-    WHEN R.Result<O.Option<CARD>,CIO.ReadError>.ERROR(CIO.ReadError.END_OF_FILE) THEN kind=3
-    WHEN R.Result<O.Option<CARD>,CIO.ReadError>.ERROR(CIO.ReadError.ERROR(status)) THEN kind=4 output=status
+    WHEN R.Result<O.Option<CARD>,CIO.IOError>.OK(O.Option<CARD>.SOME(n)) THEN kind=1 output=n
+    WHEN R.Result<O.Option<CARD>,CIO.IOError>.OK(O.Option<CARD>.NONE) THEN kind=2
+    WHEN R.Result<O.Option<CARD>,CIO.IOError>.ERROR(reason) THEN
+      IF reason=CIO.IOError.END_OF_FILE THEN kind=3
+      ELSE kind=4 output=BYTE(reason) FI
   ESAC
   Done()
 RETURN

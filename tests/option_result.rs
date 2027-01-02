@@ -230,11 +230,11 @@ fn selective_import_preserves_public_type_identity_only() {
     let source = "MODULE CLIENT
 USE RESULTS AS R
 USE Result FROM RESULTS
-USE ReadError FROM ATARI.CIO
+USE IOError FROM ATARI.CIO
 USE ATARI.CIO
 PROC Main()
-  LET reason=CIO.ReadError.END_OF_FILE
-  LET Result<BYTE,ReadError> v=R.Result<BYTE,CIO.ReadError>.ERROR(reason)
+  LET reason=CIO.IOError.END_OF_FILE
+  LET Result<BYTE,IOError> v=R.Result<BYTE,CIO.IOError>.ERROR(reason)
   LET x=R.IsOk(v)
 RETURN ENDMODULE";
     checked_bodies(source).unwrap();
@@ -244,7 +244,7 @@ RETURN ENDMODULE";
         "not a type",
     );
     reject(
-        &source.replace("USE ReadError FROM", "USE Refill FROM"),
+        &source.replace("USE IOError FROM", "USE Refill FROM"),
         "no public type",
     );
     reject(

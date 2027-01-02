@@ -15,14 +15,14 @@ RETURN
 PROC CheckIO(CIO.Result outcome)
   CASE outcome OF
     WHEN CIO.Result.OK THEN RETURN
-    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(status)
+    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(BYTE(status))
   ESAC
 RETURN
 
-PROC Report(CIO.ReadError reason)
+PROC Report(CIO.IOError reason)
   CASE reason OF
-    WHEN CIO.ReadError.END_OF_FILE THEN SYS.PrintE("EOF")
-    WHEN CIO.ReadError.ERROR(status) THEN SYS.PrintBE(status)
+    WHEN CIO.IOError.END_OF_FILE THEN SYS.PrintE("EOF")
+    ELSE SYS.PrintBE(BYTE(reason))
   ESAC
 RETURN
 

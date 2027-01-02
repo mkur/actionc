@@ -217,21 +217,109 @@ fn check_reader(mir_standalone: bool, fixture: &str) {
 #[path = "support/fixed_point.rs"]
 mod support;
 
+// Inspect the actual register/IOCB arguments before the host file bridge runs.
+// The stub supplies A and Y, then returns through the driver's own JSR.
+fn controlled_device(
+    fixture: &str,
+    options: &actionc::compiler::CompileOptions,
+    expected_calls: usize,
+    mut respond: impl FnMut(&CompilerVm, usize) -> (u8, u8),
+) -> CompilerVm {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(fixture);
+    let program = compile_file(path, options).unwrap();
+    let (mut vm, profile) = support::vm_for(program.runtime());
+    vm.load_atari_object_for_execution(profile, program.object_bytes())
+        .unwrap();
+    let mut calls = 0;
+    for _ in 0..1_000_000 {
+        match vm.cpu().registers().pc {
+            0x07f0 => {
+                assert_eq!(calls, expected_calls, "{fixture}");
+                return vm;
+            }
+            actionc_vm::CIOV => {
+                assert!(calls < expected_calls, "unexpected CIOV call {calls}");
+                let (a, y) = respond(&vm, calls);
+                calls += 1;
+                vm.bus_mut()
+                    .ram_mut()
+                    .map(0x0780, &[0xa9, a, 0xa0, y, 0x60])
+                    .unwrap();
+                vm.set_pc(0x0780);
+            }
+            _ => {}
+        }
+        vm.step_cpu().unwrap();
+    }
+    panic!("{fixture} did not finish after {calls} calls");
+}
+
 #[atari_test::case]
-fn rejects_non_binary_checks_mir6502_standalone() {
-    let source = support::Source::new(
-        "MODULE BadChecks\nUSE ATARI.CIO\nCIO.Reader input BYTE ARRAY data(16)\nPROC Main()\n CIO.BGet(2,@data(0),16)?\n CIO.SkipBytes(@input,1)?\nRETURN\nENDMODULE",
-    );
+fn all_status_bytes_use_the_typed_local_handler() {
+    for (_, _, options) in io_modes::cases(true) {
+        let vm = controlled_device("cio-status.act", &options, 256, |vm, n| {
+            assert_eq!(vm.cpu().registers().x, 0x30);
+            assert_eq!(vm.bus().ram().read(0x0372), CIO_COMMAND_CLOSE);
+            (0, n as u8)
+        });
+        let ram = vm.bus().ram();
+        for (i, width) in [1, 2, 2, 2, 3, 3, 4].into_iter().enumerate() {
+            assert_eq!(ram.read(0x0600 + i as u16), width, "width {i}");
+        }
+        for y in 0u16..=255 {
+            let code = if y < 128 { 0x88 } else { y as u8 };
+            let named = if matches!(y, 128..=147 | 160..=171) {
+                y as u8
+            } else {
+                0
+            };
+            assert_eq!(ram.read(0x0800 + y), code, "numeric {y}");
+            assert_eq!(ram.read(0x0900 + y), named, "named {y}");
+            assert_eq!(ram.read(0x0a00 + y), u8::from(y < 128), "continued {y}");
+        }
+    }
+}
+
+#[atari_test::case]
+fn checked_calls_require_the_right_context_and_error_type() {
     let options = actionc::compiler::CompileOptions::for_mode(CompileMode::Mir6502)
         .with_runtime(Runtime::Standalone);
-    let error = compile_file(&source.0, &options).unwrap_err();
-    for ty in ["ReadResult", "Byte"] {
-        assert!(
-            error
-                .diagnostics()
-                .iter()
-                .any(|d| d.message.contains("? requires exactly") && d.message.contains(ty)),
-            "{error:?}"
-        );
+    for (handler, body, diagnostic) in [
+        (
+            "CIO.IOError",
+            "LET part=CIO.BGet(2,@data(0),16)? CIO.Close(2)?",
+            None,
+        ),
+        (
+            "CIO.IOError",
+            "CIO.BGet(2,@data(0),16)?",
+            Some("OK carries a value"),
+        ),
+        (
+            "CIO.IOError",
+            "CIO.SkipBytes(@input,1)?",
+            Some("? requires exactly"),
+        ),
+        ("BYTE", "CIO.Close(2)?", Some("cannot forward")),
+    ] {
+        let source = support::Source::new(&format!(
+            "MODULE Checks USE ATARI.CIO CIO.Reader input BYTE ARRAY data(16)
+             PROC Main() ON {handler}(e) RETURN {body} RETURN ENDMODULE"
+        ));
+        let result = compile_file(&source.0, &options);
+        if let Some(message) = diagnostic {
+            let error = result.unwrap_err();
+            assert!(
+                error
+                    .diagnostics()
+                    .iter()
+                    .any(|d| d.message.contains(message)),
+                "{body}: {error:?}"
+            );
+        } else {
+            result.unwrap();
+        }
     }
 }

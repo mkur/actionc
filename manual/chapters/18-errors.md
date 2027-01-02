@@ -306,7 +306,7 @@ need a way to reposition the device.
 
 A real file can end early or a device can report an error.
 The [Atari CIO module](../../embedded/modules/atari/cio.act) gives
-these failures different alternatives of `CIO.ReadError`.
+each failure a one-byte `CIO.IOError` code.
 
 Suppose the file starts with a one-byte version followed by the
 high byte and low byte from Listing 18–4. This fragment belongs
@@ -321,12 +321,12 @@ TYPE Score=VARIANT [
 ]
 
 Score FUNC ReadScore(CIO.Reader POINTER input)
-  ON CIO.ReadError(reason)
+  ON CIO.IOError(reason)
     CASE reason OF
-      WHEN CIO.ReadError.END_OF_FILE THEN
+      WHEN CIO.IOError.END_OF_FILE THEN
         RETURN(Score.SHORT_FILE)
-      WHEN CIO.ReadError.ERROR(status) THEN
-        RETURN(Score.IO_ERROR(status))
+      ELSE
+        RETURN(Score.IO_ERROR(BYTE(reason)))
     ESAC
 
   CIO.SkipExact(input,1)?
@@ -335,14 +335,15 @@ Score FUNC ReadScore(CIO.Reader POINTER input)
 RETURN(Score.POINTS((CARD(high) LSH 8)%low))
 ```
 
-`SkipExact` and `ReadExact` return `CIO.ReadStatus` with an empty
+`SkipExact` and `ReadExact` return `CIO.Result` with an empty
 `OK`. Check them as statements. The older `SkipBytes` and `ReadBytes`
 return a flag, so use `IF` with those routines.
 
 After the version byte, each successful `NextByte` supplies one
-byte. All three checks can fail with a `CIO.ReadError`. The handler
-matches that variant. An `ON BYTE(status)` handler would miss both
-failures. The status byte is inside one alternative of the error.
+byte. All three checks can fail with a `CIO.IOError`. The handler
+recognizes end of file by name. Its `ELSE` arm preserves every other
+status, including device-specific codes. An `ON BYTE(status)` handler
+would miss both failures because the enum has its own type.
 
 | File bytes in hexadecimal | Result |
 | --- | --- |
@@ -358,9 +359,10 @@ cleanup. The [Koala loader in `samples/graphics/koala/koala.act`](../../samples/
 preserves a read error if closing the file also fails.
 
 When the end of the file is a normal way to finish, you may need
-the final bytes. Use `CASE` on `CIO.BGet`. Both `DATA(n)` and
-`END_OF_FILE(n)` supply a count of usable bytes. Process those
-`n` bytes before stopping at the end of the file.
+the final bytes. Use `CIO.BGet` for a block, replacing the former
+`CIO.ReadBlock`. Match `.OK(part)` and `.ERROR(e)` or write
+`LET part=CIO.BGet(channel,dest,size)?`. Process `part.count` bytes
+before stopping when `part.atEnd` is set.
 
 ## Returning an absent value
 

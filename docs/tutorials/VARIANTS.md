@@ -308,7 +308,7 @@ The buffered reader in [ATARI.CIO](../../embedded/modules/atari/cio.act)
 can read a big-endian word one byte at a time.
 
 ```action
-CIO.ReadValue<CARD> FUNC ReadLength(CIO.Reader POINTER input)
+CIO.Value<CARD> FUNC ReadLength(CIO.Reader POINTER input)
   LET high=CIO.NextByte(input)?
   LET low=CIO.NextByte(input)?
 RETURN(.OK((CARD(high) LSH 8)%low))
@@ -317,7 +317,7 @@ RETURN(.OK((CARD(high) LSH 8)%low))
 Each `?` evaluates its operand once. `OK(value)` supplies a snapshot.
 On the first failure, `ReadLength` returns its own `ERROR` immediately.
 The two result types carry different success values and exactly the same
-error type, `CIO.ReadError`. This is also why a read of byte `$88` can
+error type, `CIO.IOError`. This is also why a read of byte `$88` can
 succeed even though CIO uses status `$88` for end of file.
 
 A procedure needs a handler. The following routine prints a device status
@@ -325,13 +325,13 @@ or reports a short file. It borrows the reader from its caller.
 
 ```action
 PROC PrintLength(CIO.Reader POINTER input)
-  ON CIO.ReadError(e)
+  ON CIO.IOError(e)
     CASE e OF
-      WHEN CIO.ReadError.END_OF_FILE THEN
+      WHEN CIO.IOError.END_OF_FILE THEN
         SYS.PrintE("Short file")
         RETURN
-      WHEN CIO.ReadError.ERROR(status) THEN
-        SYS.PrintBE(status)
+      ELSE
+        SYS.PrintBE(BYTE(e))
         RETURN
     ESAC
 
@@ -341,10 +341,11 @@ RETURN
 ```
 
 Use both routines in a module with `USE ATARI.CIO` and `USE SYS`.
-`SkipExact` and `ReadExact` return `CIO.ReadStatus` with an empty `OK`.
+`SkipExact` and `ReadExact` return `CIO.Result` with an empty `OK`.
 Check them as statements. A value-producing check needs a value context.
-`SkipBytes` returns a flag and `BGet` has three outcomes. Neither accepts
-`?`. Use an explicit `CASE` to recover locally or inspect a partial count.
+`SkipBytes` returns a flag, so check it with `IF`. For a block, bind
+`LET part=CIO.BGet(channel,dest,size)?`. Process `part.count` bytes
+before testing `part.atEnd`. Use `CASE` to recover locally.
 
 Declare one `ON` per error type after declarations and initial constructor
 imports. A matching handler takes priority over forwarding. It sees an

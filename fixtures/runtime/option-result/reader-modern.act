@@ -4,7 +4,7 @@ USE Option FROM OPTIONS
 USE RESULTS AS R
 USE Result FROM RESULTS
 TYPE MaybeDigit=Option<BYTE>
-TYPE Checked<T>=Result<T,CIO.ReadError>
+TYPE Checked<T>=Result<T,CIO.IOError>
 BYTE seed=$6FF,kind=$600
 CARD output=$601
 PROC Done=$7F0()
@@ -32,14 +32,15 @@ PROC Main()
   ; counters
   CIO.InitReader(@input,2,@seed,1)
   input.atEnd=1
-  IF seed=134 THEN input.error=.ERROR(seed)
+  IF seed=134 THEN input.error=CIO.IOError(seed)
   ELSEIF seed<>0 THEN input.limit=input.next+1 FI
   output=0
   CASE ReadScore(@input) OF
     WHEN .OK(.SOME(n)) THEN kind=1 output=n
     WHEN .OK(.NONE) THEN kind=2
-    WHEN .ERROR(.END_OF_FILE) THEN kind=3
-    WHEN .ERROR(.ERROR(status)) THEN kind=4 output=status
+    WHEN .ERROR(reason) THEN
+      IF reason=CIO.IOError.END_OF_FILE THEN kind=3
+      ELSE kind=4 output=BYTE(reason) FI
   ESAC
   Done()
 RETURN

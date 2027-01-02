@@ -8,15 +8,15 @@ BYTE ARRAY buffer(64)
 BYTE ARRAY bytes(16)=$0800
 PROC Finished=$07F0()
 
-PROC Report(CIO.ReadError reason)
+PROC Report(CIO.IOError reason)
   CASE reason OF
-    WHEN CIO.ReadError.END_OF_FILE THEN SYS.PrintE("EOF")
-    WHEN CIO.ReadError.ERROR(status) THEN SYS.PrintBE(status)
+    WHEN CIO.IOError.END_OF_FILE THEN SYS.PrintE("EOF")
+    ELSE SYS.PrintBE(BYTE(reason))
   ESAC
 RETURN
 
 PROC Copy()
-  ON CIO.ReadError(reason)
+  ON CIO.IOError(reason)
     BEGIN
       Report(reason)
       RETURN
@@ -36,14 +36,14 @@ PROC Copy()
   SYS.PrintE("Unexpected success")
 RETURN
 
-CIO.ReadStatus FUNC ReadTail()
+CIO.Result FUNC ReadTail()
   CIO.ReadExact(@other,@bytes(13),3)?
-RETURN(CIO.ReadStatus.OK)
+RETURN(CIO.Result.OK)
 
 PROC Main()
-  ON BYTE(status)
+  ON CIO.IOError(status)
     BEGIN
-      SYS.PrintBE(status)
+      SYS.PrintBE(BYTE(status))
       Finished()
       RETURN
     END
@@ -56,17 +56,17 @@ PROC Main()
   CIO.InitReader(@other,3,0,0)
   ; The previous failure must survive reader reinitialization.
   CASE closed OF
-    WHEN CIO.ReadValue<BYTE>.ERROR(reason) THEN Report(reason)
-    WHEN CIO.ReadValue<BYTE>.OK(b) THEN SYS.PrintBE(b)
+    WHEN CIO.Value<BYTE>.ERROR(reason) THEN Report(reason)
+    WHEN CIO.Value<BYTE>.OK(b) THEN SYS.PrintBE(b)
   ESAC
   Copy()
   CASE CIO.SkipExact(@input,1) OF
-    WHEN CIO.ReadStatus.ERROR(reason) THEN Report(reason)
-    WHEN CIO.ReadStatus.OK THEN SYS.PrintE("Unexpected skip")
+    WHEN CIO.Result.ERROR(reason) THEN Report(reason)
+    WHEN CIO.Result.OK THEN SYS.PrintE("Unexpected skip")
   ESAC
   CASE ReadTail() OF
-    WHEN CIO.ReadStatus.ERROR(reason) THEN Report(reason)
-    WHEN CIO.ReadStatus.OK THEN SYS.PrintE("Unexpected read")
+    WHEN CIO.Result.ERROR(reason) THEN Report(reason)
+    WHEN CIO.Result.OK THEN SYS.PrintE("Unexpected read")
   ESAC
   CIO.Close(2)?
   CIO.Close(3)?

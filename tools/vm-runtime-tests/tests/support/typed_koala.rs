@@ -24,7 +24,7 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
         replace_once(
             &mut s,
             "Result FUNC ReadPicture()",
-            "Result FUNC ReadPicture()\n  ON CIO.ReadError(e) RETURN(ReadFailure(e))",
+            "Result FUNC ReadPicture()\n  ON CIO.IOError(e) RETURN(ReadFailure(e))",
         );
     }
     for (flag, typed) in [
@@ -40,8 +40,8 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
         } else {
             format!(
                 "CASE CIO.{typed} OF
-    WHEN CIO.ReadStatus.ERROR(e) THEN RETURN(ReadFailure(e))
-    WHEN CIO.ReadStatus.OK THEN
+    WHEN CIO.Result.ERROR(e) THEN RETURN(ReadFailure(e))
+    WHEN CIO.Result.OK THEN
   ESAC"
             )
         };
@@ -54,7 +54,7 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
         replace_once(
             &mut s,
             "  USE ALL FROM Run\n\n  IF header",
-            "  USE ALL FROM Run\n  ON CIO.ReadError(e) RETURN(READ_FAILED(e))\n\n  IF header",
+            "  USE ALL FROM Run\n  ON CIO.IOError(e) RETURN(READ_FAILED(e))\n\n  IF header",
         );
     }
     for dest in ["control", "value"] {
@@ -66,8 +66,8 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
         } else {
             format!(
                 "CASE CIO.NextByte(@input) OF
-    WHEN CIO.ReadValue<BYTE>.ERROR(e) THEN RETURN(READ_FAILED(e))
-    WHEN CIO.ReadValue<BYTE>.OK(b) THEN {dest}=b
+    WHEN CIO.Value<BYTE>.ERROR(e) THEN RETURN(READ_FAILED(e))
+    WHEN CIO.Value<BYTE>.OK(b) THEN {dest}=b
   ESAC"
             )
         };
@@ -87,25 +87,25 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
             "count=ReadLength()?"
         } else {
             "CASE ReadLength() OF
-      WHEN CIO.ReadValue<CARD>.ERROR(e) THEN RETURN(READ_FAILED(e))
-      WHEN CIO.ReadValue<CARD>.OK(n) THEN count=n
+      WHEN CIO.Value<CARD>.ERROR(e) THEN RETURN(READ_FAILED(e))
+      WHEN CIO.Value<CARD>.OK(n) THEN count=n
     ESAC"
         },
     );
-    let mut helper = "CIO.ReadValue<CARD> FUNC ReadLength()\n  BYTE high,low\n".to_string();
+    let mut helper = "CIO.Value<CARD> FUNC ReadLength()\n  BYTE high,low\n".to_string();
     for dest in ["high", "low"] {
         if checked {
             helper.push_str(&format!("  {dest}=CIO.NextByte(@input)?\n"));
         } else {
             helper.push_str(&format!(
                 "  CASE CIO.NextByte(@input) OF
-    WHEN CIO.ReadValue<BYTE>.ERROR(e) THEN RETURN(CIO.ReadValue<CARD>.ERROR(e))
-    WHEN CIO.ReadValue<BYTE>.OK(b) THEN {dest}=b
+    WHEN CIO.Value<BYTE>.ERROR(e) THEN RETURN(CIO.Value<CARD>.ERROR(e))
+    WHEN CIO.Value<BYTE>.OK(b) THEN {dest}=b
   ESAC\n"
             ));
         }
     }
-    helper.push_str("RETURN(CIO.ReadValue<CARD>.OK((CARD(high) LSH 8)%low))\n\nENDMODULE");
+    helper.push_str("RETURN(CIO.Value<CARD>.OK((CARD(high) LSH 8)%low))\n\nENDMODULE");
     replace_once(&mut s, "ENDMODULE", &helper);
     s
 }
