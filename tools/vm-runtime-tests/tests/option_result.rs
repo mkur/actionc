@@ -299,7 +299,7 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
         CIO_COMMAND_CLOSE as CLOSE, CIO_COMMAND_GETCHR as READ, CIO_COMMAND_OPEN as OPEN,
     };
     let text = include_str!("../../../samples/option-result/main.act").replace("\r\n", "\n");
-    let header = "O.Option<BYTE> FUNC Digit(BYTE ch)";
+    let header = "Option<BYTE> FUNC Digit(CHAR ch)";
     assert_eq!(text.matches(header).count(), 1);
     // Observe conversion without depending on whether Digit was inlined.
     let instrumented = text.replace(
@@ -316,6 +316,10 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
             (Some(b"0".as_slice()), 0, 0, "0", 1),
             (Some(b"7"), 0, 0, "7", 1),
             (Some(b"A"), 0, 0, "No digit", 1),
+            (Some(&[0x00]), 0, 0, "No digit", 1),
+            (Some(&[0x88]), 0, 0, "No digit", 1),
+            (Some(&[0x9b]), 0, 0, "No digit", 1),
+            (Some(&[0xff]), 0, 0, "No digit", 1),
             (Some(b""), 0, 0, "Empty file", 0),
             (Some(b"7"), 139, 0, "CIO error 139", 0),
             (Some(b"7"), 139, 144, "CIO error 139", 0),
@@ -343,6 +347,9 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
                 let call = calls.back().unwrap();
                 if call.channel != Some(2) {
                     continue;
+                }
+                if call.command == READ {
+                    assert_eq!(call.length, 0, "GetD should transfer one character in A");
                 }
                 ops.push(call.command);
                 let status = match call.command {

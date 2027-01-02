@@ -30,12 +30,14 @@ channel 2. A file starting with `0` prints `0`. A file starting with `A`
 prints `No digit`. An empty file prints `Empty file`. A device failure
 prints `CIO error` and the Atari status.
 
-`DigitRead` names `CIO.Value<O.Option<BYTE>>`. Its error has type
-`CIO.IOError`. `ReadDigit` borrows the reader and can
-return early with `?`.
-`FirstDigit` owns the channel. It saves the result, closes the channel,
-then checks the close status only if the read succeeded. That preserves
-the first error when both operations fail.
+`DigitRead` names `CIO.Value<Option<BYTE>>`. Its error has type
+`CIO.IOError`. `FirstDigit` opens the channel, reads a character with
+`CIO.GetD` and saves the result. It closes the channel before checking
+the read with `?`. That preserves the first error when both operations
+fail. A successful read calls `Digit` once, even if the close failed.
+
+`Main` handles all three operations with `ON CIO.IOError(e)`. On
+success, the option distinguishes a zero digit from a non-digit.
 
 [The stack](stack.act) runs without a file. It converts each popped
 digit into a score with `Pop(@digits) |> Map(Score)`. Only `.NONE` ends

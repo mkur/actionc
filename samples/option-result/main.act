@@ -1,44 +1,39 @@
 ; Read the first character of D:DIGIT.TXT. A zero is a digit too.
 MODULE DIGITS
-USE OPTIONS AS O
-USE RESULTS AS R
 USE ATARI.CIO
+USE Option FROM OPTIONS
 USE SYS
 
-CONST BYTE CHANNEL=2
-TYPE DigitRead=CIO.Value<O.Option<BYTE>>
+CONST BYTE DIGIT_CHANNEL=2
+TYPE DigitRead=CIO.Value<Option<BYTE>>
 
-O.Option<BYTE> FUNC Digit(BYTE ch)
+Option<BYTE> FUNC Digit(CHAR ch)
   IF ch<'0 OR ch>'9 THEN RETURN(.NONE) FI
-RETURN(.SOME(ch-'0))
-
-DigitRead FUNC ReadDigit(CIO.Reader POINTER input)
-  LET ch=CIO.NextByte(input)?
-RETURN(.OK(Digit(ch)))
+RETURN(.SOME(BYTE(ch-'0)))
 
 DigitRead FUNC FirstDigit(STRING path)
-  CIO.Reader input
+  CIO.Open(DIGIT_CHANNEL,path,CIO.READ_ONLY,0)?
+  ; Close before checking either saved result. A read failure takes priority.
+  LET input=CIO.GetD(DIGIT_CHANNEL)
+  LET closed=CIO.Close(DIGIT_CHANNEL)
 
-  CIO.Open(CHANNEL,path,CIO.READ_ONLY,0)?
-  CIO.InitReader(@input,CHANNEL,NULL,0)
-
-  ; Save the read outcome before closing. A read error takes priority.
-  LET outcome=ReadDigit(@input)
-  LET closed=CIO.Close(CHANNEL)
-  IF R.IsOk(outcome) THEN closed? FI
-RETURN(outcome)
+  LET ch=input?
+  LET value=Digit(ch)
+  closed?
+RETURN(.OK(value))
 
 PROC Main()
-  ON CIO.IOError(reason)
-    CASE reason OF
+  ON CIO.IOError(e)
+    CASE e OF
       WHEN .END_OF_FILE THEN
         SYS.PrintE("Empty file")
         RETURN
       ELSE
         SYS.Print("CIO error ")
-        SYS.PrintBE(BYTE(reason))
+        SYS.PrintBE(BYTE(e))
         RETURN
     ESAC
+
   CASE FirstDigit("D:DIGIT.TXT")? OF
     WHEN .SOME(n) THEN SYS.PrintBE(n)
     WHEN .NONE THEN SYS.PrintE("No digit")
