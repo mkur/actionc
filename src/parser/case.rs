@@ -186,6 +186,15 @@ impl Parser<'_> {
         if self.case_depth == 0 || !self.is_contextual_at(pos, "WHEN") {
             return false;
         }
+        if self.tokens.get(pos + 1).is_some_and(|t| t.kind == TokenKind::Dot) {
+            // WHEN is contextual. A field assignment to When.x can also
+            // begin with these tokens, including just before an IF.
+            let end = pattern_end(&self.tokens, pos);
+            return matches!(self.tokens.get(end).map(|t| &t.kind),
+                Some(TokenKind::Keyword(Keyword::Then | Keyword::If)))
+                && !self.tokens[pos + 2..end].iter().any(|t|
+                    matches!(t.kind, TokenKind::Assign | TokenKind::CompoundAssign(_)));
+        }
         if self
             .tokens
             .get(pos + 1)

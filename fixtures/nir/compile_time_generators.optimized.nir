@@ -1,0 +1,15 @@
+nir program
+global table: array ArrayType { element: ValueType { base: Fund(Byte), pointer: false }, length: Some(7) } length=7 storage=Array origin=global init bytes=[$01 $0A $0B $14 $15 $00 $00] fragments=[5:atari-6502-byte0(g0), 6:atari-6502-byte1(g0)] zero_fill=0 section=global mutable=true
+global index: Byte absolute $0600
+global result: Byte absolute $0601
+
+routine r0 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[-]
+bb0:
+  %t0:Byte* = addr table
+  %t1:Byte = load index
+  %t2:Byte = load %t0[%t1;1]
+  store result = %t2
+  %t3:Byte* = addr table
+  %t4:Byte = load index
+  store %t3[%t4;1] = 99
+  return

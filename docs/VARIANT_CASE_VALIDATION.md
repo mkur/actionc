@@ -13,22 +13,21 @@ same rule. Capture the selector once and dispatch on the outer tag.
 Establish the validity of the selected payload before binding or entering
 the arm. Keep an unmatched fault edge whenever the tag could be invalid.
 
-In [Koala](../samples/graphics/koala/koala.act), `Decode` matches the
-`Run` returned by `ReadRun`. Only `READ_FAILED` contains an inline
-variant. For a result of uncertain validity the branches have these
+For example, the [digit sample](../samples/option-result/main.act)
+uses `CIO.Value<Option<BYTE>>`. Its outer `OK` contains an option with
+its own tag. For a result of uncertain validity the branches have these
 obligations.
 
 | Selected tag | Before executing user code |
 | --- | --- |
-| `LITERAL` or `REPEAT` | Bind the scalar fields. Neither arm needs another tag check. |
-| `INVALID_LENGTH` | Enter the nullary arm. This is a valid constructor. |
-| `READ_FAILED` | Establish validity of the active `CIO.ReadError` before binding it, even if the pattern ignores it. |
+| `OK` | Validate the active option before binding it, even if the pattern ignores it. |
+| `ERROR` | Bind the `CIO.IOError` enum. All byte patterns are valid. |
 | Zero or undeclared | Terminate with `InvalidVariantTag` before any user action. |
 
-If every normal return of `ReadRun` is proved valid, only the choice of
+If every normal return of `FirstDigit` is proved valid, only the choice of
 arm remains. If the alternative is also known, resolve that choice
-directly. A proof about the outer byte alone cannot remove the
-`ReadError` check.
+directly. A proof about the outer byte alone cannot remove the option
+check.
 
 For guards, repeated constructors, payload tests, wildcards and `ELSE`,
 retain early validation wherever the ordering proof is missing. In

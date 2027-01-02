@@ -9,7 +9,7 @@ Status: implementation complete, 2026-09-15. All six slices are implemented
 and committed separately. The maintained roots pass focused MyDOS, paging,
 selection, location and storage checks in both cartridge backends. Memory is
 within the planned budgets; measurements are in the
-[sample notes](../../samples/tn/README.md) and can be reproduced with
+[sample notes](../../samples/tn/DEVELOPMENT.md) and can be reproduced with
 `measure-directory.py`. Interactive disk-level emulator acceptance remains
 outstanding, as permitted in slice 6. The unrelated archived compatibility
 stability check currently rejects its existing `RETURN(-1)`; see the backlog.

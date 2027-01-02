@@ -2,7 +2,8 @@
 
 Implemented · Atari 6502 · Cartridge and standalone
 · [Design](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
-· [Mode E measurements](../experiments/kefrens-mode-e/README.md#can-the-compiler-reach-60-cycles)
+· [Mode D measurements](KEFRENS_MODE_D.md#timing-and-checks)
+· [Mode E measurements](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md#what-the-measurements-establish)
 
 ## Results
 
@@ -42,11 +43,10 @@ The [test harness](../tools/vm-runtime-tests/tests/support/indexed_reads.rs)
 adds the page penalty from the executed instructions because the
 pinned VM charges the base cost for indexed reads.
 
-The [mode E test](../tools/vm-runtime-tests/tests/kefrens.rs) separately
-checks the 60-cycle deadline. The Action! implementation with both masks
+The mode E test checked the 60-cycle deadline. The Action! implementation with both masks
 and explicit `x` and `y` writes reached **60 / 57** cycles. Writing zero
-at every wait still takes **62 / 59**. See the [experiment](../experiments/kefrens-mode-e/README.md#measurements)
-for the intermediate builds and emulator checks.
+at every wait took **62 / 59**. Commit `429b89b6` preserves the experiment,
+its VM test and the measurements for intermediate builds.
 
 The original plan and its acceptance criteria follow.
 
@@ -177,7 +177,7 @@ independent.
 aliased homes, intervening writes and flag consumers that block fusion.
 
 **Review after step 4.** Report the individual size and cycle changes
-for the flags routines and the [pure Action! loop](../experiments/kefrens-mode-e/README.md#pure-action-timing-comparison).
+for the flags routines and the pure Action! mode E loop.
 Model a counted loop that reads a record number from `records(row)`,
 looks up its slot in `slots(recordNumber)` and applies the masks for
 that record to `newFlags(slot)`. Compare the linked loop with a version
@@ -225,9 +225,9 @@ the original captured byte and a fresh subsequent read. Assert every
 write's address, value and order. Reject conflicting register uses and
 live flag dependencies. Select `STX` or `STY` only for the requested byte.
 
-## Qualify the demo separately
+## Qualify the mode E demo separately
 
-Add a dedicated mode E VM case alongside the [mirrored GTIA 10 tests](../tools/vm-runtime-tests/tests/kefrens.rs).
+To reproduce the original qualification, use the mode E VM case from `429b89b6`.
 Track the pure loop from the baseline onward. Compare each line with an
 independent pixel reference and report maximum paint and copy intervals.
 Keep the timing threshold out of compiler selection.
@@ -246,3 +246,14 @@ visible lines over 256 frames on cartridge and standalone at `-O2` and
 `-O3`, with no interval above 60 cycles, exact wait values, correct
 display restoration and matching PAL and NTSC output. Run the full
 MIR6502 suite for final qualification.
+
+## Qualify the mode D sample separately
+
+Use the [Kefrens VM test](../tools/vm-runtime-tests/tests/kefrens.rs)
+to compare the 40-byte row with an independent pixel reference after
+each scanline. Require four writes in order during the repeat and no
+row writes during the fetch. Check the exact `WSYNC` values, including
+the final zero, and verify that the animation continues after a full cycle.
+Run all 256 frames on
+cartridge and standalone at `-O2` and `-O3`. Keep the separate timing
+budgets in the test and out of compiler selection.

@@ -256,6 +256,17 @@ fn traditional_load_address_keeps_the_entry_and_data_after_the_launcher() {
 }
 
 #[atari_test::case]
+fn landing_page_examples_print_the_documented_results() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let file = root.join("README.md");
+    let lf = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(listings(&lf), listings(&lf.replace('\n', "\r\n")));
+    check_file(&root, &file, &[CompileMode::Mir6502]);
+}
+
+#[atari_test::case]
 fn modern_listings_print_the_documented_results() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manual = root.join("manual");

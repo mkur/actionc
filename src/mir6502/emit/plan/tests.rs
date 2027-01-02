@@ -829,6 +829,44 @@ fn compare_regional_relocation(before: &MirProgram, after: &MirProgram, origin: 
 }
 
 #[atari_test::case]
+fn standalone_regional_deferred_coverage_counts_shared_blocks_in_edited_routines() {
+    let origin = 0x30fc;
+    let before = program(
+        "BYTE ARRAY buffer(512) BYTE flag=$0600,out=$0601
+         PROC Touch=*() [$60]
+         PROC Draw() IF flag THEN out=3 ELSE out=5 FI RETURN
+         PROC Main() Touch() Draw() out=buffer(0) RETURN",
+        false,
+        origin,
+    );
+    // Main must rebind the array address and Touch is machine code. Only
+    // unchanged blocks inside Draw can keep the selection regional.
+    let extra = MirOp::LoadImm {
+        dst: MirDef::Reg(MirReg::X),
+        value: 7,
+        width: MirWidth::Byte,
+    };
+    let mut after = before.clone();
+    let draw = &mut after.routines[1];
+    assert!(draw.blocks.len() > 1);
+    draw.blocks[0].ops.insert(0, extra.clone());
+    compare_regional_relocation(&before, &after, origin);
+    compare_regional_relocation(&after, &before, origin);
+
+    // Editing every block leaves only the machine body and a deferred user.
+    for block in &mut after.routines[1].blocks[1..] {
+        block.ops.insert(0, extra.clone());
+    }
+    let (trace, journal) = regional_input(&before, origin);
+    let input = PreEmission::new(&after, origin);
+    assert!(trace.authorize_measurement(&input).is_err());
+    assert_eq!(
+        journal.manifest()["work"]["regional_open_deferred_coverage"],
+        1
+    );
+}
+
+#[atari_test::case]
 fn standalone_regional_scaled_y_state_ends_at_the_routine_boundary() {
     let before = fixture(false);
     let mut after = before.clone();

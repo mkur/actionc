@@ -82,12 +82,18 @@ no ELSE; all result arms must have the same type. See
 [IF and CASE expressions](IF_CASE_EXPRESSIONS.md) for nesting, guards and
 explicit conversions. Aggregate results remain outside this expression slice.
 
-The target can be a local type or a public type reached through a module alias,
-such as `USE ALL FROM API.MaybeByte`. This local form opens named, non-generic
-VARIANT types only. It does not open enum members or modules, accept AS aliases,
-or take explicit generic arguments. Module-header USE imports keep their existing
-meaning. Both spellings resolve to the same constructor identity and generate
-the same runtime operations.
+The target can be a local type or a public type reached through a module
+alias, such as `USE ALL FROM API.MaybeByte`. To open a generic instance,
+first give it a name with `TYPE MaybeByte=Option<BYTE>`. The same
+[local opening](MODULES.md#control-the-imported-names) can also bring
+the public members of an existing module alias into scope.
+
+With a known type, you can skip the opening entirely. Write
+`LET MaybeByte item=.SOME(42)` and match it with `WHEN .SOME(n) THEN`.
+In the [score example](../../samples/option-result/score.act) the selector
+supplies the type for `.OK` and its payload supplies the type for `.NONE`.
+`WHEN .OK(.NONE) THEN` tests for absence. `WHEN .OK(item) THEN` binds
+the entire option. Use `.OK(_)` to ignore the payload.
 
 The representation uses a BYTE tag (1..255) and an overlapping inline payload.
 Zero means unconstructed, not the first alternative. Construct values with
@@ -279,6 +285,16 @@ Use a record payload to contain an inline array. Typed pointers into explicitly
 managed memory are available, but validation does not make arbitrary pointers
 safe.
 
+## Returning early with an option
+
+On modern Atari MIR6502, `LET n=digit?` extracts the value of `.SOME(n)`,
+including zero. On `.NONE` it returns the enclosing function's own
+`.NONE` immediately. Both variants need exactly `SOME` with one field
+and `NONE` with no fields. The field types can differ. The
+[score routine](../../samples/option-result/score.act) checks an optional
+byte and returns an optional word. Use `CASE` to choose a fallback or
+convert absence into an error.
+
 ## Returning early with a checked result
 
 Modern Atari MIR6502 and MIR68K accept `?` on an ordinary variant with exactly two
@@ -293,47 +309,49 @@ uses a counter to simulate reads on bare 68K and Amiga. A failed first
 read skips the second. A later failure in `Finish()?` leaves the word
 already stored in `output` intact.
 
-On Atari, the buffered reader in [ATARI.CIO](../../embedded/modules/atari/cio.act)
+On Atari, the buffered reader in
+[ATARI.CIO.BUFFER](../../embedded/modules/atari/cio/buffer.act)
 can read a big-endian word one byte at a time.
 
 ```action
-CIO.ReadValue<CARD> FUNC ReadLength(CIO.Reader POINTER input)
-  LET high=CIO.NextByte(input)?
-  LET low=CIO.NextByte(input)?
-RETURN(CIO.ReadValue<CARD>.OK((CARD(high) LSH 8)%low))
+CIO.Value<CARD> FUNC ReadLength(Buf.Reader POINTER input)
+  LET high=Buf.ReadByte(input)?
+  LET low=Buf.ReadByte(input)?
+RETURN(.OK((CARD(high) LSH 8)%low))
 ```
 
 Each `?` evaluates its operand once. `OK(value)` supplies a snapshot.
 On the first failure, `ReadLength` returns its own `ERROR` immediately.
 The two result types carry different success values and exactly the same
-error type, `CIO.ReadError`. This is also why a read of byte `$88` can
+error type, `CIO.IOError`. This is also why a read of byte `$88` can
 succeed even though CIO uses status `$88` for end of file.
 
 A procedure needs a handler. The following routine prints a device status
 or reports a short file. It borrows the reader from its caller.
 
 ```action
-PROC PrintLength(CIO.Reader POINTER input)
-  ON CIO.ReadError(e)
+PROC PrintLength(Buf.Reader POINTER input)
+  ON CIO.IOError(e)
     CASE e OF
-      WHEN CIO.ReadError.END_OF_FILE THEN
+      WHEN CIO.IOError.END_OF_FILE THEN
         SYS.PrintE("Short file")
         RETURN
-      WHEN CIO.ReadError.ERROR(status) THEN
-        SYS.PrintBE(status)
+      ELSE
+        SYS.PrintBE(BYTE(e))
         RETURN
     ESAC
 
-  CIO.SkipExact(input,2)?
+  Buf.SkipBytes(input,2)?
   SYS.PrintCE(ReadLength(input)?)
 RETURN
 ```
 
-Use both routines in a module with `USE ATARI.CIO` and `USE SYS`.
-`SkipExact` and `ReadExact` return `CIO.ReadStatus` with an empty `OK`.
-Check them as statements. A value-producing check needs a value context.
-`SkipBytes` returns a flag and `BGet` has three outcomes. Neither accepts
-`?`. Use an explicit `CASE` to recover locally or inspect a partial count.
+Import `USE ATARI.CIO`, `USE ATARI.CIO.BUFFER AS Buf` and `USE SYS`.
+`Buf.SkipBytes` and `Buf.ReadBytes` return `CIO.Result` with an empty `OK`.
+Check them as statements. They succeed only after consuming the requested
+number of bytes. For a block of up to a given size, bind
+`LET part=CIO.BGet(channel,dest,size)?`. Process `part.count` bytes
+before testing `part.atEnd`. Use `CASE` to recover locally.
 
 Declare one `ON` per error type after declarations and initial constructor
 imports. A matching handler takes priority over forwarding. It sees an

@@ -118,6 +118,47 @@ fn reviewed_asm_parameter_with_a_data_relocation_keeps_its_home() {
 }
 
 #[atari_test::case]
+fn scheduled_unused_capture_requires_a_private_unobserved_cell() {
+    if option_env!("ACTIONC_MIR6502_SELECTION").is_some()
+        || option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") == Some("1")
+    {
+        return;
+    }
+    // Reserve the optional pool and use the live argument in two blocks so
+    // neither ZP placement nor a single register consumer removes the cell.
+    for (body, extra, omit) in [
+        ("", "", true),
+        ("saved=@unused", "", false),
+        ("", "BYTE reservedByte=$3002", false),
+        ("", "PROC Inspect() [$AD $02 $30] RETURN", false),
+        ("", "PROC Opaque() [$02] RETURN", false),
+    ] {
+        let input = nir(&format!(
+            "BYTE ARRAY reserved(80)=$A0 BYTE sink=$1200 CARD saved=$1210
+             PROC Store(BYTE value, CARD unused) IF value THEN sink=value FI {body} RETURN
+             {extra}
+             PROC Main() Store(1,$ABCD) RETURN"
+        ));
+        let mut trace = Mir6502Trace::default();
+        let output = mir6502::generate_output_with_trace(
+            &input, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone, &mut trace,
+        ).unwrap();
+        let manifest = trace.manifest();
+        let work = &manifest["work"];
+        assert_eq!(manifest["selection_policy"], "CalleeFirst");
+        assert_eq!(work["materializations"], 1);
+        assert!(work["zp_fallbacks"].is_null());
+        assert_eq!(work["scheduled_unused_captures"].as_u64().unwrap_or(0), u64::from(omit));
+        let has_cell = |name| output.map.storage_symbols.iter().any(|s| {
+            s.scope == actionc::codegen::CodegenSymbolScope::Routine("Store".into())
+                && s.name == name
+        });
+        assert!(has_cell("value"));
+        assert_eq!(has_cell("unused"), !omit, "{body} {extra}");
+    }
+}
+
+#[atari_test::case]
 fn register_parameters_save_final_bytes_without_upstream_search_standalone() {
     check_register_parameters_save_final_bytes_without_upstream_search(&[Runtime::Standalone]);
 }

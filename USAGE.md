@@ -1,6 +1,12 @@
 # actionc Usage
 
-Install `actionc` from this repository:
+The [nightly package](https://github.com/mkur/actionc/releases/tag/nightly) includes
+all four command-line tools. Follow the [quick start](README.md) to compile
+`hello.act`. The examples below assume the tools are on your `PATH`.
+When running from the extracted folder, use `.\actionc.exe` in Windows
+PowerShell or `./actionc` on macOS and Linux.
+
+To install just `actionc` from a source checkout, run this command.
 
 ```sh
 cargo install --path . --bin actionc
@@ -9,19 +15,21 @@ cargo install --path . --bin actionc
 Compile an Action! source file with:
 
 ```sh
-actionc [--mode <mode>] [--runtime cart|standalone] [--wait-for-key] [options] \
-  [-o <file.xex>] [--listing <file.lst>] <file.act>
+actionc [options] <file.act>
 ```
 
 For the default Atari target, without `-o` or `--output`, `actionc` writes `<source-stem>.xex` in the current
 directory. Missing parent directories are created automatically. Developer
 representations and raw stdout output are provided by `actionc-emit`.
 
-Install the developer output tool separately when needed:
+To install the developer output tool from source, run this command.
 
 ```sh
 cargo install --path . --bin actionc-emit
 ```
+
+For experimental WDC 65816 builds, use the separate `actionc-65816` compiler.
+Run `actionc-65816 --help` for native image and relocatable object options.
 
 ## Build Modes
 
@@ -308,7 +316,7 @@ exits directly to DOS bypasses the pause.
 - `--diagnostic-byte-ranges` includes byte ranges in diagnostics.
 - `--debug-diagnostic-spans` is accepted as an alias for
   `--diagnostic-byte-ranges`.
-- `-h` and `--help` print the short usage line.
+- `-h` and `--help` show examples, options and defaults for the command.
 
 ## Advanced Development Options
 

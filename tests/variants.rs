@@ -118,12 +118,15 @@ RETURN
     let semir = semantic::ir::lower_program(&ast, &model);
     let nir = actionc::nir::lower_program(&semir);
     actionc::nir::verify_program(&nir).unwrap();
-    actionc::codegen::generate_semir_profile_with_origin(
-        &semir,
-        0x3000,
-        actionc::codegen::CodegenProfile::Modern,
-    )
-    .unwrap();
+    for runtime in atari_test::runtimes!(actionc::runtime::Runtime) {
+        actionc::codegen::generate_semir_profile_at_origin_with_runtime(
+            &semir,
+            0x3000,
+            actionc::codegen::CodegenProfile::Modern,
+            runtime,
+        )
+        .unwrap();
+    }
     for optimized in [false, true] {
         let nir = if optimized {
             actionc::nir::optimize_program(&nir).unwrap()
@@ -308,7 +311,7 @@ fn fault_call_contract_cannot_be_weakened_or_resumed() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn qualified_constructors_and_patterns_share_imported_nominal_identity() {
     use actionc::includes::{ModuleLoadOptions, load_compilation_from_provider};
     use actionc::source::{InMemorySourceProvider, SourceOrigin};
@@ -325,10 +328,13 @@ fn qualified_constructors_and_patterns_share_imported_nominal_identity() {
     let nir = actionc::nir::lower_program(&semir);
     actionc::nir::verify_program(&nir).unwrap();
     actionc::nir::optimize_program(&nir).unwrap();
-    actionc::codegen::generate_semir_profile_with_origin(
-        &semir,
-        0x3000,
-        actionc::codegen::CodegenProfile::Modern,
-    )
-    .unwrap();
+    for runtime in atari_test::runtimes!(actionc::runtime::Runtime) {
+        actionc::codegen::generate_semir_profile_at_origin_with_runtime(
+            &semir,
+            0x3000,
+            actionc::codegen::CodegenProfile::Modern,
+            runtime,
+        )
+        .unwrap();
+    }
 }

@@ -1,0 +1,21 @@
+; Keep this ASM entry separate so a block-only program does not link it.
+; Length zero transfers the byte in A. Y carries the independent status.
+MODULE ATARI.CIO.DRIVER.INPUT
+USE ATARI.CIO.DRIVER
+
+PUBLIC BYTE FUNC Receive(BYTE channel CHAR POINTER dest)
+  BYTE offset,status
+  CHAR ch
+  DRIVER.iocb(channel).command=$07
+  DRIVER.iocb(channel).length=0
+  offset=channel*SIZEOF(DRIVER.ControlBlock)
+  ASM
+    ldx offset
+    jsr $E456
+    sta ch
+    sty status
+  ENDASM
+  IF status<128 THEN dest^=ch FI
+RETURN(status)
+
+ENDMODULE

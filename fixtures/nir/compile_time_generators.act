@@ -1,0 +1,11 @@
+BYTE GENERATOR Pair(BYTE n)
+  YIELD(n)
+  YIELD(n+1)
+RETURN
+
+BYTE ARRAY table(7)=[1 Pair(10) Pair(20) <table >table]
+BYTE index=$600, result=$601
+PROC Main()
+  result=table(index)
+  table(index)=99
+RETURN

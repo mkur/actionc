@@ -1146,6 +1146,15 @@ fn lower_global_init(
     init: &crate::nir::NirGlobalInit,
     array: Option<&crate::nir::NirArrayGlobalFact>,
 ) -> MirGlobalInit {
+    if let Some(array) = array.filter(|a| a.owns_image)
+        && let crate::nir::NirGlobalInit::Bytes { image, .. } = init
+    {
+        return MirGlobalInit::Placed {
+            address: nir_address_u16(array.address_initializer.expect("verified placed address")),
+            image: lower_data_image(image, None),
+            descriptor: array.pointer_backed,
+        };
+    }
     let array = array.map(|array| super::ir::MirArrayGlobalFact {
         elem_size: nir_size_u16(array.elem_size),
         length: array

@@ -1,0 +1,65 @@
+# A screenshot and alt text feature the demo in both landing-page sections.
+# Sources and optional landing-page guides are relative to samples/.
+# All entries ship in the ZIP and as separate XEX files.
+[[demo]]
+name = "Mr. Robot"
+source = "mr-robot/main.act"
+guide = "mr-robot/README.md"
+module_path = "mr-robot/atari"
+prepare = "mr-robot"
+optimization = "-O3"
+output = "mr-robot.xex"
+description = "All 22 original rooms on a 64 KB PAL XL/XE. Pick a room with the joystick and press fire."
+screenshot = "mr-robot.png"
+alt = "Platforms and ladders in the first room"
+
+[[demo]]
+name = "Kefrens Bars"
+source = "demoscene/kefrens.act"
+description = "Waving bars built from one row of pixels"
+screenshot = "kefrens.png"
+alt = "Purple and white bars folding into a wave"
+
+[[demo]]
+name = "TOMS Navigator"
+source = "tn/modern/TN.ACT"
+guide = "tn/README.md"
+output = "toms-navigator.xex"
+description = "A two-panel file manager. Load the XEX from MyDOS."
+screenshot = "toms-navigator.png"
+alt = "Two file panels showing a MyDOS disk"
+
+[[demo]]
+name = "Plasma"
+source = "demoscene/plasma.act"
+description = "Waves of color in GTIA mode 9"
+screenshot = "plasma.png"
+alt = "Interference patterns in rainbow bands"
+
+[[demo]]
+name = "Unlimited Bobs for VBXE"
+source = "demoscene/unlimited-bobs-vbxe.act"
+description = "Fifteen animations with optional stereo POKEY sound"
+module_path = "."
+hardware = "VBXE FX 1.2x"
+screenshot = "bobs-vbxe.png"
+alt = "Yellow and pink balls tracing butterfly wings"
+
+[[demo]]
+name = "Spheres Ray Tracer"
+source = "vbxe/raytracer/spheres/spheres_raytracer.act"
+description = "Reflections on two spheres, refined in successive passes"
+hardware = "VBXE FX 1.2x"
+screenshot = "spheres.png"
+alt = "Two spheres reflecting a checkerboard floor"
+
+# Additional nightly downloads.
+[[demo]]
+name = "Unlimited Bobs"
+source = "demoscene/unlimited-bobs.act"
+description = "Four patterns of spinning sprite trails"
+
+[[demo]]
+name = "Landscape"
+source = "graphics/landscape.act"
+description = "Layers of randomly generated hills"

@@ -10,6 +10,9 @@ pub(super) use contenders::allocate;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct Pool {
     reserved: [u64; 4],
+    // Keep the numeric observations from the same scan for ordinary
+    // captures. The ZP mask alone cannot rule out an inline observer.
+    pub(in crate::mir6502) observations: Arc<[(u16, u16)]>,
     // Local scratch excludes the FPP workspace only in its direct callers.
     pub(in crate::mir6502) scratch: Option<Vec<MirFixedZpSlot>>,
     pub(super) fpp_callers: BTreeSet<RoutineId>,
@@ -29,7 +32,11 @@ impl Pool {
         trace.count("zp_program_scans", 1);
         let mut pool = Self::default();
         let callers = (shared && trace.callee_first()).then_some(&mut pool.fpp_callers);
-        let (observed, missing) = physical::observed_zero_page(input, trace, callers);
+        let (ranges, missing) = physical::observed_ranges(input, trace, callers);
+        let observed = physical::pool_overlap(&ranges);
+        if shared && trace.callee_first() {
+            pool.observations = ranges.into();
+        }
         pool.missing = missing;
         for byte in input.declared_zero_page().into_iter().chain(observed).chain(persistent::slots(input)) {
             pool.reserve(byte);

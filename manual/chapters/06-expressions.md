@@ -26,6 +26,7 @@ Read this table from the top down. Parentheses override the order.
 | `AND` or `&` | Keep bits set in both operands |
 | `OR` or `%` | Keep bits set in either operand |
 | `XOR` or `!` | Keep bits set in exactly one operand |
+| `\|>` | [Pass a value as the first argument of a call](17-generics.md#passing-a-value-to-the-next-call) |
 
 Binary operators on the same row group from left to right.
 Compare each pair below. [Appendix B](../reference.md#b-operator-precedence)

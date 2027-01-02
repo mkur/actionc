@@ -1,0 +1,7 @@
+; Shared declarations for clients that do not need generic routines.
+MODULE RESULTS.TYPES
+
+PUBLIC TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]
+PUBLIC TYPE Status<E>=VARIANT [OK ERROR [E reason]]
+
+ENDMODULE

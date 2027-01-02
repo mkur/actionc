@@ -11,6 +11,9 @@ pub struct Program {
     /// Optional source-selected placement for the emitted program segment.
     /// This is program metadata, not an executable top-level item.
     pub origin: Option<OrgDirective>,
+    /// Pipelines are ordinary calls after parsing. Keep the first use for
+    /// the semantic profile diagnostic, including in unused declarations.
+    pub first_pipeline: Option<Span>,
 }
 
 impl Program {
@@ -22,6 +25,7 @@ impl Program {
         Self {
             modules,
             source_kind: SourceUnitKind::Legacy,
+            first_pipeline: None,
             origin,
         }
     }
@@ -46,6 +50,7 @@ pub struct UseDecl {
     /// The explicit or default alias. `USE ALL FROM` clauses have no alias.
     pub alias: Option<String>,
     pub all: bool,
+    pub selected_type: Option<String>,
     pub span: Span,
 }
 
@@ -174,6 +179,7 @@ pub enum Item {
     Set(SetDirective),
     Declaration(Decl),
     Routine(Routine),
+    Generator(Generator),
     Statement(Stmt),
     Unsupported { span: Span, note: String },
 }
@@ -265,6 +271,7 @@ pub struct VarDecl {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct VarQualifiers {
+    pub is_const_array: bool,
     pub is_volatile: bool,
     pub is_own: bool,
 }
@@ -275,8 +282,21 @@ pub struct DeclEntry {
     pub size: Option<Expr>,
     /// Rank >= 2 bounds; mutually exclusive with the legacy single size.
     pub dimensions: Vec<Expr>,
+    /// Address of element zero for an initialized AT array.
+    pub placement: Option<Expr>,
     pub initializer: Option<Expr>,
     pub span: Span,
+}
+
+impl DeclEntry {
+    pub(crate) fn has_unbounded_list(&self) -> bool {
+        self.size.is_none()
+            && self.dimensions.is_empty()
+            && matches!(
+                self.initializer.as_ref().map(|expr| &expr.kind),
+                Some(ExprKind::InitializerList(_))
+            )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -310,6 +330,7 @@ pub struct GenericArgument {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeDefinition {
+    Alias(TypeRef),
     Record(Vec<VarDecl>),
     Union(Vec<VarDecl>),
     Enum(Vec<EnumMember>),
@@ -373,6 +394,17 @@ pub enum TypeBase {
 pub enum VarStorage {
     Plain,
     Array,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Generator {
+    pub visibility: Visibility,
+    pub result: FundType,
+    pub name: String,
+    pub params: Vec<VarDecl>,
+    pub locals: Vec<Decl>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -611,6 +643,31 @@ pub enum Stmt {
     },
 }
 
+pub(crate) fn stmt_span(stmt: &Stmt) -> Span {
+    match stmt {
+        Stmt::Check { span, .. } | Stmt::Handler { span, .. } | Stmt::UseVariant { span, .. } | Stmt::Let { span, .. } => *span,
+        Stmt::Case { span, .. } => *span,
+        Stmt::LexicalBlock { span, .. } => *span,
+        Stmt::Define(define) => define
+            .entries
+            .first()
+            .map(|entry| entry.span)
+            .unwrap_or_else(|| Span::new(0, 0)),
+        Stmt::Return { span, .. }
+        | Stmt::Exit { span }
+        | Stmt::Assign { span, .. }
+        | Stmt::CompoundAssign { span, .. }
+        | Stmt::Call { span, .. }
+        | Stmt::MachineBlock { span, .. }
+        | Stmt::InlineAsm { span, .. }
+        | Stmt::If { span, .. }
+        | Stmt::While { span, .. }
+        | Stmt::DoUntil { span, .. }
+        | Stmt::For { span, .. }
+        | Stmt::Unsupported { span, .. } | Stmt::RuntimeFault { span, .. } => *span,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfBranch {
     pub condition: Expr,
@@ -697,8 +754,23 @@ pub struct Expr {
     pub span: Span,
 }
 
+impl Expr {
+    /// Only a leading dot depends on the surrounding expected type.
+    pub(crate) fn contextual_member(&self) -> Option<(&str, Option<&[Expr]>, Span)> {
+        let (head, args) = match &self.kind {
+            ExprKind::Call { callee, args } => (callee.as_ref(), Some(args.as_slice())),
+            _ => (self, None),
+        };
+        match &head.kind {
+            ExprKind::ContextualMember(name) => Some((name, args, head.span)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    ContextualMember(String),
     Check { expr: Box<Expr>, operator: Span },
     Selection(Box<SelectionExpr>),
     /// Compiler-only classic projection: ordered runtime preparation belonging
@@ -807,6 +879,10 @@ pub struct InitializerElement {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InitializerElementKind {
+    Invocation {
+        target: QualifiedName,
+        args: Vec<Expr>,
+    },
     Literal {
         value: InitializerLiteral,
         negative: bool,

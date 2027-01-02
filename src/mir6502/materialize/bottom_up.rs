@@ -21,7 +21,7 @@ pub(super) fn lower(
     trace: &trace::Trace,
     helpers: &mut Vec<MirRuntimeHelper>,
     fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
-) -> Result<(), Vec<MirDiagnostic>> {
+) -> Result<SpillReservations, Vec<MirDiagnostic>> {
     let fuse = config.enable_peepholes;
     #[cfg(test)]
     let fuse = fuse && !trace.transaction.as_ref().and_then(|tx| tx.homes.as_ref())
@@ -32,6 +32,7 @@ pub(super) fn lower(
     let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];
     let mut typed = program.clone();
+    let inline_observed = layout.inline_storage_observed(&pool.observations);
     let mut visit = |program: &mut MirProgram, index: usize, plan: Option<&arithmetic_homes::scheduled::Plan>| {
         let r = &mut program.routines[index];
         trace.count("callee_first_visits", 1);
@@ -51,6 +52,7 @@ pub(super) fn lower(
     };
     #[cfg(test)]
     trace.inject_failure("reserved")?;
+    let mut reservations = SpillReservations::default();
     let assignment = ordered::assign_with(
         &mut typed,
         config,
@@ -59,9 +61,11 @@ pub(super) fn lower(
         trace,
         Some(ordered::Schedule {
             program,
+            inline_observed,
             #[cfg(test)]
             provisional: vec![],
             published: &mut compiled,
+            reservations: &mut reservations,
             compile: &mut visit,
         }),
     )?;
@@ -90,7 +94,7 @@ pub(super) fn lower(
     program.runtime_helpers.truncate(initial_helpers);
     helpers.extend(prologues.into_iter().flatten());
     helpers.extend(requests.into_iter().flatten());
-    Ok(())
+    Ok(reservations)
 }
 
 #[cfg(test)]

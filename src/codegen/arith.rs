@@ -2263,7 +2263,7 @@ impl Generator {
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
             | ExprKind::CurrentLocation
-            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)

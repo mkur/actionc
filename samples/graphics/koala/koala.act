@@ -1,6 +1,7 @@
 ; A Koala MicroIllustrator decoder that reads one run at a time.
 MODULE KOALA
 USE ATARI.CIO
+USE ATARI.CIO.BUFFER AS Buf
 USE ATARI.OS
 USE SYS
 
@@ -17,7 +18,7 @@ TYPE Run=VARIANT [
   LITERAL [CARD count]
   REPEAT [CARD count BYTE value]
   INVALID_LENGTH
-  READ_FAILED [CIO.ReadError reason]
+  READ_FAILED [CIO.IOError reason]
 ]
 
 CONST BYTE CHANNEL=2, COLUMNS=40, ROWS=192
@@ -41,69 +42,56 @@ TYPE PicHeader=[
 ]
 PicHeader header
 
-CIO.Reader input
+Buf.Reader input
 BYTE ARRAY buffer(2048)
 
 PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
-  CASE CIO.Open(CHANNEL,path,CIO.READ_ONLY,0) OF
-    WHEN CIO.Result.ERROR(status) THEN
-      RETURN(Result.IO_ERROR(status))
-    WHEN CIO.Result.OK THEN
-      picture=Bitmap POINTER(screen)
-  ESAC
+  ON CIO.IOError(e) RETURN(.IO_ERROR(BYTE(e)))
 
+  CIO.Open(CHANNEL,path,CIO.READ_ONLY,0)?
+  picture=Bitmap POINTER(screen)
+
+  ; Close even on failure. A decoding error takes priority over a close error.
   LET outcome=ReadPicture()
   LET closed=CIO.Close(CHANNEL)
-
   CASE outcome OF
-    WHEN Result.OK THEN
-      CASE closed OF
-        WHEN CIO.Result.ERROR(status) THEN
-          RETURN(Result.IO_ERROR(status))
-        WHEN CIO.Result.OK THEN
-          SetPalette()
-      ESAC
-    ELSE
-      RETURN(outcome)
+    WHEN .OK THEN
+      closed?
+      SetPalette()
+    ELSE RETURN(outcome)
   ESAC
-RETURN(Result.OK)
+RETURN(.OK)
 
-Result FUNC ReadFailure(CIO.ReadError reason)
-  Result outcome
-  CASE reason OF
-    WHEN CIO.ReadError.END_OF_FILE THEN outcome=Result.TRUNCATED
-    WHEN CIO.ReadError.ERROR(status) THEN outcome=Result.IO_ERROR(status)
-  ESAC
-RETURN(outcome)
+Result FUNC ReadFailure(CIO.IOError reason)
+  IF reason=CIO.IOError.END_OF_FILE THEN RETURN(.TRUNCATED) FI
+RETURN(.IO_ERROR(BYTE(reason)))
 
 Result FUNC ReadPicture()
-  CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
+  ON CIO.IOError(e) RETURN(ReadFailure(e))
 
-  IF CIO.ReadBytes(@input,BYTE POINTER(@header),SIZEOF(PicHeader))=0 THEN
-    RETURN(ReadFailure(input.error))
-  FI
+  Buf.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
+
+  Buf.ReadBytes(@input,BYTE POINTER(@header),SIZEOF(PicHeader))?
 
   IF header.signature(0)#$FF OR header.signature(1)#$80 OR
      header.signature(2)#$C9 OR header.signature(3)#$C7 OR
      header.lastHeaderByte<SIZEOF(PicHeader)-1 THEN
-    RETURN(Result.INVALID_HEADER)
+    RETURN(.INVALID_HEADER)
   FI
 
   IF header.mode#ANTIC_E OR header.compression>HORIZONTAL OR
      header.left#0 OR header.right#COLUMNS OR
      header.top#0 OR header.bottom#ROWS THEN
-    RETURN(Result.UNSUPPORTED_FORMAT)
+    RETURN(.UNSUPPORTED_FORMAT)
   FI
 
   LET extra=header.lastHeaderByte-(SIZEOF(PicHeader)-1)
-  IF CIO.SkipBytes(@input,extra)=0 THEN
-    RETURN(ReadFailure(input.error))
-  FI
+  Buf.SkipBytes(@input,extra)?
 RETURN(Decode())
 
 Result FUNC Decode()
   CARD written
-  USE ALL FROM Run
+  ON CIO.IOError(e) RETURN(ReadFailure(e))
 
   written=0
   row=0
@@ -111,69 +99,54 @@ Result FUNC Decode()
 
   WHILE written<SIZEOF(Bitmap) DO
     CASE ReadRun(SIZEOF(Bitmap)-written) OF
-      WHEN LITERAL(count) THEN
-        IF CopyPixels(written,count)=0 THEN
-          RETURN(ReadFailure(input.error))
-        FI
+      WHEN .LITERAL(count) THEN
+        CopyPixels(written,count)?
         written==+count
 
-      WHEN REPEAT(count,value) THEN
+      WHEN .REPEAT(count,value) THEN
         FillPixels(written,count,value)
         written==+count
 
-      WHEN INVALID_LENGTH THEN
-        RETURN(Result.INVALID_RUN)
+      WHEN .INVALID_LENGTH THEN
+        RETURN(.INVALID_RUN)
 
-      WHEN READ_FAILED(reason) THEN
+      WHEN .READ_FAILED(reason) THEN
         RETURN(ReadFailure(reason))
     ESAC
   OD
-RETURN(Result.OK)
+RETURN(.OK)
 
 ; Read the control byte and any repeat value. CopyPixels reads the literals.
 Run FUNC ReadRun(CARD remaining)
-  BYTE control,value
   BYTE ARRAY length(2)
   CARD count
-  USE ALL FROM Run
+  ON CIO.IOError(e) RETURN(.READ_FAILED(e))
 
-  IF header.compression=RAW THEN RETURN(LITERAL(remaining)) FI
-  IF CIO.ReadByte(@input,@control)=0 THEN
-    RETURN(READ_FAILED(input.error))
-  FI
+  IF header.compression=RAW THEN RETURN(.LITERAL(remaining)) FI
+  LET control=Buf.ReadByte(@input)?
 
   ; A zero in the low seven bits introduces a big-endian length.
   count=control&$7F
   IF count=0 THEN
-    IF CIO.ReadBytes(@input,@length(0),2)=0 THEN
-      RETURN(READ_FAILED(input.error))
-    FI
+    Buf.ReadBytes(@input,@length(0),2)?
     count=(CARD(length(0)) LSH 8)%length(1)
   FI
 
-  IF count=0 OR count>remaining THEN
-    RETURN(INVALID_LENGTH)
-  FI
+  IF count=0 OR count>remaining THEN RETURN(.INVALID_LENGTH) FI
+  IF control&$80 THEN RETURN(.LITERAL(count)) FI
+RETURN(.REPEAT(count,Buf.ReadByte(@input)?))
 
-  IF control&$80 THEN RETURN(LITERAL(count)) FI
-  IF CIO.ReadByte(@input,@value)=0 THEN
-    RETURN(READ_FAILED(input.error))
-  FI
-RETURN(REPEAT(count,value))
-
-BYTE FUNC CopyPixels(CARD offset,count)
+CIO.Result FUNC CopyPixels(CARD offset,count)
   CARD i
-  BYTE value
 
   IF header.compression#VERTICAL THEN
-    RETURN(CIO.ReadBytes(@input,@picture^.linear(offset),count))
+    RETURN(Buf.ReadBytes(@input,@picture^.linear(offset),count))
   FI
 
   FOR i=1 TO count DO
-    IF CIO.ReadByte(@input,@value)=0 THEN RETURN(0) FI
-    DrawVertical(value)
+    DrawVertical(Buf.ReadByte(@input)?)
   OD
-RETURN(1)
+RETURN(.OK)
 
 PROC FillPixels(CARD offset,count BYTE value)
   CARD i

@@ -69,19 +69,19 @@ fn buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>) -> Vec<(u16
     ranges
 }
 
-fn pool_overlap(ranges: &[(u16, u16)]) -> BTreeSet<u8> {
+pub(super) fn pool_overlap(ranges: &[(u16, u16)]) -> BTreeSet<u8> {
     (0..=u8::MAX).filter(|&byte| ranges.iter().any(|&(start, bytes)|
         u16::from(byte).wrapping_sub(start) < bytes)).collect()
 }
 
 /// Reserve every known operand, even in a routine unrelated to the borrower.
 /// A missing decode still disqualifies homes that need a complete inventory.
-pub(super) fn observed_zero_page(
+pub(super) fn observed_ranges(
     p: &MirProgram, trace: &Trace, fpp_callers: Option<&mut BTreeSet<RoutineId>>,
-) -> (BTreeSet<u8>, Option<UnresolvedObservation>) {
+) -> (Vec<(u16, u16)>, Option<UnresolvedObservation>) {
     let mut ranges = buffer_ranges(p, None);
     let missing = collect_non_buffer_ranges(p, None, false, Some(trace), &mut ranges, fpp_callers).err();
-    (pool_overlap(&ranges), missing)
+    (ranges, missing)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -748,7 +748,8 @@ mod tests {
                 let p = materialize_program_with_origin_and_runtime(
                     lower_program(&nir).unwrap(), &Mir6502Config::optimized(), 0x3000, runtime,
                 ).unwrap();
-                let (named, missing) = observed_zero_page(&p, &Trace::disabled(), None);
+                let (ranges, missing) = observed_ranges(&p, &Trace::disabled(), None);
+                let named = pool_overlap(&ranges);
                 assert!(missing.is_none());
                 let found: Vec<_> = (0xa0..0xa4).filter(|x| named.contains(x)).collect();
                 assert_eq!(found, expected, "{runtime:?} {calls}");

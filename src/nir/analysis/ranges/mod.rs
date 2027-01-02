@@ -221,11 +221,47 @@ pub fn analyze_unsigned_ranges(
     })
 }
 
+fn trackable_cells(storage: &NirRoutineStorageAnalysis) -> BTreeMap<NirStorageId, u8> {
+    storage
+        .homes
+        .iter()
+        .filter(|(_, facts)| facts.is_value_trackable())
+        .filter_map(|(id, facts)| Some((*id, type_bits(facts.ty.as_ref()?)?)))
+        .collect()
+}
+
+/// Analyze only selected routines of an already verified snapshot. Calls
+/// invalidate cells. No call graph traversal or return summaries are needed.
+pub(in crate::nir) fn loop_ranges<'a>(
+    program: &'a NirProgram,
+    candidates: impl Iterator<Item = (&'a NirRoutine, &'a NirRoutineStorageAnalysis)>,
+) -> NirRangeAnalysis<'a> {
+    let mut analysis = NirRangeAnalysis {
+        program,
+        routines: BTreeMap::new(),
+        non_returning: BTreeSet::new(),
+        summaries: BTreeMap::new(),
+    };
+    for (routine, storage) in candidates {
+        if let Some(facts) = analyze_routine(
+            routine,
+            &trackable_cells(storage),
+            &analysis.non_returning,
+            &analysis.summaries,
+            true,
+        ) {
+            analysis.routines.insert(routine.id, facts);
+        }
+    }
+    analysis
+}
+
 fn analyze_routine(
     routine: &NirRoutine,
     trackable: &BTreeMap<NirStorageId, u8>,
     non_returning: &BTreeSet<RoutineId>,
     summaries: &BTreeMap<RoutineId, ReturnSummary>,
+    forget_loop_cells: bool,
 ) -> Option<RoutineFacts> {
     if routine.blocks.len() > MAX_BLOCKS
         || routine.blocks.iter().map(|b| b.ops.len()).sum::<usize>() > MAX_OPS
@@ -249,6 +285,7 @@ fn analyze_routine(
         unique: &unique,
         non_returning,
         summaries,
+        forget_loop_cells,
         evaluations: Cell::new(0),
         exhausted: Cell::new(false),
     };
@@ -687,6 +724,7 @@ struct Problem<'a> {
     unique: &'a BTreeSet<TempId>,
     non_returning: &'a BTreeSet<RoutineId>,
     summaries: &'a BTreeMap<RoutineId, ReturnSummary>,
+    forget_loop_cells: bool,
     evaluations: Cell<usize>,
     exhausted: Cell<bool>,
 }
@@ -812,6 +850,18 @@ impl NirDataflowProblem for Problem<'_> {
             };
             if taken.is_some_and(|t| self.assume(&mut state, block, t).is_none()) {
                 continue;
+            }
+            // Widen the cells updated on the backedge immediately. This
+            // avoids simulating each step and preserves an enclosing
+            // counter while a nested loop advances.
+            if self.forget_loop_cells && self.dominance.is_backedge(from, to) {
+                for op in &block.ops {
+                    if let NirOp::Store { place, .. } = op
+                        && let Some(id) = direct_storage_id(place)
+                    {
+                        state.cells.remove(&id);
+                    }
+                }
             }
             let args = edge
                 .args

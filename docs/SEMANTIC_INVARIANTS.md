@@ -487,6 +487,69 @@ promotion synchronizes such storage before the operation; dead-store elimination
 preserves those writes. MIR exposes unknown handler memory/OS effects separately
 from the arithmetic kernel's bounded returning-path scratch.
 
+## Compile-time generators
+
+The modern profile permits a typed `GENERATOR` invocation as a bracketed
+initializer item in a one-dimensional module array.
+The declared result must match the element type exactly. The supported
+types are `BYTE`, `CHAR`, `CARD` and `INT`. The usual routine visibility
+rules apply, including qualified public names in named modules.
+
+Semantic analysis checks all paths for unsupported effects. Each call
+receives fresh scalar parameters and locals. The evaluator visits only
+the selected paths and applies ordinary integer conversions, comparison
+and [loop rules](#control-flow-scope). A bare `RETURN` ends the current
+invocation. Each `YIELD` contributes one converted value in source order.
+The complete list shares a limit of 1,000,000 statement executions,
+expression visits, loop tests and backedges combined.
+
+The contextual intrinsics `SIN256` and `COS256` require two `BYTE` inputs
+and produce a signed `INT`. A full turn spans 256 phases. Round to the
+nearest integer with halves away from zero. Cosine advances the phase by
+64 with byte wrap. Generator evaluation charges both operands and the
+operation. Outside generators, semantic analysis must fold the call to
+a constant or diagnose it. SemIR receives only the resulting value.
+User declarations take precedence over either intrinsic.
+
+Generated lists and `CONST` arrays infer a missing bound from the completed
+list. A written bound requires an exact match. Count ordinary literals and
+address references along with yields. The destination must occupy
+1–65,535 bytes. Individual calls can yield zero elements. Discard partial
+results on failure. The checked expansion and its count are keyed by the
+destination symbol. Inferred bounds use the same storage and rebinding
+rules as explicit bounds of the same value.
+
+Named modules resolve a requested array length with its constant and
+generator dependencies. Cache success or failure through variable checking.
+Repeated queries and lowering reuse the same result. A selector such as
+`<displayList` requires only the storage identity. A query that needs the
+length currently being computed is a cycle and reports the dependency chain.
+
+SemIR computes relocation offsets from that expansion and preserves the
+ordinary array's writability and backing identity. Generators have no
+runtime entry, frame, instructions or storage in NIR. See the
+[design note](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md).
+
+### Read-only and placed storage
+
+`CONST` on an array protects the binding and its elements. Scalar constants
+remain storage-free. `SemDeclarationStorage::Array` separates
+`writable_elements`, actual descriptor rebinding (`mutable_descriptor`)
+and ownership of a fixed image (`placed_image`). Reject writes, including
+compound updates and loop targets, and conversion to a writable pointer
+or array parameter. Preserve numeric hardware addresses and static address
+selectors. A raw alias, machine block or device can still modify RAM.
+A read-only binding alone never justifies folding or moving a load.
+
+`AT` resolves the constant address of element zero on Atari XEX. It uses
+the same inferred or exact count and scalar element types as a generated
+initializer. Check the exclusive end of the completed image against 65,536
+before recording ownership, including for literal-only lists. A view declared
+with `=address` owns no image. A placed declaration remains live even if
+only a numeric address reaches hardware. The verifier checks image extent
+and ownership. Emission checks final collisions with program storage,
+the launcher and loader vectors.
+
 ## Array Semantics
 
 Source arrays have an element type. For example, `BYTE ARRAY a(10)` has `BYTE`
@@ -500,6 +563,13 @@ to compound assignments and loop counters. One-dimensional BYTE and CHAR
 arrays with an explicit length through 256 have an inline base. SemIR marks
 rebound larger arrays, word arrays and initialized unsized arrays with
 `mutable_descriptor` so their initial backing can be replaced at runtime.
+
+For ordinary modern scalar arrays initialized by a bracketed literal
+list without a bound, `ELEMENTS` counts the initial elements and `SIZEOF`
+counts their bytes. Both fold during semantic analysis. Keep that count
+separate from the storage bound. An existing pointer cell stays assignable
+and keeps its original width. After rebinding, neither query establishes
+the capacity of the new destination.
 
 Indexing an array produces an assignable element place:
 

@@ -629,7 +629,7 @@ pub(super) fn visit_storage_init_storage(init: &MirStorageInit, globals: &mut BT
 
 pub(super) fn visit_global_init_storage(init: &MirGlobalInit, globals: &mut BTreeSet<SymbolId>, statics: &mut BTreeSet<SymbolId>) {
     match init {
-        MirGlobalInit::Bytes { image, .. } => visit_data_image_storage(image, globals, statics),
+        MirGlobalInit::Placed { image, .. } | MirGlobalInit::Bytes { image, .. } => visit_data_image_storage(image, globals, statics),
         MirGlobalInit::Descriptor { backing, .. } => {
             globals.insert(backing.owner);
             visit_data_image_storage(&backing.image, globals, statics);
@@ -974,7 +974,7 @@ fn rebase_global_init(
     statics: &BTreeMap<SymbolId, SymbolId>,
 ) -> Result<(), Vec<MirDiagnostic>> {
     match init {
-        MirGlobalInit::Bytes { image, .. } => rebase_data_image(image, routines, globals, statics)?,
+        MirGlobalInit::Placed { image, .. } | MirGlobalInit::Bytes { image, .. } => rebase_data_image(image, routines, globals, statics)?,
         MirGlobalInit::Descriptor { backing, .. } => {
             backing.owner = rebased_global(backing.owner, globals)?;
             rebase_data_image(&mut backing.image, routines, globals, statics)?;
@@ -1824,7 +1824,7 @@ pub(in crate::mir6502) fn visit_storage_init_routines(init: &MirStorageInit, rou
 
 pub(in crate::mir6502) fn visit_global_init_routines(init: &MirGlobalInit, routines: &mut BTreeSet<RoutineId>) {
     match init {
-        MirGlobalInit::Bytes { image, .. } => visit_data_image_routines(image, routines),
+        MirGlobalInit::Placed { image, .. } | MirGlobalInit::Bytes { image, .. } => visit_data_image_routines(image, routines),
         MirGlobalInit::Descriptor { backing, .. } => {
             visit_data_image_routines(&backing.image, routines)
         }

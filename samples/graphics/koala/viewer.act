@@ -1,5 +1,5 @@
 MODULE VIEWER
-USE ATARI.IMAGE
+USE KOALA
 USE ATARI.OS
 USE SYS
 
@@ -10,10 +10,16 @@ PROC WaitForKey()
   WHILE OS.CH=OS.NO_KEY DO OD
 RETURN
 
+PROC ShowError(STRING message)
+  SYS.Graphics(0)
+  SYS.PrintE(message)
+  WaitForKey()
+RETURN
+
 PROC Main()
-  USE ALL FROM IMAGE.Result
-  SYS.Graphics(31) ; full-screen Graphics 15
-  CASE IMAGE.LoadPIC(fileName,OS.SAVMSC) OF
+  USE ALL FROM KOALA.Result
+  SYS.Graphics(31)
+  CASE KOALA.LoadPIC(fileName,OS.SAVMSC) OF
     WHEN OK THEN
       WaitForKey()
       SYS.Graphics(0)
@@ -21,10 +27,10 @@ PROC Main()
       SYS.Graphics(0)
       SYS.Print("Disk error ") SYS.PrintBE(status)
       WaitForKey()
-    ELSE
-      SYS.Graphics(0)
-      SYS.PrintE("Invalid or incomplete Koala picture")
-      WaitForKey()
+    WHEN INVALID_HEADER THEN ShowError("Invalid Koala header")
+    WHEN UNSUPPORTED_FORMAT THEN ShowError("Unsupported Koala picture")
+    WHEN TRUNCATED THEN ShowError("Incomplete Koala picture")
+    WHEN INVALID_RUN THEN ShowError("Invalid run length")
   ESAC
 RETURN
 ENDMODULE

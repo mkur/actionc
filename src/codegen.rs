@@ -13,6 +13,7 @@ pub const RUNAD: u16 = 0x02E2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodegenOutput {
+    pub additional: LoadRanges,
     pub bytes: Vec<u8>,
     pub origin: u16,
     pub run_address: u16,
@@ -53,6 +54,7 @@ impl CodegenRelocationKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinalizedEmission {
+    pub(crate) additional: LoadRanges,
     pub(crate) bytes: Vec<u8>,
     pub(crate) relocations: Vec<CodegenRelocation>,
 }
@@ -415,6 +417,8 @@ mod routine;
 mod program;
 
 mod output;
+mod ranges;
+pub use ranges::{LoadRanges, LoadSegment, LoadLocation, LoadRelocation};
 use output::*;
 pub(crate) use output::{CodeOrigin, WaitForKey, load_file_len};
 pub use output::{format_hex, format_load_file};
@@ -1601,31 +1605,6 @@ fn expr_uses_compatible_runtime_arithmetic(expr: &Expr) -> bool {
 
 fn normalize_name(name: &str) -> String {
     name.to_ascii_uppercase()
-}
-
-fn stmt_span(stmt: &Stmt) -> Span {
-    match stmt {
-        Stmt::Check { span, .. } | Stmt::Handler { span, .. } | Stmt::UseVariant { span, .. } | Stmt::Let { span, .. } => *span,
-        Stmt::Case { span, .. } => *span,
-        Stmt::LexicalBlock { span, .. } => *span,
-        Stmt::Define(define) => define
-            .entries
-            .first()
-            .map(|entry| entry.span)
-            .unwrap_or_else(|| Span::new(0, 0)),
-        Stmt::Return { span, .. }
-        | Stmt::Exit { span }
-        | Stmt::Assign { span, .. }
-        | Stmt::CompoundAssign { span, .. }
-        | Stmt::Call { span, .. }
-        | Stmt::MachineBlock { span, .. }
-        | Stmt::InlineAsm { span, .. }
-        | Stmt::If { span, .. }
-        | Stmt::While { span, .. }
-        | Stmt::DoUntil { span, .. }
-        | Stmt::For { span, .. }
-        | Stmt::Unsupported { span, .. } | Stmt::RuntimeFault { span, .. } => *span,
-    }
 }
 
 fn stmt_source_range_kind(stmt: &Stmt) -> CodegenSourceRangeKind {

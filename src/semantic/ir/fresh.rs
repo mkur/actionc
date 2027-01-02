@@ -77,7 +77,7 @@ impl IrBuilder<'_> {
                 });
         }
         if self.model.enums.member_values.contains_key(&site)
-            || self.model.layout_query_value(scope, expr.span).is_some()
+            || self.model.intrinsic_value(scope, expr.span).is_some()
         {
             return true;
         }

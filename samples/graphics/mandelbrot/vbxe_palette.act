@@ -1,6 +1,6 @@
 ; Direct RGB colors for the 32 escape counts; index zero is the black interior.
 MODULE VBXE_PALETTE
-USE ATARI.VBXE
+USE ATARI.VBXE.SR320 AS Display
 USE SYS
 
 PUBLIC CONST BYTE CURRENT=0,
@@ -50,11 +50,8 @@ PUBLIC PROC Install(BYTE palette)
   BYTE loRed,hiRed,loGreen,hiGreen,loBlue,hiBlue
   IF palette>=PALETTE_COUNT THEN palette=0 FI
   base=palette*STOPS_PER_PALETTE
-  VBXE.Write(VBXE.REG_PSEL,VBXE.PALETTE_1)
-  VBXE.Write(VBXE.REG_CSEL,0)
-  VBXE.Write(VBXE.REG_CR,0)
-  VBXE.Write(VBXE.REG_CG,0)
-  VBXE.Write(VBXE.REG_CB,0)
+  Display.SelectColor(0)
+  Display.RGB(0,0,0)
   FOR segment=0 TO 3 DO
     stop=base+segment
     next=stop+1
@@ -70,9 +67,7 @@ PUBLIC PROC Install(BYTE palette)
       red=Blend(loRed,hiRed,pos,span)
       green=Blend(loGreen,hiGreen,pos,span)
       blue=Blend(loBlue,hiBlue,pos,span)
-      VBXE.Write(VBXE.REG_CR,red)
-      VBXE.Write(VBXE.REG_CG,green)
-      VBXE.Write(VBXE.REG_CB,blue)
+      Display.RGB(red,green,blue)
     OD
   OD
 RETURN

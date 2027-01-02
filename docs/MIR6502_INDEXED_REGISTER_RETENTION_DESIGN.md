@@ -8,9 +8,8 @@ effect fit the 60-cycle budget in pure Action! even before these changes.
 
 The [mirrored routine](#action-raster-routine) saves and restores pixels.
 The original Action! trial peaked at **163 cycles**. The hand-written
-sequence reached 59. The [mirrored demo](../samples/demoscene/kefrens-bars.act)
-still uses inline assembly. Its timing requirements remain in the demo
-tests.
+sequence reached 59. Commit `429b89b6` preserves the mirrored GTIA 10
+demo and its VM test for reproducing these measurements.
 
 The [static byte array design](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
 extends this approach to masked updates where two derived indices occupy
@@ -199,14 +198,59 @@ additional source annotations or new NIR operation.
 
 ### Machine instructions
 
-Cross-register loads are implemented. The memory-bound comparison
-remains a proposal for a separate loop shape. The [mode E loop](../experiments/kefrens-mode-e/README.md)
-uses the existing immediate comparison.
+Cross-register loads and direct memory comparisons with X are implemented.
+The [mode D loop](../samples/demoscene/kefrens.act) compares its row counter
+with the immediate bound 96.
 
 | Operation | Selection and proof |
 | --- | --- |
-| `LDX table,Y` or `LDY table,X` | [Indexed loads](../src/mir6502/emit.rs#L2906) read the index and one byte of memory, define the other register and N/Z, and preserve A, C and V. Same-register indexed loads are invalid. Page crossings cost one extra cycle. |
-| `CPY bound` or `CPX bound` | [Register comparisons](../src/mir6502/emit.rs#L7028) currently handle immediate bounds directly and use A for a memory comparison. Admit a direct byte in zero page or absolute memory. Preserve A and both indices, define N/Z/C, and keep the bound read at its original site. |
+| `LDX table,Y` or `LDY table,X` | [Indexed loads](../src/mir6502/emit.rs#L2945) read the index and one byte of memory, define the other register and N/Z, and preserve A, C and V. Same-register indexed loads are invalid. Page crossings cost one extra cycle. |
+| `CPX bound` | [Flags-only comparisons](../src/mir6502/emit.rs#L6667-L6694) accept an immediate, zero-page or absolute byte. Preserve A and both indices, define N/Z/C, and keep the bound read at its original site. |
+| `CPY bound` | Immediate bounds use CPY. Direct memory operands still use TYA followed by CMP. |
+
+### Captured limit in X
+
+[Register selection](../src/mir6502/materialize/limit_register.rs) can keep
+a private byte in X across several blocks. The right time to choose X
+depends on how the byte is loaded.
+
+**Indirect reads at routine entry.** A leaf with the ordinary Action
+byte result ABI can use X before parameter forwarding and publication
+of callee register facts. Keep the indirect read at offset zero and
+replace its spill store with TAX. Require a single entry with no incoming
+edges, an unconditional jump to the unsigned test, and no other uses
+of the private cell. Reject calls, barriers, machine code, explicit X
+preservation and any use or clobber of X after the entry block.
+The [comparison rule](../src/mir6502/materialize/compare_branch.rs#L4272-L4320)
+requires A, N and C to be dead on both successors before changing
+`counter <= limit` to `CPX counter` with a carry-set branch. Callers
+then see the selected register effects from the first analysis.
+
+**Direct loads after spill coloring.** A single physical spill can hold
+successive limits. Check every definition and use before retiring
+the cell. Select at most one such cell per routine.
+
+* Each entry must end with a direct byte load and store to the spill,
+  then jump unconditionally to the test. LDX reads the same byte at
+  the original point. Require X to be dead there.
+* Follow the spill's liveness through every branch and backedge. Reject
+  entry-live or exposed storage, additional uses, calls, machine blocks,
+  barriers and any path that uses or clobbers X during that lifetime.
+* The header reloads A and performs an unsigned byte comparison. If
+  both outgoing paths can discard A, compare X directly with the counter.
+  Otherwise TXA restores the original value before CMP. Treat A and X
+  as observable at return.
+
+The entry value remains a snapshot even when the body changes the source.
+This choice requires no zero-page reservation and grants no additional
+sharing across callbacks.
+
+**Pointer copies in indexed scans.** When parameter forwarding uses X
+for the high byte of a scratch pair, [pointer retention](../src/mir6502/materialize/pointer_retention/direct.rs)
+can use the resident pair directly. For a read in a later block, require
+an entry store of X to the high byte, a stable X and no other writes to
+that physical byte on any path. Keep the Y load and the indirect read.
+The usual scratch liveness and physical observer checks still apply.
 
 ## Keep the comparison on the right scanline
 
@@ -239,8 +283,8 @@ on the first line and misses the deadline even with `CPY`.
 
 ### Separate memory ordering from CPU state
 
-[Volatile lowering](../src/mir6502/lower.rs#L1673) now emits
-[`WriteVolatileByte`](../src/mir6502/ir.rs#L856) for a direct, source-fixed
+[Volatile lowering](../src/mir6502/lower.rs#L1692) now emits
+[`WriteVolatileByte`](../src/mir6502/ir.rs#L867) for a direct, source-fixed
 byte store. The absolute form carries an explicit register and encodes
 as one instruction without hidden address calculation. Fixed zero-page
 RAM retains its A-only contract. Generic barriers retain their current
@@ -295,16 +339,14 @@ that improves both size and cycles across goals. The demo checks each
 interval independently. A smaller total cannot justify a missed
 scanline in that test.
 
-**Gate for retiring the mirrored assembly.** At the default origin,
-compile the following source
-with MIR6502 for cartridge and standalone at `-O2` and `-O3`. Use the
-[Kefrens VM test](../tools/vm-runtime-tests/tests/kefrens.rs) to verify
+**Reproducing the mirrored comparison.** Use the sample and VM test
+from `429b89b6`. At the default origin, compile the following source
+with MIR6502 for cartridge and standalone at `-O2` and `-O3`. Verify
 all 192 scanlines and the palette on every frame of the 256-frame
 cycle. Check setup, both waits at the fold, display restoration and
 the 60-cycle maximum. Compare the linked XEX in PAL and NTSC emulation
 with the reference image sequence to catch dropped frames and tearing.
-Keep `-Os` in the correctness and size comparisons. Retire the inline
-loop only after the timed builds pass.
+Keep `-Os` in the correctness and size comparisons.
 
 ## Action! raster routine
 

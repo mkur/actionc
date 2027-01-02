@@ -57,6 +57,34 @@ fn option_values_callbacks_and_eager_defaults() {
 }
 
 #[atari_test::case]
+fn transparent_aliases_share_the_same_own_storage() {
+    let source = support::Source::new(
+        "MODULE COUNTS
+        TYPE Stack<T,CONST BYTE N>=[T ARRAY items(N)]
+        TYPE ByteStack<CONST BYTE N>=Stack<BYTE,N>
+        TYPE Small=ByteStack<16>
+        BYTE a=$600,b=$601,c=$602,d=$603
+        PROC Done=$7F0()
+        BYTE FUNC Next<T>()
+          OWN BYTE count=[0]
+          count==+1
+        RETURN(count)
+        PROC Main()
+          a=Next::<Small>()
+          b=Next::<Stack<BYTE,16>>()
+          c=Next::<ByteStack<8>>()
+          d=Next::<ByteStack<16>>()
+          Done()
+        RETURN
+        ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 0, 4).0, [1, 2, 1, 3], "{goal:?}");
+    }
+}
+
+#[atari_test::case]
 fn shared_map_preserves_each_callback_and_its_effects() {
     let source = support::Source::new(
         "MODULE SHARED
@@ -237,10 +265,10 @@ fn load_sample(program: &CompiledProgram) -> CompilerVm {
     vm
 }
 
-#[atari_test::case]
-fn sample_stack_counts_zero_as_an_item() {
+fn check_sample(name: &str, expected: &[u8]) {
+    let path = Path::new("../../samples/option-result").join(name);
     for goal in GOALS {
-        let program = build(Path::new("../../samples/option-result/stack.act"), goal);
+        let program = build(&path, goal);
         let run = VmRunner::new(load_sample(&program)).run(RunRequest {
             stop_after_pc: Some(0x603),
             max_steps: 100_000,
@@ -249,9 +277,20 @@ fn sample_stack_counts_zero_as_an_item() {
         assert_eq!(run.stop_reason(), StopReason::PcReached { pc: 0x603 });
         assert_eq!(
             run.vm.bus().cio_channel0_output(),
-            b"700\x9b0\x9bEmpty stack\x9b"
+            expected,
+            "{name} {goal:?}"
         );
     }
+}
+
+#[atari_test::case]
+fn sample_stack_counts_zero_as_an_item() {
+    check_sample("stack.act", b"700\x9b0\x9bEmpty stack\x9b");
+}
+
+#[atari_test::case]
+fn sample_score_distinguishes_zero_absence_and_error() {
+    check_sample("score.act", b"700\x9b0\x9bNo digit\x9b42\x9b");
 }
 
 #[atari_test::case]
@@ -260,7 +299,7 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
         CIO_COMMAND_CLOSE as CLOSE, CIO_COMMAND_GETCHR as READ, CIO_COMMAND_OPEN as OPEN,
     };
     let text = include_str!("../../../samples/option-result/main.act").replace("\r\n", "\n");
-    let header = "O.Option<BYTE> FUNC Digit(BYTE ch)";
+    let header = "Option<BYTE> FUNC Digit(CHAR ch)";
     assert_eq!(text.matches(header).count(), 1);
     // Observe conversion without depending on whether Digit was inlined.
     let instrumented = text.replace(
@@ -277,6 +316,10 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
             (Some(b"0".as_slice()), 0, 0, "0", 1),
             (Some(b"7"), 0, 0, "7", 1),
             (Some(b"A"), 0, 0, "No digit", 1),
+            (Some(&[0x00]), 0, 0, "No digit", 1),
+            (Some(&[0x88]), 0, 0, "No digit", 1),
+            (Some(&[0x9b]), 0, 0, "No digit", 1),
+            (Some(&[0xff]), 0, 0, "No digit", 1),
             (Some(b""), 0, 0, "Empty file", 0),
             (Some(b"7"), 139, 0, "CIO error 139", 0),
             (Some(b"7"), 139, 144, "CIO error 139", 0),
@@ -304,6 +347,9 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
                 let call = calls.back().unwrap();
                 if call.channel != Some(2) {
                     continue;
+                }
+                if call.command == READ {
+                    assert_eq!(call.length, 0, "GetD should transfer one character in A");
                 }
                 ops.push(call.command);
                 let status = match call.command {
@@ -349,5 +395,95 @@ fn sample_reader_preserves_the_first_failure_and_closes_once() {
     }
 }
 
+#[path = "support/cio_device.rs"]
+mod cio_device;
 #[path = "support/option_result_cost.rs"]
 mod cost;
+
+#[atari_test::case]
+fn pipelines_preserve_effect_order_and_early_returns() {
+    let source = support::Source::new(
+        "MODULE PIPES
+USE RESULTS AS R
+BYTE seed=$6FF,answer=$600,order=$601,early=$602
+PROC Done=$7F0()
+BYTE FUNC Mark(BYTE n)
+  order==*10 order==+n
+RETURN(n)
+R.Result<BYTE,BYTE> FUNC Read()
+  LET n=Mark(1)
+  IF seed=0 THEN RETURN(R.Result<BYTE,BYTE>.ERROR(42)) FI
+RETURN(R.Result<BYTE,BYTE>.OK(n))
+R.Result<BYTE,BYTE> FUNC Next(BYTE n)
+RETURN(R.Result<BYTE,BYTE>.OK(n+Mark(2)))
+CARD FUNC Points(BYTE n)
+RETURN(CARD(n)+Mark(3))
+BYTE FUNC Add(BYTE a,b)
+RETURN(a+b)
+BYTE FUNC EarlyCheck()
+  ON BYTE(reason) RETURN(reason)
+RETURN(Read()? |> Add(Mark(2)))
+PROC Main()
+  order=0
+  early=EarlyCheck()
+  order=0
+  answer=BYTE(Read() |> R.AndThen(Next) |> R.Map(Points) |> R.UnwrapOr(CARD(Mark(4))))
+  Done()
+RETURN ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 0, 3).0, [4, 14, 42]);
+        assert_eq!(execute(&program, 1, 3).0, [6, 210, 3]); // 1234 modulo 256
+    }
+}
+
+#[atari_test::case]
+fn option_absence_uses_the_callee_result_tag_and_skips_later_effects() {
+    let source = support::Source::new(
+        "MODULE ABSENCE
+TYPE Input=VARIANT [none some [BYTE value]]
+TYPE Score=VARIANT [SOME [CARD points] NONE]
+BYTE seed=$6FF,reads=$600,effects=$601,kind=$602
+CARD amount=$603
+PROC Done=$7F0()
+Input FUNC Read()
+  reads==+1
+  IF seed=255 THEN RETURN(.NONE) FI
+RETURN(.SOME(seed))
+BYTE FUNC Scale()
+  effects==+1
+RETURN(100)
+Score FUNC Convert()
+RETURN(.SOME(CARD(Read()?)*Scale()))
+PROC Main()
+  reads=0 effects=0 amount=0
+  CASE Convert() OF
+    WHEN .NONE THEN kind=1
+    WHEN .SOME(n) THEN kind=2 amount=n
+  ESAC
+  Done()
+RETURN ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 255, 5).0, [1, 0, 1, 0, 0]);
+        assert_eq!(execute(&program, 0, 5).0, [1, 1, 2, 0, 0]);
+        assert_eq!(execute(&program, 7, 5).0, [1, 1, 2, 188, 2]);
+    }
+    check_invalid_tag(
+        "MODULE BAD
+        TYPE Item=VARIANT [NONE SOME [BYTE n]]
+        Item itemValue
+        BYTE marker=$600
+        Item FUNC Read()
+          LET n=itemValue?
+          marker=99
+        RETURN(.SOME(n))
+        PROC Main()
+          marker=41
+          LET answer=Read()
+          DO OD
+        RETURN ENDMODULE",
+    );
+}

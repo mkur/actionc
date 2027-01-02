@@ -84,6 +84,18 @@ impl TrackedEmitter {
         self.emitter.reader()
     }
 
+    pub(crate) fn take_ranges(&mut self) -> LoadRanges {
+        self.emitter.take_ranges()
+    }
+
+    pub(crate) fn attach_segment(&mut self, name: String, origin: u16, other: Self) -> Result<(), Vec<Diagnostic>> {
+        self.emitter.attach_segment(name, origin, other.emitter)
+    }
+
+    pub(crate) fn record_fixed_target(&mut self, address: u16, addend: i32, kind: CodegenRelocationKind) {
+        self.emitter.record_fixed_target(address, addend, kind);
+    }
+
     pub(crate) fn checked_relocations(&mut self) -> Result<Vec<CodegenRelocation>, Vec<Diagnostic>> {
         self.emitter.checked_relocations()
     }
@@ -613,6 +625,17 @@ impl TrackedEmitter {
 
     pub(crate) fn emit_cpy_imm(&mut self, value: u8) {
         self.emitter.emit_cpy_imm(value);
+        self.state.invalidate_flags();
+    }
+
+    pub(crate) fn emit_cpx_abs(&mut self, address: Absolute) {
+        if !address.is_output_relative()
+            && let Some(zp) = direct_zero_page(address.address())
+        {
+            self.emitter.emit_cpx_zero_page(zp);
+        } else {
+            self.emitter.emit_cpx_absolute(address);
+        }
         self.state.invalidate_flags();
     }
 

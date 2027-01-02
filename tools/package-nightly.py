@@ -22,7 +22,7 @@ TARGET_ARCHIVES = {
     "aarch64-apple-darwin": "tar.gz",
     "x86_64-apple-darwin": "tar.gz",
 }
-EXECUTABLES = ("actionc", "actionc-run", "actionc-emit")
+EXECUTABLES = ("actionc", "actionc-run", "actionc-emit", "actionc-65816")
 ARCHIVE_EXECUTABLE_NAMES = frozenset(
     (*EXECUTABLES, *(f"{executable}.exe" for executable in EXECUTABLES))
 )
@@ -211,6 +211,60 @@ def incomplete_notice_text(missing: list[str]) -> str:
     )
 
 
+def reference_text(source: Path, repo_root: Path, commit: str) -> str:
+    """Keep bundled guides local and point source-only links at the build revision."""
+    require_regular_file(source, "reference guide")
+
+    def link(match: re.Match) -> str:
+        relative = (source.parent / match[1]).resolve().relative_to(repo_root).as_posix()
+        if relative == "docs/ACTIONC_RUN.md":
+            return match[0]
+        return f"](https://github.com/mkur/actionc/blob/{commit}/{relative}"
+
+    # Match the path only, leaving any heading fragment in place.
+    return re.sub(
+        r"\]\(((?:\.\./)?(?:docs/|tools/)[^#)\s]+)", link, source.read_text(encoding="utf-8")
+    )
+
+
+def quick_start(windows: bool) -> str:
+    compiler = r".\actionc.exe" if windows else "./actionc"
+    runner = r".\actionc-run.exe" if windows else "./actionc-run"
+    terminal = "PowerShell" if windows else "a terminal"
+    shell = "powershell" if windows else "sh"
+    return f"""# Modern Action! for Atari 8-bit computers
+
+Open {terminal} in the extracted folder. Compile the included [hello.act](hello.act).
+
+```{shell}
+{compiler} --wait-for-key hello.act
+```
+
+Load `hello.xex` on your Atari with BASIC disabled. No Action! cartridge
+is required. You should see `Hello, world!`. Press SPACE to return to DOS.
+The GPL notice during compilation refers to the runtime code for `PrintE`.
+
+## Run in an emulator
+
+If you have Atari800{" or Altirra" if windows else ""} installed, compile and run in one step.
+
+```{shell}
+{runner} --wait-for-key hello.act
+```
+
+Edit `hello.act` in a plain text editor. Replace `world` with your name,
+save the file and run the command again.
+
+## Read the Programmer’s Manual
+
+Open the [PDF](manual/actionc-manual.pdf) or [offline HTML](manual/actionc-manual.html).
+Chapter 3 shows how to read a name from the keyboard.
+
+[Compiler options](USAGE.md) · [Emulator setup](docs/ACTIONC_RUN.md) ·
+[Build information](BUILD-INFO.txt) · [License](LICENSE)
+"""
+
+
 def stage_package(
     args: argparse.Namespace, repo_root: Path, stage_root: Path, build_date: str
 ) -> None:
@@ -220,12 +274,15 @@ def stage_package(
         file_name = f"{executable}{suffix}"
         copy_file(args.bin_dir / file_name, stage_root / file_name)
 
-    for relative in ("README.md", "USAGE.md", "LICENSE"):
+    (stage_root / "README.md").write_text(quick_start(windows), encoding="utf-8", newline="\n")
+    copy_file(repo_root / "samples/hello-world.act", stage_root / "hello.act")
+    for relative in ("LICENSE", "manual/actionc-manual.pdf", "manual/actionc-manual.html"):
         copy_file(repo_root / relative, stage_root / relative)
-    copy_file(
-        repo_root / "docs/ACTIONC_RUN.md",
-        stage_root / "docs/ACTIONC_RUN.md",
-    )
+    for relative in ("USAGE.md", "docs/ACTIONC_RUN.md"):
+        guide = reference_text(repo_root / relative, repo_root, args.commit)
+        path = stage_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(guide, encoding="utf-8", newline="\n")
     notices, missing = license_inputs(
         repo_root, args.allow_incomplete_license_notices
     )

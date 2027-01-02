@@ -2,6 +2,8 @@
 
 import hashlib
 import os
+import re
+import runpy
 from pathlib import Path
 import stat
 import subprocess
@@ -14,6 +16,7 @@ import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PACKAGER = REPO_ROOT / "tools/package-nightly.py"
+EXECUTABLES = ("actionc", "actionc-run", "actionc-emit", "actionc-65816")
 ACTION_RUNTIME_SOURCE_FILES = {
     "BIGST.ACT",
     "CATCH.ACT",
@@ -34,6 +37,9 @@ COMMON_FILES = {
     "BUILD-INFO.txt",
     "LICENSE",
     "README.md",
+    "hello.act",
+    "manual/actionc-manual.pdf",
+    "manual/actionc-manual.html",
     "USAGE.md",
     "docs/ACTIONC_RUN.md",
     "licenses/ACTION-ROM-NOTICE.md",
@@ -67,7 +73,7 @@ class NightlyPackageTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def write_executables(self, suffix: str) -> None:
-        for name in ("actionc", "actionc-run", "actionc-emit"):
+        for name in EXECUTABLES:
             path = self.bin_dir / f"{name}{suffix}"
             path.write_bytes(f"fake {name}\n".encode())
 
@@ -112,6 +118,36 @@ class NightlyPackageTests(unittest.TestCase):
             env=environment,
         )
 
+    def test_reference_links_preserve_fragments_and_local_guides(self) -> None:
+        render = runpy.run_path(str(PACKAGER))["reference_text"]
+        root = self.root.resolve()
+        (root / "docs").mkdir()
+        source = root / "docs/ACTIONC_RUN.md"
+        for newline in ("\n", "\r\n"):
+            source.write_bytes(newline.join([
+                "[Local](../USAGE.md#options)", "[Online](../tools/script.sh#run)"
+            ]).encode())
+            self.assertEqual(
+                render(source, root, "abc123"),
+                "[Local](../USAGE.md#options)\n"
+                "[Online](https://github.com/mkur/actionc/blob/abc123/tools/script.sh#run)",
+            )
+
+    def check_offline_guide(self, read, compiler: str, runner: str) -> None:
+        guide = read("README.md").decode("utf-8")
+        self.assertIn(f"{compiler} --wait-for-key hello.act", guide)
+        self.assertIn(f"{runner} --wait-for-key hello.act", guide)
+        self.assertIn("Hello, world!", guide)
+        self.assertEqual(read("hello.act"), (REPO_ROOT / "samples/hello-world.act").read_bytes())
+        for link in re.findall(r"\]\(([^)]+)\)", guide):
+            self.assertIn(link, COMMON_FILES)
+        usage = read("USAGE.md").decode("utf-8")
+        self.assertIn("](docs/ACTIONC_RUN.md)", usage)
+        self.assertIn("https://github.com/mkur/actionc/blob/0123456789abcdef/docs/AMIGA.md", usage)
+        for edition in ("manual/actionc-manual.pdf", "manual/actionc-manual.html"):
+            self.assertIn(f"]({edition})", guide)
+            self.assertEqual(read(edition), (REPO_ROOT / edition).read_bytes())
+
     def test_linux_archive_has_exact_inventory_and_executable_modes(self) -> None:
         self.write_executables("")
         result = self.run_packager("x86_64-unknown-linux-musl")
@@ -123,13 +159,13 @@ class NightlyPackageTests(unittest.TestCase):
         with tarfile.open(archive, "r:gz") as package:
             files = {member.name: member for member in package if member.isfile()}
             expected = {f"{root}/{name}" for name in COMMON_FILES}
-            expected.update(
-                f"{root}/{name}"
-                for name in ("actionc", "actionc-run", "actionc-emit")
-            )
+            expected.update(f"{root}/{name}" for name in EXECUTABLES)
             self.assertEqual(set(files), expected)
             self.assertEqual(stat.S_IMODE(files[f"{root}/actionc"].mode), 0o755)
             self.assertEqual(stat.S_IMODE(files[f"{root}/README.md"].mode), 0o644)
+            self.check_offline_guide(
+                lambda name: package.extractfile(f"{root}/{name}").read(), "./actionc", "./actionc-run"
+            )
             build_info = package.extractfile(files[f"{root}/BUILD-INFO.txt"]).read().decode()
             mydos_notice = package.extractfile(
                 files[f"{root}/licenses/MYDOS-NOTICE.md"]
@@ -168,10 +204,11 @@ class NightlyPackageTests(unittest.TestCase):
         with zipfile.ZipFile(archive) as package:
             files = set(package.namelist())
             expected = {f"{root}/{name}" for name in COMMON_FILES}
-            expected.update(
-                f"{root}/{name}.exe" for name in ("actionc", "actionc-run", "actionc-emit")
-            )
+            expected.update(f"{root}/{name}.exe" for name in EXECUTABLES)
             self.assertEqual(files, expected)
+            self.check_offline_guide(
+                lambda name: package.read(f"{root}/{name}"), r".\actionc.exe", r".\actionc-run.exe"
+            )
             mode = package.getinfo(f"{root}/actionc.exe").external_attr >> 16
             self.assertEqual(stat.S_IMODE(mode), 0o755)
             readme_mode = package.getinfo(f"{root}/README.md").external_attr >> 16

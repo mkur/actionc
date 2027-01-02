@@ -1,90 +1,133 @@
 ; Atari OS Central Input/Output. Return failures to the caller for local handling.
 MODULE ATARI.CIO
-USE SYS
 USE ATARI.CIO.DRIVER
+USE ATARI.CIO.DRIVER.INPUT
+USE ATARI.CIO.DRIVER.OUTPUT
+USE RESULTS.TYPES AS RT
 
-PUBLIC TYPE Result=VARIANT [
-  OK
-  ERROR [BYTE status]
+; Status bytes with bit 7 set are failures. Unnamed device codes keep their value.
+PUBLIC TYPE IOError=ENUM [
+  BREAK_ABORT=$80
+  ALREADY_OPEN=$81
+  UNKNOWN_DEVICE=$82
+  CHANNEL_WRITE_ONLY=$83
+  INVALID_COMMAND=$84
+  NOT_OPEN=$85
+  INVALID_CHANNEL=$86
+  CHANNEL_READ_ONLY=$87
+  END_OF_FILE=$88
+  TRUNCATED_RECORD=$89
+  TIMEOUT=$8A
+  DEVICE_NAK=$8B
+  FRAMING_ERROR=$8C
+  CURSOR_OUT_OF_RANGE=$8D
+  OVERRUN=$8E
+  CHECKSUM_ERROR=$8F
+  DEVICE_ERROR=$90
+  INVALID_SCREEN_MODE=$91
+  UNSUPPORTED_FUNCTION=$92
+  NO_SCREEN_MEMORY=$93
+
+  INVALID_DRIVE=$A0
+  TOO_MANY_OPEN_FILES=$A1
+  DISK_FULL=$A2
+  DISK_IO_ERROR=$A3
+  FILE_NUMBER_MISMATCH=$A4
+  INVALID_FILENAME=$A5
+  INVALID_POINT_LENGTH=$A6
+  FILE_LOCKED=$A7
+  INVALID_DISK_COMMAND=$A8
+  DIRECTORY_FULL=$A9
+  FILE_NOT_FOUND=$AA
+  INVALID_POINT=$AB
 ]
 
-PUBLIC TYPE ReadResult=VARIANT [
-  DATA [CARD count]
-  END_OF_FILE [CARD count]
-  ERROR [BYTE status]
-]
-
-; An exact read can run out of bytes or fail at the device.
-PUBLIC TYPE ReadError=VARIANT [
-  END_OF_FILE
-  ERROR [BYTE status]
-]
-
-PUBLIC TYPE ReadStatus=VARIANT [
-  OK
-  ERROR [ReadError reason]
-]
-
-PUBLIC TYPE ReadValue<T>=VARIANT [
-  OK [T value]
-  ERROR [ReadError reason]
-]
-
-PUBLIC TYPE Reader=[
-  BYTE channel
-  BYTE POINTER buffer,next,limit
-  CARD capacity
-  BYTE atEnd
-  ReadError error
-  BYTE single
-]
+PUBLIC TYPE Result=RT.Status<IOError>
+PUBLIC TYPE Value<T>=RT.Result<T,IOError>
+PUBLIC TYPE Block=[CARD count BYTE atEnd]
+PUBLIC TYPE BlockResult=Value<Block>
 
 PUBLIC CONST BYTE READ_ONLY=4, WRITE_ONLY=8
 CONST BYTE OPEN_FILE=3, GET_BYTES=7, PUT_BYTES=11, CLOSE_FILE=12
-CONST BYTE ALREADY_OPEN=129, INVALID_CHANNEL=134, EOF_STATUS=136
 
-PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
-  BYTE ARRAY name(256)
+; Open and XIO consume the copy during the call. Keep the counted string intact.
+CARD FUNC Specification(STRING spec)
+  OWN BYTE ARRAY name(256)
   BYTE i
-  IF channel>7 THEN RETURN(Result.ERROR(INVALID_CHANNEL)) FI
-  LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
-  IF block^.handler#$FF THEN RETURN(Result.ERROR(ALREADY_OPEN)) FI
-
-  ; CIO expects an ATASCII EOL after the file name. Leave path unchanged.
   i=0
-  WHILE i<path(0) DO
-    name(i)=path(i+1)
+  WHILE i<spec(0) DO
+    name(i)=spec(i+1)
     i==+1
   OD
   name(i)=$9B
-  block^.buffer=CARD(@name(0))
+RETURN(CARD(@name(0)))
+
+PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
+  IF block^.handler#$FF THEN RETURN(.ERROR(.ALREADY_OPEN)) FI
+
+  block^.buffer=Specification(path)
   block^.length=0
   block^.mode=mode
   block^.aux=aux
   LET status=DRIVER.Execute(channel,OPEN_FILE)
-  IF status>=128 THEN RETURN(Result.ERROR(status)) FI
-RETURN(Result.OK)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK)
+
+; Special commands that take an EOL-terminated input specification.
+PUBLIC Result FUNC XIO(BYTE channel,command,aux1,aux2 STRING spec)
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  IF command<$0E THEN RETURN(.ERROR(.INVALID_COMMAND)) FI
+  LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
+  block^.buffer=Specification(spec)
+  block^.length=0
+  block^.mode=aux1
+  block^.aux=aux2
+  LET status=DRIVER.Execute(channel,command)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK)
+
+PUBLIC Value<CHAR> FUNC GetD(BYTE channel)
+  CHAR ch
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  LET status=INPUT.Receive(channel,@ch)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK(ch))
+
+PUBLIC Result FUNC PutD(BYTE channel CHAR ch)
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  LET status=OUTPUT.Send(channel,ch)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK)
 
 ; Binary transfers use a byte count. A zero IOCB length would ask CIO to
 ; transfer one character through A, so handle empty requests here.
-PUBLIC ReadResult FUNC BGet(BYTE channel BYTE POINTER buffer CARD size)
-  IF channel>7 THEN RETURN(ReadResult.ERROR(INVALID_CHANNEL)) FI
-  IF size=0 THEN RETURN(ReadResult.DATA(0)) FI
-
-  LET status=Transfer(channel,GET_BYTES,buffer,size)
-  ; EOF may accompany a partial final block.
-  LET count=DRIVER.iocb(channel).length
-  IF status=EOF_STATUS THEN RETURN(ReadResult.END_OF_FILE(count)) FI
-  IF status>=128 THEN RETURN(ReadResult.ERROR(status)) FI
-RETURN(ReadResult.DATA(count))
+PUBLIC BlockResult FUNC BGet(BYTE channel BYTE POINTER buffer CARD size)
+  Block part
+  BYTE status
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  part.count=0
+  part.atEnd=0
+  IF size<>0 THEN
+    ; A final transfer may still deliver bytes. Snapshot the length before reuse.
+    status=Transfer(channel,GET_BYTES,buffer,size)
+    part.count=DRIVER.iocb(channel).length
+    IF status=BYTE(IOError.END_OF_FILE) THEN
+      part.atEnd=1
+    ELSEIF status>=128 THEN
+      RETURN(.ERROR(IOError(status)))
+    FI
+  FI
+RETURN(.OK(part))
 
 PUBLIC Result FUNC BPut(BYTE channel BYTE POINTER buffer CARD size)
-  IF channel>7 THEN RETURN(Result.ERROR(INVALID_CHANNEL)) FI
-  IF size=0 THEN RETURN(Result.OK) FI
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  IF size=0 THEN RETURN(.OK) FI
 
   LET status=Transfer(channel,PUT_BYTES,buffer,size)
-  IF status>=128 THEN RETURN(Result.ERROR(status)) FI
-RETURN(Result.OK)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK)
 
 BYTE FUNC Transfer(BYTE channel,command BYTE POINTER buffer CARD size)
   LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
@@ -92,124 +135,10 @@ BYTE FUNC Transfer(BYTE channel,command BYTE POINTER buffer CARD size)
   block^.length=size
 RETURN(DRIVER.Execute(channel,command))
 
-; Keep the original ReadBlock spelling for existing callers.
-PUBLIC ReadResult FUNC ReadBlock(BYTE channel BYTE POINTER buffer CARD size)
-RETURN(BGet(channel,buffer,size))
-
 PUBLIC Result FUNC Close(BYTE channel)
-  IF channel>7 THEN RETURN(Result.ERROR(INVALID_CHANNEL)) FI
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
   LET status=DRIVER.Execute(channel,CLOSE_FILE)
-  IF status>=128 THEN RETURN(Result.ERROR(status)) FI
-RETURN(Result.OK)
-
-; Attach to an open channel. Keep the buffer alive until the last read.
-; A capacity of zero selects single-byte reads with no external buffer.
-PUBLIC PROC InitReader(Reader POINTER input BYTE channel BYTE POINTER buffer CARD capacity)
-  IF capacity=0 THEN
-    buffer=@input^.single
-    capacity=1
-  FI
-
-  input^.channel=channel
-  input^.buffer=buffer
-  input^.capacity=capacity
-  input^.next=buffer
-  input^.limit=buffer
-  input^.atEnd=0
-  input^.error=ReadError.END_OF_FILE
-RETURN
-
-; EOF can accompany a final block. Consume its bytes before reporting EOF.
-CARD FUNC Refill(Reader POINTER input)
-  CARD count
-  IF input^.atEnd THEN RETURN(0) FI
-
-  LET start=input^.buffer
-  CASE BGet(input^.channel,start,input^.capacity) OF
-    WHEN ReadResult.DATA(n) THEN
-      count=n
-
-    WHEN ReadResult.END_OF_FILE(n) THEN
-      count=n
-      input^.atEnd=1
-
-    WHEN ReadResult.ERROR(status) THEN
-      input^.error=ReadError.ERROR(status)
-      input^.atEnd=1
-      RETURN(0)
-  ESAC
-
-  input^.next=start
-  input^.limit=start+count
-RETURN(count)
-
-; ReadByte, ReadBytes and SkipBytes return 1 on success. On 0 inspect
-; the reader's error. A failed operation may have consumed a prefix.
-PUBLIC BYTE FUNC ReadByte(Reader POINTER input BYTE POINTER dest)
-  BYTE POINTER src
-  src=input^.next
-  IF src=input^.limit THEN
-    IF Refill(input)=0 THEN RETURN(0) FI
-    src=input^.next
-  FI
-
-  dest^=src^
-  input^.next=src+1
-RETURN(1)
-
-PUBLIC BYTE FUNC ReadBytes(Reader POINTER input BYTE POINTER dest CARD count)
-  CARD take
-  BYTE POINTER src
-
-  WHILE count>0 DO
-    src=input^.next
-    take=input^.limit-src
-    IF take=0 THEN
-      take=Refill(input)
-      IF take=0 THEN RETURN(0) FI
-      src=input^.next
-    FI
-
-    IF take>count THEN take=count FI
-    SYS.MoveBlock(dest,src,take)
-    input^.next=src+take
-    dest==+take
-    count==-take
-  OD
-RETURN(1)
-
-PUBLIC BYTE FUNC SkipBytes(Reader POINTER input CARD count)
-  CARD available
-  available=input^.limit-input^.next
-  WHILE count>available DO
-    count==-available
-    input^.next=input^.limit
-    available=Refill(input)
-    IF available=0 THEN RETURN(0) FI
-  OD
-
-  input^.next==+count
-RETURN(1)
-
-; Snapshot the reason immediately. A short exact read preserves the copied
-; prefix and leaves the reader at the point where it stopped.
-PUBLIC ReadValue<BYTE> FUNC NextByte(Reader POINTER input)
-  BYTE value
-  IF ReadByte(input,@value)=0 THEN
-    RETURN(ReadValue<BYTE>.ERROR(input^.error))
-  FI
-RETURN(ReadValue<BYTE>.OK(value))
-
-PUBLIC ReadStatus FUNC ReadExact(Reader POINTER input BYTE POINTER dest CARD count)
-  IF ReadBytes(input,dest,count)=0 THEN
-    RETURN(ReadStatus.ERROR(input^.error))
-  FI
-RETURN(ReadStatus.OK)
-
-PUBLIC ReadStatus FUNC SkipExact(Reader POINTER input CARD count)
-  IF SkipBytes(input,count)=0 THEN
-    RETURN(ReadStatus.ERROR(input^.error))
-  FI
-RETURN(ReadStatus.OK)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK)
 
 ENDMODULE

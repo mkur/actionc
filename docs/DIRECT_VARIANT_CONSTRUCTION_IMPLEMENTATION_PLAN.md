@@ -46,7 +46,7 @@ Preserve the checks for zero at declaration and for invalid tag zero.
 
 Update the [game VM assertions](../tools/vm-runtime-tests/tests/mr_robot.rs)
 and [replay checks](../tools/mr-robot/replay.py) to compare every motion tag
-and only the active `Jumping` phase or `Transport` countdown. At frame 116
+and only the active `Jumping` phase or `Teleporting` countdown. At frame 116
 require `Walking` regardless of the previous countdown. Keep the raw reader,
 all earlier frame checks and the [PAL checks](../tools/mr-robot/pal.py).
 Leave game sources unchanged.
@@ -222,7 +222,7 @@ Require the eight assignments to stop triggering a second linked build.
 Attribute any remaining trials to their actual inputs. Report the gap to
 250–500 lines/s separately from this decision. Inspect the four empty
 states for a tag store alone and the four populated states for the active
-payload followed by the tag. Check `Jump`, `Travel` and `Fall` for changes
+payload followed by the tag. Check `Jump`, `Teleport` and `Fall` for changes
 in register reuse.
 
 Run the [practice VM, route checks and both 22-room PAL progressions](../samples/mr-robot/README.md#build-and-test).

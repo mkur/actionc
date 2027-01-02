@@ -103,6 +103,8 @@ pub(super) fn assign(
 
 pub(in crate::mir6502) struct Schedule<'a> {
     pub program: &'a mut MirProgram,
+    pub inline_observed: bool,
+    pub reservations: &'a mut crate::mir6502::materialize::SpillReservations,
     #[cfg(test)]
     pub provisional: Vec<(usize, MirFrame)>,
     pub published: &'a mut crate::mir6502::selection::interface::compiled::Published,
@@ -496,14 +498,26 @@ pub(super) fn walk(
                 choose(id, direct, &mut facts, &mut planned)
             }
         };
-        if let Some((index,candidate))=choice {
-            if let Some(s)=&mut schedule {
-                s.program.routines[index].frame.clone_from(&candidate.frame);
-            }
+        let placed = choice.is_some();
+        if let Some((index, candidate)) = choice {
             proposal.get_or_insert_with(|| input.clone()).routines[index] = candidate;
         }
-        if let Some(s)=&mut schedule {
-            let index=indices.as_ref().unwrap()[&id];
+        if let Some(s) = &mut schedule {
+            let index = indices.as_ref().unwrap()[&id];
+            // A routine can decline ZP placement and still have a private
+            // unused argument. Bind the same frame for lowering and replay.
+            let omitted = if s.inline_observed {
+                0
+            } else {
+                unused::elide(input, index, || &addresses, &mut proposal)
+            };
+            if placed || omitted != 0 {
+                let expected = &proposal.as_ref().unwrap().routines[index].frame;
+                s.program.routines[index].frame.clone_from(expected);
+            }
+            if omitted != 0 {
+                trace.count("scheduled_unused_captures", omitted);
+            }
             trace.count("callee_first_bindings",1);
             let frame = &s.program.routines[index].frame;
             let installed = frame.parameter_homes.is_some() || frame.local_homes.is_some();
@@ -535,23 +549,21 @@ pub(super) fn walk(
                 trace.count("scheduled_unmatched_calls", unresolved);
             }
             let r = &s.program.routines[index];
-            let remaining_spills = s.published.queue(s.program, index, trace);
+            let spills = s.published.queue(s.program, index, trace);
             let bytes = planned.entry(id).or_default();
             // The scheduled body has real scratch locations and a finalized
             // capture. Add those to inherited bytes, never subtract from a
             // subtree where a descendant might need the same lane.
             bytes.extend(r.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
             bytes.extend(zero_page::scratch_bytes(r));
-            // Only branch-exclusive slots can leave this body's spill budget.
-            // Descendants and assigned scratch above keep their own reservations.
-            let scratch = super::super::materialize::spill_reservations(
-                &r.frame, pool.scratch.as_deref().unwrap_or_default(), remaining_spills,
+            s.reservations.reserve(
+                r, pool.scratch.as_deref().unwrap_or_default(), spills.local, bytes,
             );
-            bytes.extend(scratch);
             if installed {
                 trace.event("cross-call-planned-subtree", || serde_json::json!({
                     "routine": r.name, "routine_id": id.0, "resident_bytes": bytes,
-                    "provisional_spills": r.frame.spills.len(), "remaining_spills": remaining_spills,
+                    "provisional_spills": r.frame.spills.len(),
+                    "frame_spills": spills.frame, "remaining_spills": spills.local,
                     "replacement_scratch": zero_page::scratch_bytes(r).collect::<Vec<_>>(),
                 }));
             }

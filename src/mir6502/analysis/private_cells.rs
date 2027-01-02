@@ -153,7 +153,7 @@ pub(in crate::mir6502) fn frame_exposed_in_data(program: &MirProgram, routine: R
     };
     program.statics.iter().any(|s| image(&s.image))
         || program.globals.iter().any(|g| match &g.init {
-            Some(MirGlobalInit::Bytes { image: data, .. }) => image(data),
+            Some(MirGlobalInit::Placed { image: data, .. } | MirGlobalInit::Bytes { image: data, .. }) => image(data),
             Some(MirGlobalInit::Descriptor { backing, .. }) => image(&backing.image),
             _ => false,
         })

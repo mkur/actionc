@@ -6,7 +6,25 @@ use actionc::semantic::{SemanticOptions, analyze_compilation_with_options};
 // Seed, three output bytes and two callback counts.
 type PathCheck = (u8, [u8; 3], [u8; 2]);
 
-fn run_pair(source: &str, goal: OptimizationGoal, label: &str, paths: &[PathCheck]) {
+fn execute_reader(program: &CompiledProgram, seed: u8, len: u16) -> (Vec<u8>, u64) {
+    let vm = cio_device::run("reader", program, 1, |vm, _| match seed {
+        0 => cio_device::block(vm, 1, &[], 0x88),
+        134 => cio_device::block(vm, 1, &[], 134),
+        byte => cio_device::block(vm, 1, &[byte], 1),
+    });
+    let bytes = (0x600..0x600 + len)
+        .map(|p| vm.bus().ram().read(p))
+        .collect();
+    (bytes, vm.cpu().cycles())
+}
+
+fn run_pair(
+    source: &str,
+    goal: OptimizationGoal,
+    label: &str,
+    paths: &[PathCheck],
+    run: fn(&CompiledProgram, u8, u16) -> (Vec<u8>, u64),
+) {
     let newline = if goal == OptimizationGoal::Size {
         "\r\n"
     } else {
@@ -20,7 +38,7 @@ fn run_pair(source: &str, goal: OptimizationGoal, label: &str, paths: &[PathChec
     let checked = support::Source::new(&instrumented.replace('\n', newline));
     let check = build(&checked.0, goal);
     for &(seed, out, counts) in paths {
-        let bytes = execute(&check, seed, 5).0;
+        let bytes = run(&check, seed, 5).0;
         assert_eq!(&bytes[..3], out, "{label} {goal:?} {seed}");
         assert_eq!(&bytes[3..], counts, "{label} {goal:?} {seed}");
     }
@@ -29,7 +47,7 @@ fn run_pair(source: &str, goal: OptimizationGoal, label: &str, paths: &[PathChec
     let cycles = paths
         .iter()
         .map(|&(seed, out, _)| {
-            let (bytes, cycles) = execute(&timed, seed, 3);
+            let (bytes, cycles) = run(&timed, seed, 3);
             assert_eq!(bytes, out, "{label} {goal:?} {seed}");
             cycles
         })
@@ -81,10 +99,14 @@ fn report(program: &CompiledProgram, goal: OptimizationGoal, label: &str, cycles
         | "two widths" => 1,
         _ => 0,
     };
-    assert_eq!(jumps, expected, "{label} {goal:?}");
-    // These fixtures only exceed four ABI bytes when a dynamic callback
-    // remains alongside the aggregate result and input pointers.
-    assert_eq!(uses_sargs(program), expected == 1, "{label} {goal:?}");
+    // The syntax comparisons also use aggregate callbacks and the CIO ABI.
+    // Report their actual costs separately from the scalar callback controls.
+    if !label.starts_with("score-") && !label.starts_with("reader-") {
+        assert_eq!(jumps, expected, "{label} {goal:?}");
+        // These fixtures only exceed four ABI bytes when a dynamic callback
+        // remains alongside the aggregate result and input pointers.
+        assert_eq!(uses_sargs(program), expected == 1, "{label} {goal:?}");
+    }
     eprintln!(
         "{goal:?} {label}: xex={} code={code} private={private} indirect={jumps} cycles={cycles:?}",
         program.object_bytes().len()
@@ -105,6 +127,7 @@ fn compare(name: &str, goal: OptimizationGoal, variants: &[&str], paths: &[PathC
             goal,
             &format!("{name} {expr}"),
             paths,
+            execute,
         );
     }
 }
@@ -113,6 +136,16 @@ fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("../../fixtures/runtime/option-result/{name}.act"))
         .unwrap()
         .replace("\r\n", "\n")
+}
+
+fn specializations(source: &str) -> (usize, usize) {
+    let file = support::Source::new(source);
+    let loaded = load_compilation(&file.0, &ModuleLoadOptions::default()).unwrap();
+    let model = analyze_compilation_with_options(&loaded, SemanticOptions::modern()).unwrap();
+    (
+        model.generics.instances.len(),
+        model.generics.checked_bodies,
+    )
 }
 
 fn reuse(goal: OptimizationGoal) {
@@ -127,11 +160,8 @@ fn reuse(goal: OptimizationGoal) {
         ("two widths", wide, 2, [2, 1]),
     ] {
         // This driver only instantiates Map. Count instances before inlining.
-        let file = support::Source::new(&source);
-        let loaded = load_compilation(&file.0, &ModuleLoadOptions::default()).unwrap();
-        let model = analyze_compilation_with_options(&loaded, SemanticOptions::modern()).unwrap();
-        assert_eq!(model.generics.checked_bodies, bodies);
-        run_pair(&source, goal, name, &[(7, [8, 8, 8], counts)]);
+        assert_eq!(specializations(&source).1, bodies);
+        run_pair(&source, goal, name, &[(7, [8, 8, 8], counts)], execute);
     }
 }
 
@@ -175,5 +205,48 @@ fn comparisons() {
             &[(7, [1, 7, 0], [0, 0]), (134, [0, 134, 1], [1, 0])],
         );
         reuse(goal);
+    }
+}
+
+#[atari_test::case]
+fn score_and_reader_syntax() {
+    for name in ["score", "reader"] {
+        let baseline = specializations(&fixture(&format!("{name}-explicit")));
+        assert_eq!(
+            specializations(&fixture(&format!("{name}-modern"))),
+            baseline
+        );
+        eprintln!("{name}: types={} routine bodies={}", baseline.0, baseline.1);
+    }
+    for goal in GOALS {
+        for suffix in ["explicit", "modern"] {
+            let score = format!("score-{suffix}");
+            let reader = format!("reader-{suffix}");
+            run_pair(
+                &fixture(&score),
+                goal,
+                &score,
+                &[
+                    (7, [1, 188, 2], [1, 1]),
+                    (0, [1, 0, 0], [1, 1]),
+                    (10, [2, 0, 0], [1, 1]),
+                    (42, [3, 42, 0], [1, 0]),
+                ],
+                execute,
+            );
+            run_pair(
+                &fixture(&reader),
+                goal,
+                &reader,
+                &[
+                    (b'7', [1, 188, 2], [1, 1]),
+                    (b'0', [1, 0, 0], [1, 1]),
+                    (b'A', [2, 0, 0], [1, 1]),
+                    (0, [3, 0, 0], [1, 0]),
+                    (134, [4, 134, 0], [1, 0]),
+                ],
+                execute_reader,
+            );
+        }
     }
 }

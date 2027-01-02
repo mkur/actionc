@@ -61,6 +61,7 @@ fn public_executables_report_the_package_version() {
         ("actionc", env!("CARGO_BIN_EXE_actionc")),
         ("actionc-run", env!("CARGO_BIN_EXE_actionc-run")),
         ("actionc-emit", env!("CARGO_BIN_EXE_actionc-emit")),
+        ("actionc-65816", env!("CARGO_BIN_EXE_actionc-65816")),
     ] {
         assert_version(name, path, "--version");
         assert_version(name, path, "-V");

@@ -696,6 +696,7 @@ fn run_request(
     sargs::inventory(&selected.program, trace);
     if let Some(tx) = &trace.transaction { tx.work.borrow().finish(&selected.program, trace); }
     trace.select_final_artifact(selected.trace_snapshot);
+    selected.output.validate_load_ranges().map_err(|message| vec![MirDiagnostic::routine("load ranges", message)])?;
     Ok(selected.output)
 }
 
@@ -884,8 +885,12 @@ fn finalize_owned_image(
     let mir = owner.into_program();
     let (emission, pending) = if trace.planned {
         let relocations = emitter.checked_relocations().map_err(emit::patch_errors)?;
-        (crate::codegen::FinalizedEmission { bytes: Vec::new(), relocations },
-            Some(std::sync::Arc::new(emitter)))
+        let emission = crate::codegen::FinalizedEmission {
+            additional: emitter.take_ranges(),
+            bytes: Vec::new(),
+            relocations,
+        };
+        (emission, Some(std::sync::Arc::new(emitter)))
     } else {
         (emitter.finish_with_relocations().map_err(emit::patch_errors)?, None)
     };
@@ -1008,6 +1013,7 @@ fn codegen_output(
         proof_attempts: proof_attempts.clone(),
     };
     let mut output = crate::codegen::CodegenOutput {
+        additional: emission.additional,
         bytes: emission.bytes,
         origin,
         run_address,

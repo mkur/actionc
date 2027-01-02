@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 
-EXECUTABLES = ("actionc", "actionc-run", "actionc-emit")
+EXECUTABLES = ("actionc", "actionc-run", "actionc-emit", "actionc-65816")
 
 
 class SmokeError(Exception):

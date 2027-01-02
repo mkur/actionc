@@ -75,7 +75,7 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn open_variant_constructors(
+    pub(super) fn open_local_names(
         &mut self,
         parent: ScopeId,
         syntax_id: LexicalBlockSyntaxId,
@@ -90,38 +90,58 @@ impl Analyzer {
             self.diagnostics.push(Diagnostic::new(span, "local USE ALL FROM is only allowed inside routines"));
             return None;
         };
-        let resolution = resolve_semantic_name(&self.symbols, &self.modules, parent, target);
-        let variant = match resolution {
-            SemanticNameResolution::Symbol(owner) => self.variants.types.get(&owner).cloned(),
-            _ => None,
-        };
-        let Some(variant) = variant else {
-            self.diagnostics.push(Diagnostic::new(span,
-                format!("local USE ALL FROM requires a visible VARIANT type; `{target}` is not one")));
-            return None;
-        };
-        let mut opened = HashMap::new();
-        let initial_errors = self.diagnostics.len();
         let module = module_for_scope(&self.symbols, parent);
-        for constructor in &variant.constructors {
-            let previous = self.opened_variant_constructor(parent, &constructor.name);
-            let alias = module
-                .and_then(|id| self.modules.get(id.0 as usize))
-                .and_then(|module| module.module_alias(&constructor.name));
-            if previous.is_some_and(|id| id != constructor.id)
-                || self.symbols.lookup(parent, &constructor.name).is_some()
-                || alias.is_some()
-            {
-                self.diagnostics.push(Diagnostic::new(span,
-                    format!("local USE ALL FROM collision: `{}` already denotes another visible name; use qualified constructors", constructor.name)));
-            }
-            opened.insert(normalize_name(&constructor.name), constructor.id);
-        }
-        if self.diagnostics.len() != initial_errors {
-            return None;
-        }
+        let imported = target.simple_name()
+            .filter(|name| self.symbols.lookup(parent, name).is_none())
+            .and_then(|name| self.modules[module?.0 as usize].module_alias(name));
         let scope = self.symbols.add_scope(ScopeKind::LexicalBlock, Some(parent));
-        self.variants.opened.insert(scope, opened);
+        if let (Some(owner), Some(id)) = (module, imported) {
+            let owner = &self.modules[owner.0 as usize];
+            for &symbol in self.modules[id.0 as usize].public_symbols.values() {
+                let name = &self.symbols.symbols[symbol.0].name;
+                if self.symbols.lookup(parent, name).is_some_and(|other| other != symbol)
+                    || self.opened_variant_constructor(parent, name).is_some()
+                    || owner.module_alias(name).is_some()
+                {
+                    self.diagnostics.push(Diagnostic::new(span,
+                        format!("local USE ALL FROM collision for `{name}`; use a qualified name")));
+                    continue;
+                }
+                self.symbols.bind_alias(scope, name.clone(), symbol)
+                    .expect("public names in one module are unique");
+            }
+        } else {
+            let resolution = resolve_semantic_name(&self.symbols, &self.modules, parent, target);
+            let variant = match resolution {
+                SemanticNameResolution::Symbol(owner) => self.variant_owner(owner).and_then(|id| self.variants.types.get(&id)).cloned(),
+                _ => None,
+            };
+            let Some(variant) = variant else {
+                self.diagnostics.push(Diagnostic::new(span,
+                    format!("local USE ALL FROM requires a visible VARIANT type or module alias; `{target}` is not one")));
+                return None;
+            };
+            let mut opened = HashMap::new();
+            let initial_errors = self.diagnostics.len();
+            for constructor in &variant.constructors {
+                let previous = self.opened_variant_constructor(parent, &constructor.name);
+                let alias = module
+                    .and_then(|id| self.modules.get(id.0 as usize))
+                    .and_then(|module| module.module_alias(&constructor.name));
+                if previous.is_some_and(|id| id != constructor.id)
+                    || self.symbols.lookup(parent, &constructor.name).is_some()
+                    || alias.is_some()
+                {
+                    self.diagnostics.push(Diagnostic::new(span,
+                        format!("local USE ALL FROM collision: `{}` already denotes another visible name; use qualified constructors", constructor.name)));
+                }
+                opened.insert(normalize_name(&constructor.name), constructor.id);
+            }
+            if self.diagnostics.len() != initial_errors {
+                return None;
+            }
+            self.variants.opened.insert(scope, opened);
+        }
         self.active_lexical_path.push(syntax_id.0);
         self.lexical_blocks.push(SemanticLexicalBlock {
             syntax_id, scope, parent, routine, module: self.active_module,
@@ -325,10 +345,13 @@ impl Analyzer {
             _ => (expression, None),
         };
         if let Some(variant) = self.variant_for_type(ty).cloned() {
-            let constructor = self
-                .variant_constructor_head(scope, head)
-                .filter(|(owner, _)| Some(*owner) == variant.identity.symbol)
-                .and_then(|(_, name)| {
+            let selected = match &head.kind {
+                ExprKind::ContextualMember(name) => Some(name.clone()),
+                _ => self.variant_constructor_head(scope, head)
+                    .filter(|(owner, _)| Some(*owner) == variant.identity.symbol)
+                    .map(|(_, name)| name),
+            };
+            let constructor = selected.and_then(|name| {
                     variant
                         .constructors
                         .iter()
@@ -337,8 +360,12 @@ impl Analyzer {
                 });
             let Some(constructor) = constructor else {
                 self.diagnostics.push(Diagnostic::new(
-                    expression.span,
-                    "variant pattern must name a constructor of the exact selector type",
+                    head.span,
+                    match &head.kind {
+                        ExprKind::ContextualMember(name) =>
+                            format!("unknown constructor `.{name}` for {}", variant.identity.name),
+                        _ => "variant pattern must name a constructor of the exact selector type".into(),
+                    },
                 ));
                 return Pattern::Wild;
             };
@@ -371,7 +398,7 @@ impl Analyzer {
         // arbitrary source computations. Bare names are always fresh binders.
         fn literal(expr: &Expr) -> bool {
             match &expr.kind {
-                ExprKind::Number(_) | ExprKind::Char(_) | ExprKind::Field { .. } => true,
+                ExprKind::Number(_) | ExprKind::Char(_) | ExprKind::Field { .. } | ExprKind::ContextualMember(_) => true,
                 ExprKind::Unary {
                     op: UnaryOp::Neg | UnaryOp::Plus,
                     expr,
@@ -535,6 +562,14 @@ impl Analyzer {
             .get(&ty.as_aggregate_identity()?.symbol?)
     }
 
+    fn variant_owner(&self, id: SymbolId) -> Option<SymbolId> {
+        if self.symbols.symbols[id.0].class != SymbolClass::Type { return None; }
+        if let Some(ty) = self.generics.bindings.get(&id) {
+            return self.variant_for_type(ty)?.identity.symbol;
+        }
+        self.variants.types.contains_key(&id).then_some(id)
+    }
+
     pub(super) fn variant_type_for_expr(
         &mut self,
         scope: ScopeId,
@@ -553,9 +588,7 @@ impl Analyzer {
         else {
             return None;
         };
-        (self.symbols.symbols[id.0].class == SymbolClass::Type
-            && self.variants.types.contains_key(&id))
-        .then_some(id)
+        self.variant_owner(id)
     }
 
     pub(super) fn variant_constructor_head(
@@ -612,8 +645,16 @@ impl Analyzer {
         let mut values = Vec::new();
         for (arg, field) in args.unwrap_or(&[]).iter().zip(&constructor.fields) {
             let expected = self.fields[field.0].ty.clone();
-            self.validate_assignment_value_type(scope, &expected, arg);
-            values.push(self.lower_expr_for_expected_type(scope, arg, Some(&expected)));
+            let before = self.diagnostics.len();
+            let value = self.lower_expr_for_expected_type(scope, arg, Some(&expected));
+            if value.ty.is_error() && self.diagnostics.len() == before {
+                self.diagnostics.push(Diagnostic::new(
+                    arg.span,
+                    format!("expected a value for the payload of `{name}`"),
+                ));
+            }
+            self.validate_typed_assignment(scope, &expected, arg, &value);
+            values.push(value);
         }
         self.variants
             .expressions

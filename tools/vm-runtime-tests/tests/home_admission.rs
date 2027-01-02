@@ -250,23 +250,37 @@ fn check_lipsum_at_origin(program: &actionc::nir::NirProgram, stock_display: boo
 }
 
 #[atari_test::case]
-fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
+fn plasma_matches_runtime_setup_and_updates_only_the_selected_display_list() {
     use actionc::codegen::CodegenSymbolScope;
 
-    let source = root().join("samples/demoscene/plasma.act");
-    let loaded = actionc::includes::load_compilation(&source, &Default::default()).unwrap();
-    let model = actionc::semantic::analyze_compilation_with_options(
-        &loaded,
-        actionc::semantic::SemanticOptions::modern(),
-    )
-    .unwrap();
-    let program = actionc::nir::optimize_program(&actionc::nir::lower_program(
-        &actionc::semantic::ir::lower_compilation(&loaded, &model),
-    ))
-    .unwrap();
+    let program = nir(include_str!("../../../samples/demoscene/plasma.act"));
+    let setup = nir(include_str!("../../../fixtures/runtime/plasma_startup.act"));
     let name = |part: &str| format!("M_PLASMA_{part}_");
-    let startup = [("BUILDHUES", 3), ("FILLPAGE", 5), ("BUILDDLIST", 5)];
+    let check_homes = |output: &actionc::codegen::CodegenOutput, in_zp: bool| {
+        for (part, count) in [("BUILDHUES", 3), ("FILLPAGE", 5), ("BUILDDLIST", 5)] {
+            let prefix = name(part);
+            let symbols: Vec<_> = output.map.storage_symbols.iter().filter(|s| {
+                matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&prefix))
+            }).collect();
+            assert_eq!(symbols.len(), count, "{part}");
+            assert!(symbols.iter().all(|s| (s.address < 256) == in_zp), "{symbols:?}");
+        }
+    };
     for runtime in atari_test::runtimes!(Runtime) {
+        let reference = mir6502::generate_output_with_config_and_runtime(
+            &setup,
+            0x3000,
+            &Mir6502Config::optimized(),
+            runtime,
+        )
+        .unwrap();
+        check_homes(&reference, true);
+        let (mut original, profile) = support::vm_for(runtime);
+        original
+            .load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&reference))
+            .unwrap();
+        let original = machine::call(original, &mut Observe, reference.run_address, &[]);
+
         let out = mir6502::generate_output_with_config_and_runtime(
             &program,
             0x3000,
@@ -281,16 +295,6 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
                 .unwrap()
                 .address
         };
-        for (part, count) in startup {
-            let symbols: Vec<_> = out.map.storage_symbols.iter().filter(|s| {
-                matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&name(part)))
-            }).collect();
-            assert_eq!(symbols.len(), count, "{runtime:?} {part}");
-            assert!(
-                symbols.iter().all(|s| s.address < 256),
-                "{runtime:?} {symbols:?}"
-            );
-        }
         let inactive = out
             .map
             .storage_symbols
@@ -304,6 +308,17 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
             .unwrap();
+        // All six regions must be ready before the first instruction runs.
+        for (base, size) in [
+            (0x5000, 487), (0x5400, 487), (0x6000, 256),
+            (0x6100, 256), (0x6200, 256), (0x6400, 256),
+        ] {
+            assert_eq!(
+                machine::bytes(&vm, base, size),
+                machine::bytes(&original, base, size),
+                "{runtime:?} at ${base:04X}"
+            );
+        }
         let mut vm = machine::call(vm, &mut Observe, entry("INITPLASMA"), &[]);
         let mut flat_list = vec![0x70; 4];
         flat_list.extend((0..160).flat_map(|_| [0x4f, 0, 0x60]));
@@ -345,18 +360,12 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
         }
     }
 
-    // Relocation over a display list makes the patched data writes overlap
-    // the image. The home trial must roll back in that layout.
+    // The reference uses absolute views, so its code can overlap the patched
+    // store's destination at $5005. The demo's AT segments forbid this.
     let overlap = mir6502::generate_output_with_config_and_runtime(
-        &program, 0x4f80, &Mir6502Config::optimized(), Runtime::Standalone,
+        &setup, 0x4f80, &Mir6502Config::optimized(), Runtime::Standalone,
     ).unwrap();
-    for (part, count) in startup {
-        let symbols: Vec<_> = overlap.map.storage_symbols.iter().filter(|s| {
-            matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&name(part)))
-        }).collect();
-        assert_eq!(symbols.len(), count, "{part}");
-        assert!(symbols.iter().all(|s| s.address >= 256), "{symbols:?}");
-    }
+    check_homes(&overlap, false);
 }
 
 #[atari_test::case]
@@ -1182,7 +1191,7 @@ fn mixed_parameter_frames_preserve_the_indirect_store_and_live_caller_word() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn unused_direct_capture_preserves_argument_positions_and_observers() {
     use actionc::codegen::CodegenSymbolScope;
     let source = "BYTE first=$1200,last=$1201
@@ -1192,14 +1201,19 @@ fn unused_direct_capture_preserves_argument_positions_and_observers() {
         PROC Wide(CARD unused, BYTE x,y,z) first=x last=z RETURN
         PROC Main() Tail(1,2,0) Head(0,1,2) Middle(1,0,2) Wide(0,1,2,3) RETURN";
     let p = nir(source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        for homes in [false, true] {
-            let config = Mir6502Config {
-                enable_parameter_home_selection: homes,
-                ..config()
-            };
+    // Keep ordinary parameter storage even when the default allocator runs.
+    // Otherwise the ZP bindings can independently omit the unused arguments.
+    let reserved = "BYTE ARRAY reserved(80)=$A0";
+    let inline = nir(&format!("{reserved} {source}"));
+    for runtime in atari_test::runtimes!(Runtime) {
+        let off = Mir6502Config { enable_parameter_home_selection: false, ..config() };
+        let mut cases = vec![(&p, off), (&p, config())];
+        if runtime == Runtime::Standalone {
+            cases.push((&inline, Mir6502Config::optimized()));
+        }
+        for (program, config) in cases {
             let output =
-                mir6502::generate_output_with_config_and_runtime(&p, 0x3000, &config, runtime)
+                mir6502::generate_output_with_config_and_runtime(program, 0x3000, &config, runtime)
                     .unwrap();
             let (mut vm, profile) = support::vm_for(runtime);
             let image = actionc::codegen::format_load_file(&output);
@@ -1216,7 +1230,7 @@ fn unused_direct_capture_preserves_argument_positions_and_observers() {
                     .storage_symbols
                     .iter()
                     .any(|s| s.scope == scope && s.name == "unused");
-                assert_eq!(has_home, name == "Wide", "{runtime:?} homes={homes} {name}");
+                assert_eq!(has_home, name == "Wide", "{runtime:?} {name} {config:?}");
                 let entry = output
                     .routine_addresses
                     .iter()
@@ -1234,28 +1248,25 @@ fn unused_direct_capture_preserves_argument_positions_and_observers() {
 
     // The compiler lays out this first frame at the image origin. A source
     // declaration deliberately reads the high byte of its captured word.
-    let p = nir("BYTE sink=$1200,observer=$3003
+    let observed = "BYTE sink=$1200,observer=$3003
         PROC ObserveWord(BYTE x,y, CARD unused) sink=x+y RETURN
-        PROC Main() ObserveWord(1,2,$ABCD) sink=observer RETURN");
-    let config = Mir6502Config {
-        enable_parameter_home_selection: false,
-        ..config()
-    };
-    let output =
-        mir6502::generate_output_with_config_and_runtime(&p, 0x3000, &config, Runtime::ActionCart)
+        PROC Main() ObserveWord(1,2,$ABCD) sink=observer RETURN";
+    for runtime in atari_test::runtimes!(Runtime) {
+        let (p, config) = if runtime == Runtime::Standalone {
+            (nir(&format!("{reserved} {observed}")), Mir6502Config::optimized())
+        } else {
+            (nir(observed), Mir6502Config { enable_parameter_home_selection: false, ..config() })
+        };
+        let output = mir6502::generate_output_with_config_and_runtime(&p, 0x3000, &config, runtime)
             .unwrap();
-    let home = output
-        .map
-        .storage_symbols
-        .iter()
-        .find(|s| {
+        let home = output.map.storage_symbols.iter().find(|s| {
             s.scope == CodegenSymbolScope::Routine("ObserveWord".into()) && s.name == "unused"
-        })
-        .unwrap();
-    assert_eq!(home.address + 1, 0x3003);
-    let (mut vm, profile) = support::vm_for(Runtime::ActionCart);
-    vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
-        .unwrap();
-    vm = machine::call(vm, &mut Observe, output.run_address, &[]);
-    assert_eq!(vm.bus().ram().read(0x1200), 0xab);
+        }).unwrap();
+        assert_eq!(home.address + 1, 0x3003);
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+            .unwrap();
+        vm = machine::call(vm, &mut Observe, output.run_address, &[]);
+        assert_eq!(vm.bus().ram().read(0x1200), 0xab);
+    }
 }

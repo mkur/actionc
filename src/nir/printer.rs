@@ -50,6 +50,11 @@ impl NirPrinter {
                     }
                 }
             };
+            let backing = match &global.array {
+                Some(a) if a.owns_image && !a.pointer_backed => format!("{backing} placed"),
+                Some(a) if a.owns_image => format!("{backing} placed ${:04X}", a.address_initializer.map_or(0, |v| v.value)),
+                _ => backing,
+            };
             self.line(format!(
                 "global {}: {}{}{}",
                 global.name,

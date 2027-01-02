@@ -2,9 +2,9 @@ use super::offset_mem;
 use crate::mir6502::ir::{
     MirAddr, MirAddressConsumer, MirCallTarget, MirFixedZpSlot, MirFrame, MirMem,
     MirMemoryEffect, MirMemoryRegionKind, MirOp, MirPointerPair, MirProgram, MirRoutine, MirValue,
-    MirZpAllocation,
+    MirZpAllocation, RoutineId,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn reserve_pointer_scratch_slots(program: &mut MirProgram) {
     for routine in &mut program.routines {
@@ -441,7 +441,39 @@ pub(super) fn assign_scratch(frame: &mut MirFrame, source_zero_page: &[MirFixedZ
     }
 }
 
-pub(in crate::mir6502) fn spill_reservations(
+/// Only these additional bytes were advertised to callers during scheduling.
+/// An unscheduled routine has no entry. An empty mask forbids new local spills.
+#[derive(Default)]
+pub(in crate::mir6502) struct SpillReservations(BTreeMap<RoutineId, u16>);
+
+impl SpillReservations {
+    pub(in crate::mir6502) fn reserve(
+        &mut self,
+        routine: &MirRoutine,
+        source: &[MirFixedZpSlot],
+        count: usize,
+        subtree: &mut BTreeSet<u8>,
+    ) {
+        let mut mask = 0;
+        for byte in spill_reservations(&routine.frame, source, count) {
+            mask |= 1 << (byte - 0xe0);
+            subtree.insert(byte);
+        }
+        self.0.insert(routine.id, mask);
+    }
+
+    pub(super) fn available(
+        &self,
+        routine: &MirRoutine,
+        source: &[MirFixedZpSlot],
+    ) -> impl Iterator<Item = u8> + use<> {
+        let mask = self.0.get(&routine.id).copied().unwrap_or(u16::MAX);
+        free_scratch_bytes(&routine.frame, source, &[])
+            .filter(move |&byte| mask & (1 << (byte - 0xe0)) != 0)
+    }
+}
+
+pub(super) fn spill_reservations(
     frame: &MirFrame, source: &[MirFixedZpSlot], remaining_spills: usize,
 ) -> impl Iterator<Item = u8> + use<> {
     free_scratch_bytes(frame, source, &[]).take(remaining_spills)
@@ -650,15 +682,6 @@ pub(super) fn mark_zp_range(used: &mut [bool; 256], start: u8, size: u8) {
     for offset in 0..size {
         used[start.wrapping_add(offset) as usize] = true;
     }
-}
-
-pub(super) fn find_zp_range(used: &[bool; 256], start: u8, end: u8, size: u8) -> Option<u8> {
-    if size == 0 {
-        return None;
-    }
-    let last = end.checked_sub(size - 1)?;
-    (start..=last)
-        .find(|candidate| (0..size).all(|offset| !used[candidate.wrapping_add(offset) as usize]))
 }
 
 #[cfg(test)]

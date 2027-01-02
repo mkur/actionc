@@ -1,7 +1,8 @@
 ; A checked operation carries its first error until the caller handles it.
 MODULE RESULTS
+USE RESULTS.TYPES AS RT
 
-PUBLIC TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]
+PUBLIC TYPE Result<T,E>=RT.Result<T,E>
 
 PUBLIC Result<U,E> FUNC Map<T,E,U>(Result<T,E> input U FUNC POINTER apply(T item))
   LET x=input?

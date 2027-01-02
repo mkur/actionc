@@ -271,7 +271,7 @@ Add no per-site emission or placement search.
 
 Keep the two reads even for identical cells. Sharing one read needs a
 stability proof and saves no further bytes in the corrected TN loop.
-[Plasma](../samples/demoscene/plasma.act#L144) needs Y for the indirect
+[Plasma’s original page copy](../fixtures/runtime/plasma_startup.act#L44) needs Y for the indirect
 source as well. Its 26-byte trial moves the destination read past the
 source, and the 13-byte source-only change concerns loads. Defer both.
 Static destination bases in Bobs and MrRobot need a separate absolute

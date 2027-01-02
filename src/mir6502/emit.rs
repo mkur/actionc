@@ -164,7 +164,7 @@ pub(super) fn cleanup_plan(
     trace.authorize_measurement(input)?;
     let (mut forms, summary, _) = plan::link(input, View::Physical(references, false), trace, None, None)?;
     forms.checked_relocations().map_err(patch_errors)?;
-    Ok((summary, crate::codegen::load_file_len(forms.position())))
+    Ok((summary, input.program().load_file_len(forms.position())))
 }
 
 enum View<'a> {
@@ -390,6 +390,11 @@ fn emit_with_layout(
     if trace.planned {
         let (forms, summary, layout) = plan::link(input, view, trace, outline, branches)?;
         *emitter = forms;
+        if input.program().globals.iter().any(|g| matches!(g.init, Some(MirGlobalInit::Placed { .. }))) {
+            let mut ctx = MirEmitContext::with_layout(input.program(), input.origin(), layout, Default::default());
+            emit_placed_images(&mut ctx, emitter)?;
+            return Ok((summary, ctx.layout));
+        }
         return Ok((summary, layout));
     }
     let mir = input.program();
@@ -467,6 +472,7 @@ fn emit_with_layout(
             emit_routine(&mut ctx, routine, emitter);
         }
         emit_outline(&mut ctx, emitter);
+        emit_placed_images(&mut ctx, emitter)?;
         if ctx.diagnostics.is_empty() {
             Ok((ctx.summary, ctx.layout))
         } else {
@@ -1527,6 +1533,9 @@ impl MirObjectLayout {
 
     fn global_data_address(&self, mir: &MirProgram, id: SymbolId) -> Option<Absolute> {
         if let Some(global) = mir.globals.iter().find(|global| global.id == id) {
+            if let Some(MirGlobalInit::Placed { address, .. }) = &global.init {
+                return Some(Absolute::new(*address));
+            }
             let placement = self.globals.get(&id).copied()?;
             let address = placement_address(placement)?;
             let address = global
@@ -2087,6 +2096,17 @@ fn bind_data_label(
     }
 }
 
+fn emit_placed_images(ctx: &mut MirEmitContext<'_>, primary: &mut TrackedEmitter) -> Result<(), Vec<MirDiagnostic>> {
+    for global in &ctx.mir.globals {
+        if let Some(MirGlobalInit::Placed { image, address, .. }) = &global.init {
+            let mut record = TrackedEmitter::with_origin(ctx.origin);
+            emit_data_image(ctx, image, &mut record);
+            primary.attach_segment(global.name.clone(), *address, record).map_err(patch_errors)?;
+        }
+    }
+    if ctx.diagnostics.is_empty() { Ok(()) } else { Err(std::mem::take(&mut ctx.diagnostics)) }
+}
+
 fn emit_global_storage(
     ctx: &mut MirEmitContext<'_>,
     global: &super::ir::MirGlobal,
@@ -2221,6 +2241,11 @@ fn emit_data_relocation(
             emitter.emit_zeroes(kind.width());
         }
     } else {
+        emitter.record_fixed_target(target.address(), relocation.addend, match relocation.kind {
+            MirDataRelocationKind::Low8 => CodegenRelocationKind::Low8,
+            MirDataRelocationKind::High8 => CodegenRelocationKind::High8,
+            MirDataRelocationKind::Word16 => CodegenRelocationKind::Word16,
+        });
         match relocation.kind {
             MirDataRelocationKind::Low8 => emitter.emit_u8(value as u8),
             MirDataRelocationKind::High8 => emitter.emit_u8((value >> 8) as u8),
@@ -2242,6 +2267,14 @@ impl StorageInitView for MirGlobalInit {
             } => {
                 emit_data_image(ctx, image, emitter);
                 emitter.emit_zeroes(*zero_fill);
+            }
+            MirGlobalInit::Placed { address, descriptor, .. } => {
+                if *descriptor {
+                    for _ in 0..2 {
+                        emitter.record_fixed_target(*address, 0, CodegenRelocationKind::Word16);
+                        emitter.emit_u16_le(*address);
+                    }
+                }
             }
             MirGlobalInit::ZeroFill { bytes, .. } => emitter.emit_zeroes(*bytes),
             MirGlobalInit::ProgramEndWord { .. } => {
@@ -2302,6 +2335,7 @@ impl StorageInitView for MirGlobalInit {
             } => (image.bytes.len() as u16)
                 .saturating_add(*zero_fill)
                 .max(storage_size),
+            MirGlobalInit::Placed { .. } => storage_size,
             MirGlobalInit::ZeroFill { bytes, .. } => (*bytes).max(storage_size),
             MirGlobalInit::ProgramEndWord { .. } => 2.max(storage_size),
             MirGlobalInit::Descriptor {
@@ -6643,6 +6677,17 @@ fn emit_compare(
 ) {
     match dst {
         MirCondDest::Flags => {
+            if !signed
+                && let (MirValue::Def(MirDef::Reg(MirReg::X)), MirValue::PointerCell(mem)) =
+                    (left, right)
+            {
+                if let Some(mem) = ctx.layout.direct_mem(routine, mem) {
+                    emitter.emit_cpx_abs(resolved_mem_absolute(mem));
+                } else {
+                    unsupported(ctx, routine, block, "compare right source is not placed");
+                }
+                return;
+            }
             let _ = emit_compare_flags(ctx, routine, block, op, left, right, emitter);
         }
         MirCondDest::Temp(id) => {
@@ -7421,6 +7466,48 @@ mod tests {
                 0x40
             ]
         );
+    }
+
+    #[test]
+    fn direct_cpx_preserves_a_and_keeps_relocatable_operands_wide() {
+        use crate::mir6502::analysis::effects::classify_op;
+
+        let mir = MirProgram {
+            statics: vec![], globals: vec![], routines: vec![],
+            machine_blocks: vec![], runtime_helpers: vec![],
+        };
+        let mut ctx = MirEmitContext::with_layout(
+            &mir, 0x3000, MirObjectLayout::default(), MirBranchRelaxationPlan::default(),
+        );
+        let mut emitter = TrackedEmitter::with_origin(0x3000);
+        let left = MirValue::Def(MirDef::Reg(MirReg::X));
+        for address in [0x00ff, 0x0100] {
+            let right = MirValue::PointerCell(MirMem::Absolute(address));
+            let effects = classify_op(&MirOp::Compare {
+                dst: MirCondDest::Flags,
+                left: left.clone(),
+                right: right.clone(),
+                op: MirCompareOp::Ge,
+                width: MirWidth::Byte,
+                signed: false,
+            });
+            assert!(effects.reads_reg(MirReg::X));
+            assert!(!effects.may_clobber_reg_compat(MirReg::A));
+            assert!(!effects.may_clobber_reg_compat(MirReg::X));
+            let flags = effects.machine.flag_writes;
+            assert!(flags.n && flags.z && flags.c && !flags.v);
+            emit_compare(
+                &mut ctx, RoutineId(0), MirBlockId(0), &MirCondDest::Flags,
+                MirCompareOp::Ge, &left, &right, false, &mut emitter,
+            );
+        }
+        emitter.emit_cpx_abs(Absolute::output_relative(0x3010));
+        let out = emitter.finish_with_relocations().unwrap();
+        assert!(ctx.diagnostics.is_empty());
+        assert_eq!(out.bytes, [0xe4, 0xff, 0xec, 0, 1, 0xec, 0x10, 0x30]);
+        assert_eq!(out.relocations.len(), 1);
+        assert_eq!(out.relocations[0].value_offset, 6);
+        assert_eq!(out.relocations[0].kind, CodegenRelocationKind::Word16);
     }
 
     #[test]

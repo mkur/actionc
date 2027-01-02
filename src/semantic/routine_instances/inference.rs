@@ -2,6 +2,29 @@
 //! expression inversion or candidate search participate in matching.
 use super::*;
 
+// Formal names inside an alias belong to its defining scope. Follow a
+// parameter back to the application site before collecting any evidence.
+struct AliasFrame<'a> {
+    scope: ScopeId,
+    parameters: &'a [GenericParameter],
+    arguments: &'a [GenericArgument],
+    caller: Option<&'a AliasFrame<'a>>,
+}
+
+impl AliasFrame<'_> {
+    fn argument(&self, name: &QualifiedName) -> Option<&TypeRef> {
+        let name = name.simple_name()?;
+        let i = self
+            .parameters
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(name))?;
+        match &self.arguments.get(i)?.kind {
+            GenericArgumentKind::Type(ty) => Some(ty),
+            GenericArgumentKind::Constant(_) => None,
+        }
+    }
+}
+
 struct Evidence<'a> {
     facts: &'a GenericTypeFacts,
     symbols: &'a SymbolTable,
@@ -43,7 +66,16 @@ impl Evidence<'_> {
         Ok(())
     }
 
-    fn collect(&mut self, formal: &TypeRef, actual: &ValueType) -> Result<(), String> {
+    fn collect(
+        &mut self,
+        formal: &TypeRef,
+        actual: &ValueType,
+        frame: Option<&AliasFrame<'_>>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth > generics::MAX_GENERIC_DEPTH {
+            return Err("generic inference exceeds type nesting limit".into());
+        }
         let pointee;
         let actual = if formal.pointer {
             let Some(p) = actual.as_pointer() else {
@@ -55,11 +87,36 @@ impl Evidence<'_> {
             actual
         };
         match &formal.base {
-            TypeBase::Named(name) => self.bind(name, BoundArgument::Type(actual.clone()))?,
+            TypeBase::Named(name) => {
+                if let Some(frame) = frame {
+                    if let Some(arg) = frame.argument(name) {
+                        self.collect(arg, actual, frame.caller, depth + 1)?;
+                    }
+                } else {
+                    self.bind(name, BoundArgument::Type(actual.clone()))?;
+                }
+            }
             TypeBase::Applied {
                 definition,
                 arguments,
             } => {
+                let scope = frame.map_or(self.template.scope, |f| f.scope);
+                let SemanticNameResolution::Symbol(id) =
+                    resolve_semantic_name(self.symbols, self.modules, scope, definition)
+                else {
+                    return Err(format!("unknown type {definition}"));
+                };
+                if let Some(alias) = self.facts.definitions.get(&id)
+                    && let TypeDefinition::Alias(target) = &alias.declaration.definition
+                {
+                    let child = AliasFrame {
+                        scope: alias.scope,
+                        parameters: &alias.declaration.parameters,
+                        arguments,
+                        caller: frame,
+                    };
+                    return self.collect(target, actual, Some(&child), depth + 1);
+                }
                 let Some(instance) = actual
                     .as_aggregate_identity()
                     .and_then(|a| a.symbol)
@@ -67,14 +124,13 @@ impl Evidence<'_> {
                 else {
                     return Ok(());
                 };
-                if !matches!(resolve_semantic_name(self.symbols,self.modules,self.template.scope,definition),SemanticNameResolution::Symbol(id) if id==instance.definition)
-                {
+                if id != instance.definition {
                     return Err(format!("expected an instance of {definition}"));
                 }
                 for (arg, value) in arguments.iter().zip(&instance.arguments) {
                     match (&arg.kind, value) {
                         (GenericArgumentKind::Type(ty), BoundArgument::Type(v)) => {
-                            self.collect(ty, v)?
+                            self.collect(ty, v, frame, depth + 1)?
                         }
                         (
                             GenericArgumentKind::Type(TypeRef {
@@ -82,7 +138,24 @@ impl Evidence<'_> {
                                 pointer: false,
                             }),
                             BoundArgument::Constant(_),
-                        ) => self.bind(name, value.clone())?,
+                        ) => {
+                            let mut caller = frame;
+                            let mut parameter = name;
+                            while let Some(alias) = caller {
+                                let Some(TypeRef {
+                                    base: TypeBase::Named(n),
+                                    pointer: false,
+                                }) = alias.argument(parameter)
+                                else {
+                                    break;
+                                };
+                                parameter = n;
+                                caller = alias.caller;
+                            }
+                            if caller.is_none() {
+                                self.bind(parameter, value.clone())?;
+                            }
+                        }
                         _ => {} // a computed bound is checked after substitution
                     }
                 }
@@ -93,13 +166,13 @@ impl Evidence<'_> {
                 };
                 for (p, a) in formal.params.iter().zip(&actual.params) {
                     if p.storage != VarStorage::Array {
-                        self.collect(&p.ty, a)?;
+                        self.collect(&p.ty, a, frame, depth + 1)?;
                     }
                 }
                 if let (RoutineKind::Func { return_type }, Some(result)) =
                     (&formal.kind, &actual.return_type)
                 {
-                    self.collect(return_type, result)?;
+                    self.collect(return_type, result, frame, depth + 1)?;
                 }
             }
             _ => {}
@@ -145,13 +218,27 @@ impl Analyzer {
                     | ExprKind::CString(_)
                     | ExprKind::InitializerList(_)
             ) || matches!(&arg.kind, ExprKind::Unary {op: UnaryOp::Plus | UnaryOp::Neg,expr} if matches!(expr.kind,ExprKind::Number(_)))
+                || arg.contextual_member().is_some()
                 || self.is_builtin_null(scope, arg)
                 || formal.storage == VarStorage::Array
             {
                 continue;
             }
-            let actual = self.lower_expr(scope, arg);
+            let before = self.diagnostics.len();
+            let actual = if matches!(formal.ty.base, TypeBase::Callable(_))
+                && let Some(callback) = self.named_callback(scope, arg)
+            {
+                callback
+            } else {
+                self.lower_expr(scope, arg)
+            };
             if actual.ty.is_error() {
+                if self.diagnostics.len() == before {
+                    self.diagnostics.push(Diagnostic::new(
+                        arg.span,
+                        "cannot infer from this argument; supply a typed value or an explicit specialization",
+                    ));
+                }
                 return None;
             }
             if !self
@@ -165,7 +252,7 @@ impl Analyzer {
                     template: &template,
                     slots: &mut slots,
                 };
-                if let Err(message) = evidence.collect(&formal.ty, &actual.ty) {
+                if let Err(message) = evidence.collect(&formal.ty, &actual.ty, None, 0) {
                     self.diagnostics.push(Diagnostic::new(arg.span, message));
                     return None;
                 }

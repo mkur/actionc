@@ -8,7 +8,7 @@ pub const MAX_GENERIC_INSTANCES: usize = 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct GenericDefinition {
     pub(super) scope: ScopeId,
-    declaration: TypeDecl,
+    pub(super) declaration: TypeDecl,
     validated: bool,
 }
 
@@ -100,6 +100,10 @@ pub struct GenericTypeFacts {
     pub instances: Vec<GenericTypeInstance>,
     pub(super) definitions: HashMap<SymbolId, GenericDefinition>,
     pub(super) bindings: HashMap<SymbolId, ValueType>,
+    // Alias applications cache their target. Only nominal definitions own
+    // concrete layouts and entries in instances.
+    aliases: HashMap<InstanceKey, ValueType>,
+    active_aliases: Vec<SymbolId>,
     by_key: HashMap<InstanceKey, usize>,
     by_owner: HashMap<SymbolId, usize>,
     constants: HashMap<ExpressionSite, ConstValue>,
@@ -107,14 +111,14 @@ pub struct GenericTypeFacts {
 }
 
 impl GenericTypeFacts {
-    pub(super) fn resolved_instance(
+    pub(super) fn resolved_application(
         &self,
         symbols: &SymbolTable,
         scope: ScopeId,
         definition: SymbolId,
         arguments: &[GenericArgument],
         resolve: impl Fn(&TypeRef) -> ValueType,
-    ) -> Option<SymbolId> {
+    ) -> Option<ValueType> {
         let template = self.definitions.get(&definition)?;
         if template.declaration.parameters.len() != arguments.len() {
             return None;
@@ -142,7 +146,11 @@ impl GenericTypeFacts {
             })
             .collect::<Option<Vec<_>>>()?;
         let key = InstanceKey::new(definition, &args)?;
-        self.by_key.get(&key).map(|i| self.instances[*i].owner)
+        if let Some(value) = self.aliases.get(&key) {
+            return Some(value.clone());
+        }
+        let owner = self.instances[*self.by_key.get(&key)?].owner;
+        Some(ValueType::aggregate(symbols.symbols[owner.0].aggregate_identity(owner)))
     }
 
     pub(super) fn by_owner(&self, owner: SymbolId) -> Option<&GenericTypeInstance> {
@@ -286,6 +294,12 @@ impl Analyzer {
             TypeDefinition::Variant(alternatives) => {
                 alternatives.iter().flat_map(|a| &a.fields).collect()
             }
+            TypeDefinition::Alias(target) => {
+                self.generics.active_aliases.push(id);
+                self.validate_template_type(template.scope, &parameters, target, template.declaration.span);
+                self.generics.active_aliases.pop();
+                return;
+            }
             TypeDefinition::Enum(_) => Vec::new(),
         };
         for field in fields {
@@ -313,6 +327,10 @@ impl Analyzer {
                 let Some(id) = self.resolve_qualified_symbol(scope, definition, span) else {
                     return;
                 };
+                if self.generics.definitions.get(&id).is_some_and(|d| matches!(d.declaration.definition, TypeDefinition::Alias(_))) {
+                    if !self.check_alias_depth(id, span) { return; }
+                    self.validate_generic_template(id);
+                }
                 match self.generics.definitions.get(&id) {
                     Some(template) if template.declaration.parameters.len() == arguments.len() => {}
                     Some(_) => self.diagnostics.push(Diagnostic::new(
@@ -376,10 +394,9 @@ impl Analyzer {
             return ValueType::error();
         };
         self.generics
-            .resolved_instance(&self.symbols, scope, definition, arguments, |ty| {
+            .resolved_application(&self.symbols, scope, definition, arguments, |ty| {
                 self.value_type_from_type_ref(scope, ty)
             })
-            .map(|id| ValueType::aggregate(self.symbols.symbols[id.0].aggregate_identity(id)))
             .unwrap_or_else(ValueType::error)
     }
 
@@ -505,6 +522,18 @@ impl Analyzer {
         }
     }
 
+    fn check_alias_depth(&mut self, id: SymbolId, span: Span) -> bool {
+        let active = &self.generics.active_aliases;
+        if active.contains(&id) || active.len() >= MAX_GENERIC_DEPTH {
+            let chain = active.iter().chain([&id])
+                .map(|id| self.symbols.symbols[id.0].qualified_name.as_str())
+                .collect::<Vec<_>>().join(" -> ");
+            self.diagnostics.push(Diagnostic::new(span, format!("cyclic or excessively deep type alias: {chain}")));
+            return false;
+        }
+        true
+    }
+
     pub(super) fn instantiate_generic(
         &mut self,
         scope: ScopeId,
@@ -548,6 +577,20 @@ impl Analyzer {
         let Some(key) = InstanceKey::new(definition_id, &types) else {
             return ValueType::error();
         };
+        if let TypeDefinition::Alias(target) = &template.declaration.definition {
+            if let Some(value) = self.generics.aliases.get(&key) {
+                return value.clone();
+            }
+            if !self.check_alias_depth(definition_id, span) { return ValueType::error(); }
+            let child = self.symbols.add_scope(ScopeKind::LexicalBlock, Some(template.scope));
+            self.install_bindings(child, &template.declaration.parameters, &types);
+            self.generics.active_aliases.push(definition_id);
+            self.validate_type_ref(child, target, template.declaration.span);
+            let value = self.value_type_from_type_ref(child, target);
+            self.generics.active_aliases.pop();
+            self.generics.aliases.insert(key, value.clone());
+            return value;
+        }
         if let Some(index) = self.generics.by_key.get(&key) {
             let id = self.generics.instances[*index].owner;
             return ValueType::aggregate(self.symbols.symbols[id.0].aggregate_identity(id));

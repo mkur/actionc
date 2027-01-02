@@ -9,7 +9,8 @@ crowding the active reference set.
 - [Modern Action! — Programmer’s Manual](../manual/README.md) covers the
   [modern core language](../manual/contents.md#part-ii-the-core-language) and
   [advanced types, generic routines, error handling and modules](../manual/advanced.md).
-  It also explains how to build the PDF and HTML editions.
+  [Read the PDF](../manual/actionc-manual.pdf) or save the
+  [offline HTML edition](../manual/actionc-manual.html).
 - [../USAGE.md](../USAGE.md) - command-line reference for `actionc` and the run
   helper.
 - [ACTIONC_RUN.md](ACTIONC_RUN.md) - cross-platform `actionc-run` usage,
@@ -268,7 +269,9 @@ crowding the active reference set.
     for standard and mirrored Kefrens bars.
 - [MIR6502 copies and masked updates between static byte arrays](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md)
   - direct array operands and two data indices
-    in X and Y, with timing measurements from ANTIC mode E.
+    in X and Y, with timing measurements for
+    [ANTIC mode D](KEFRENS_MODE_D.md#timing-and-checks) and
+    [mode E](MIR6502_STATIC_BYTE_ARRAY_UPDATES_DESIGN.md#what-the-measurements-establish).
   - [Implementation plan and measured results](MIR6502_STATIC_BYTE_ARRAY_UPDATES_IMPLEMENTATION_PLAN.md)
 - [MIR6502 loop layout with the entry test preserved](MIR6502_LOOP_LAYOUT_DESIGN.md)
   - move the jump to loop entry and check branch costs at the linked
@@ -338,6 +341,15 @@ crowding the active reference set.
     [combined standalone measurements](benchmarks/6502-branch-storage/README.md).
     The [release gap audit](benchmarks/6502-branch-storage/RELEASE_GAP.md)
     accounts for the remaining code and storage bytes.
+  - [Lipsum capture audit](benchmarks/6502-lipsum-capture/README.md)
+    traces a redundant string pointer capture and its removal in the
+    standalone `-O2` scheduler.
+  - [TN loop limit and zero-page placement audit](benchmarks/6502-scheduled-spills/TN_FOR_LIMIT.md)
+    traces the lost byte for `PopUp.d` and measures the effect of restoring
+    it on menu handling and directory display.
+  - [TN FOR code size audit](benchmarks/6502-scheduled-spills/TN_FOR_GROWTH.md)
+    accounts for the 141-byte increase and measures two ways to reduce
+    it while evaluating each loop limit once.
   - [Helper storage implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
     covers early placement across arithmetic helpers and the facts that
     callers need for arithmetic and `SArgs`.
@@ -481,6 +493,11 @@ crowding the active reference set.
 
 ## Language And Runtime Reference
 
+- [Compile-time generators](Action_2027/COMPILE_TIME_GENERATORS_DESIGN.md) -
+  `GENERATOR` and `YIELD` for display lists and integer sine tables,
+  inferred array lengths, `CONST` arrays and Atari XEX placement with `AT`.
+  - [Implementation plan](Action_2027/COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md) -
+    compiler changes, validation and the Kefrens Mode D migration.
 - [Signed Q8.8 fixed point](FIXED_POINT_Q8_8.md) - embedded library using INT
   storage and LONGINT intermediates, with explicit rounding, wrapping, and
   division faults across all six compiler mode/runtime combinations.
@@ -500,6 +517,14 @@ crowding the active reference set.
   - [MIR68K execution and qualification](MIR68K_TYPED_ERROR_PROPAGATION_PLAN.md)
   - [Standalone CIO and Koala measurements](Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md)
   - [Faster checked results on Atari MIR6502](Action_2027/TYPED_RESULT_OPTIMIZATION_DESIGN.md) - proposed inlining and result elimination
+- [Checked Atari CIO](Action_2027/ATARI_CIO_LIBRARY_DESIGN.md) - a byte-sized
+  `IOError`, local handling, block reads and cleanup.
+  - [CIO implementation plan](Action_2027/ATARI_CIO_LIBRARY_IMPLEMENTATION_PLAN.md)
+  - [Standalone CIO results](Action_2027/ATARI_CIO_LIBRARY_RESULTS.md)
+  - [Buffered input with ATARI.CIO.BUFFER](Action_2027/ATARI_CIO_BUFFER_DESIGN.md)
+    covers checked byte, block and skip operations.
+    - [Buffer and Koala implementation plan](Action_2027/ATARI_CIO_BUFFER_IMPLEMENTATION_PLAN.md)
+    - [Standalone buffer and Koala results](Action_2027/ATARI_CIO_BUFFER_RESULTS.md)
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
   unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,
@@ -569,6 +594,11 @@ crowding the active reference set.
     [CIO and stack examples](../samples/option-result/README.md).
   - [Implementation plan](Action_2027/OPTION_RESULT_LIBRARY_IMPLEMENTATION_PLAN.md)
   - [Standalone measurements](Action_2027/OPTION_RESULT_LIBRARY_RESULTS.md)
+- [Type aliases and expression syntax](Action_2027/MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md)
+  - Imports, aliases, contextual members, callbacks, pipelines and
+    propagation of absent values. See the [score example](../samples/option-result/score.act)
+    and [standalone comparison](Action_2027/OPTION_RESULT_LIBRARY_RESULTS.md#type-aliases-and-expression-syntax).
+  - [Implementation order](Action_2027/OPTION_RESULT_SYNTAX_IMPLEMENTATION_ORDER.md)
 - [Direct calls for known callbacks](Action_2027/KNOWN_CALLBACK_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
   - [Dispatch and capture audit](Action_2027/KNOWN_CALLBACK_AUDIT.md)
   - [Standalone results](Action_2027/KNOWN_CALLBACK_RESULTS.md)

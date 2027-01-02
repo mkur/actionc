@@ -9,7 +9,7 @@ PUBLIC CONST StickMask=StickUp % StickDown % HorizontalMask
 CONST StickUpRight=StickUp % StickRight
 
 PUBLIC TYPE TickInput=[BYTE stick,fire,hits,random]
-PUBLIC CONST LaunchPhase=31,TransportTicks=116,ArrivalTicks=60
+PUBLIC CONST LaunchPhase=31,TeleportTicks=116,ArrivalTicks=60
 
 PUBLIC TYPE Motion=VARIANT [
   Walking
@@ -17,33 +17,48 @@ PUBLIC TYPE Motion=VARIANT [
   Falling
   Climbing
   Sliding
-  Transport [BYTE remaining]
+  Teleporting [BYTE ticksLeft]
+  RidingElevator
 ]
-PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
+PUBLIC TYPE Death=ENUM [Blast Collision LongFall OutOfEnergy]
+PUBLIC TYPE Outcome=VARIANT [
+  Running
+  Cleared
+  Died [Death cause]
+]
 
-PUBLIC TYPE Actor=[INT x,y,peak,dx BYTE stick Motion state]
+PUBLIC TYPE Actor=[
+  INT x,y,peakY,facing
+  BYTE moveDir
+  Motion state
+  BYTE magnetic
+]
 PUBLIC Actor robot
 PUBLIC BYTE tick
 PUBLIC CARD score
-PUBLIC BYTE magnetic
 INT pull
-BYTE pressed,held
+BYTE firePressed,fireHeld
 PUBLIC Cell floor
 Cell above,below
 BYTE row,col
 
 PUBLIC TYPE Enemy=[BYTE x,y,alive INT dx,dy]
 PUBLIC Enemy ARRAY bots(4)
-PUBLIC BYTE cursor,shield,lives,energy,sound
+PUBLIC BYTE enemySlot
+
+PUBLIC BYTE shield,lives,energy,sound
 PUBLIC CARD thousands
 PUBLIC BYTE bounce
 ; Remember the last pad between trips so the next trip continues the cycle.
-BYTE destination
+BYTE lastPad
 PUBLIC Point springCenter
 
 ; Several effects can start on the same tick. The mixer owns their durations.
 PUBLIC TYPE TickEvents=[BYTE ignite,blast,bonus,enemyBlast,enemyContact]
 PUBLIC TickEvents events
+; Only PlayTick returns the variant. Keep one result for the whole tick so
+; Teleport and ResolveHazards need no separate result buffers on the 6502.
+Outcome tickResult
 
 PROC ClearEvents()
   events.ignite=0 events.blast=0 events.bonus=0
@@ -77,7 +92,7 @@ BYTE nextBomb,burning
 
 PROC Ignite()
   IF fuse(nextBomb) THEN RETURN FI
-  Change(row,col,Cell.Lit)
+  Change(row,col,.Lit)
   bombX(nextBomb)=col bombY(nextBomb)=row
   fuse(nextBomb)=120
   nextBomb=(nextBomb+1) & 15
@@ -85,7 +100,7 @@ PROC Ignite()
   events.ignite=1
 RETURN
 
-PROC Fuses()
+PROC UpdateBombs()
   BYTE i
 
   IF burning=0 THEN RETURN FI
@@ -93,11 +108,11 @@ PROC Fuses()
     IF fuse(i) THEN
       fuse(i)==-1
       IF fuse(i)=20 THEN
-        Change(bombY(i),bombX(i),Cell.Blast)
+        Change(bombY(i),bombX(i),.Blast)
         Credit(50)
         events.blast=1
       ELSEIF fuse(i)=0 THEN
-        Change(bombY(i),bombX(i),Cell.Empty)
+        Change(bombY(i),bombX(i),.Empty)
         burning==-1
       FI
     FI
@@ -107,7 +122,7 @@ RETURN
 PROC StartEnemies()
   BYTE i
 
-  cursor=enemies
+  enemySlot=enemies
   FOR i=0 TO 3 DO
     bots(i).alive=i<enemies
     IF bots(i).alive THEN
@@ -125,13 +140,13 @@ PROC MoveEnemy(BYTE random)
   INT dx,dy
   Cell tile
 
-  cursor=(cursor+1) & 3
-  IF bots(cursor).alive=0 THEN RETURN FI
+  enemySlot=(enemySlot+1) & 3
+  IF bots(enemySlot).alive=0 THEN RETURN FI
 
-  x=bots(cursor).x
-  y=bots(cursor).y
-  dx=bots(cursor).dx
-  dy=bots(cursor).dy
+  x=bots(enemySlot).x
+  y=bots(enemySlot).y
+  dx=bots(enemySlot).dx
+  dy=bots(enemySlot).dy
 
   IF (x & 3)=0 THEN
     BEGIN
@@ -141,16 +156,16 @@ PROC MoveEnemy(BYTE random)
       IF r>=Rows OR c>=Columns THEN RETURN FI
       tile=TileAt(r,c)
       CASE tile OF
-      WHEN Cell.Empty,Cell.EdgeR,Cell.LeftEnd,Cell.RightEnd THEN
+      WHEN .Empty,.EdgeR,.LeftEnd,.RightEnd THEN
         dx=-dx dy=0
-      WHEN Cell.LadderL THEN dy=bots(cursor).dy
-      WHEN Cell.Pole THEN dy=1
-      WHEN Cell.Blast THEN
-        bots(cursor).alive=0
+      WHEN .LadderL THEN dy=bots(enemySlot).dy
+      WHEN .Pole THEN dy=1
+      WHEN .Blast THEN
+        bots(enemySlot).alive=0
         events.enemyBlast=1
         Credit(1000)
         RETURN
-      WHEN Cell.Escalator THEN dy=-1
+      WHEN .Escalator THEN dy=-1
       ELSE
         dy=0
         IF r<Rows-1 THEN
@@ -173,21 +188,27 @@ PROC MoveEnemy(BYTE random)
     x==+dx
   FI
 
-  bots(cursor).x=x bots(cursor).y=y
-  bots(cursor).dx=dx bots(cursor).dy=dy
+  bots(enemySlot).x=x bots(enemySlot).y=y
+  bots(enemySlot).dx=dx bots(enemySlot).dy=dy
 RETURN
 
-Outcome FUNC Resolve(BYTE hits)
+PROC ResolveHazards(BYTE hits)
   INT i
 
   IF shield THEN shield==-1 FI
-  Fuses()
-  IF floor=Cell.Blast THEN RETURN(Outcome.Died) FI
+  UpdateBombs()
+  IF floor=Cell.Blast THEN
+    tickResult=.Died(.Blast)
+    RETURN
+  FI
 
   i=3
   WHILE hits#0 AND i>=0 DO
     IF (hits & (1 LSH i))#0 AND bots(i).alive THEN
-      IF shield=0 THEN RETURN(Outcome.Died) FI
+      IF shield=0 THEN
+        tickResult=.Died(.Collision)
+        RETURN
+      FI
       bots(i).alive=0
       Credit(500)
       events.enemyContact=1
@@ -197,13 +218,16 @@ Outcome FUNC Resolve(BYTE hits)
   OD
 
   IF (tick & 63)=0 THEN
-    IF energy=0 THEN RETURN(Outcome.Died) FI
+    IF energy=0 THEN
+      tickResult=.Died(.OutOfEnergy)
+      RETURN
+    FI
     energy==-1
   FI
-RETURN(Outcome.Running)
+RETURN
 
 PROC StartWalking()
-  robot.state=Motion.Walking
+  robot.state=.Walking
 RETURN
 
 PUBLIC PROC Enter()
@@ -211,25 +235,26 @@ PUBLIC PROC Enter()
   SYS.SetBlock(fuse,16,0)
   nextBomb=0 burning=0
   shield=0 energy=99 bounce=0
-  destination=0 magnetic=0
+  lastPad=0
   ClearEvents()
 
   robot.x=4*spawn.x
   robot.y=8*(spawn.y+1)
-  robot.peak=robot.y
-  robot.dx=1
+  robot.peakY=robot.y
+  robot.facing=1
   StartWalking()
-  robot.stick=StickNeutral
-  floor=Cell.Empty
-  held=0 tick=0
+  robot.moveDir=StickNeutral
+  robot.magnetic=0
+  floor=.Empty
+  fireHeld=0 tick=0
 RETURN
 
 Cell FUNC Support(INT y)
-  IF y<0 OR y>=Rows THEN RETURN(Cell.Empty) FI
+  IF y<0 OR y>=Rows THEN RETURN(.Empty) FI
   LET tile=TileAt(y,col)
   CASE tile OF
-  WHEN Cell.Power,Cell.MagnetL,Cell.MagnetR,Cell.ColorSpace THEN
-    RETURN(Cell.Empty)
+  WHEN .Power,.MagnetL,.MagnetR,.ColorSpace THEN
+    RETURN(.Empty)
   ELSE RETURN(tile)
   ESAC
 
@@ -268,13 +293,13 @@ PROC TakeItem()
          tile=Cell.MagnetL OR tile=Cell.MagnetR THEN
         IF Covered(x,y)=0 THEN
           CASE tile OF
-          WHEN Cell.MagnetL THEN pull=-1 magnetic=255
-          WHEN Cell.MagnetR THEN pull=1 magnetic=255
-          WHEN Cell.Power THEN shield=255 events.bonus=1
-          WHEN Cell.Life THEN lives==+1 events.bonus=1
+          WHEN .MagnetL THEN pull=-1 robot.magnetic=255
+          WHEN .MagnetR THEN pull=1 robot.magnetic=255
+          WHEN .Power THEN shield=255 events.bonus=1
+          WHEN .Life THEN lives==+1 events.bonus=1
           ELSE sound=sound XOR 1
           ESAC
-          Change(y,x,Cell.Empty)
+          Change(y,x,.Empty)
           Credit(100)
           RETURN
         FI
@@ -288,13 +313,13 @@ RETURN
 PROC Contact()
   col=BYTE(robot.x) RSH 2
   IF robot.y<0 THEN row=0 ELSE row=BYTE(robot.y) RSH 3 FI
-  floor=Cell.Empty
+  floor=.Empty
   IF robot.y>=0 THEN floor=Support(row) FI
   above=Support(INT(row)-1)
   below=Support(row+1)
 
   IF floor=Cell.Light THEN
-    Change(row,col,Cell.Spent)
+    Change(row,col,.Spent)
     remaining==-1
     Credit(10)
   ELSEIF floor=Cell.Bomb THEN
@@ -310,14 +335,14 @@ RETURN(0)
 
 PROC MoveAcross()
   IF tick & 1 THEN RETURN FI
-  LET delta=Horizontal(robot.stick)
-  IF delta#0 THEN robot.dx=delta FI
+  LET delta=Horizontal(robot.moveDir)
+  IF delta#0 THEN robot.facing=delta FI
   robot.x==+delta
 
   IF robot.x<2 THEN
-    robot.x=2 robot.stick=StickUpRight
+    robot.x=2 robot.moveDir=StickUpRight
   ELSEIF robot.x>=159 THEN
-    robot.x=159 robot.stick=StickLeft
+    robot.x=159 robot.moveDir=StickLeft
   FI
 RETURN
 
@@ -329,41 +354,42 @@ PUBLIC BYTE FUNC SelectPad(BYTE previous,x,y)
   IF pads(i).x=x AND pads(i).y=y THEN i=(i+1) & 3 FI
 RETURN(i)
 
-Outcome FUNC Travel(BYTE ticksLeft,hits)
-  Fuses()
+PROC Teleport(BYTE ticksLeft,hits)
+  UpdateBombs()
   IF ticksLeft=1 THEN
-    ; Arrival also runs the normal fuse update in Resolve.
+    ; Arrival also runs the normal fuse update in ResolveHazards.
     StartWalking()
-    RETURN(Resolve(hits))
+    ResolveHazards(hits)
+    RETURN
   FI
 
   ticksLeft==-1
-  robot.state=Motion.Transport(ticksLeft)
+  robot.state=.Teleporting(ticksLeft)
   IF ticksLeft=ArrivalTicks THEN
-    destination=SelectPad(destination,col,row)
-    robot.x=pads(destination).x*4
-    robot.y=pads(destination).y*8
-    robot.peak=robot.y
-    robot.dx=1
+    lastPad=SelectPad(lastPad,col,row)
+    robot.x=pads(lastPad).x*4
+    robot.y=pads(lastPad).y*8
+    robot.peakY=robot.y
+    robot.facing=1
     shield=0
-    floor=Cell.Empty
+    floor=.Empty
     MoveAcross()
   FI
-RETURN(Outcome.Running)
+RETURN
 
 BYTE FUNC Ladder(Cell tile)
 RETURN(tile=Cell.LadderL OR tile=Cell.LadderR)
 
 BYTE FUNC TryClimb()
-  IF (robot.stick & StickUp) AND (Ladder(floor) OR Ladder(above)) THEN
+  IF (robot.moveDir & StickUp) AND (Ladder(floor) OR Ladder(above)) THEN
     robot.y==-1
-  ELSEIF (robot.stick & StickDown)#0 AND (Ladder(floor) OR Ladder(below)) THEN
+  ELSEIF (robot.moveDir & StickDown)#0 AND (Ladder(floor) OR Ladder(below)) THEN
     robot.y==+1
   ELSE
     RETURN(0)
   FI
 
-  robot.state=Motion.Climbing
+  robot.state=.Climbing
   robot.x=col*4
   IF floor=Cell.LadderL OR above=Cell.LadderL OR below=Cell.LadderL THEN
     robot.x==+3
@@ -371,12 +397,12 @@ BYTE FUNC TryClimb()
 RETURN(1)
 
 PROC Launch()
-  robot.state=Motion.Jumping(LaunchPhase)
+  robot.state=.Jumping(LaunchPhase)
 RETURN
 
 PROC Rebound(BYTE stick)
-  robot.stick=stick
-  robot.peak=robot.y
+  robot.moveDir=stick
+  robot.peakY=robot.y
   Launch()
 RETURN
 
@@ -420,47 +446,49 @@ PROC Jump(BYTE stick,phase)
     ELSEIF phase<=8 THEN robot.y==+2
     ELSEIF phase<=14 THEN robot.y==+1
     FI
-    IF phase>0 THEN robot.state=Motion.Jumping(phase-1) FI
+    IF phase>0 THEN robot.state=.Jumping(phase-1) FI
   FI
   MoveAcross()
 RETURN
 
 PROC Fall()
-  robot.state=Motion.Falling
+  robot.state=.Falling
   robot.y==+1
-  robot.stick=StickNeutral
+  robot.moveDir=StickNeutral
 RETURN
 
 PROC Slide()
-  robot.state=Motion.Sliding
+  robot.state=.Sliding
   robot.x=robot.x & $FFFC
-  IF robot.dx<0 THEN robot.x==+3 FI
-  robot.peak=robot.y
+  IF robot.facing<0 THEN robot.x==+3 FI
+  robot.peakY=robot.y
   robot.y==+1
-  robot.stick=StickNeutral
+  robot.moveDir=StickNeutral
+RETURN
+
+PROC RideElevator()
+  robot.state=.RidingElevator
+  fireHeld=0
+  IF (tick & 3)=0 THEN
+    robot.moveDir=StickNeutral
+    robot.y==-1
+  FI
+  MoveAcross()
 RETURN
 
 PROC Walk(TickInput input)
   IF floor=Cell.Pole OR below=Cell.Pole THEN Slide() RETURN FI
-  IF floor=Cell.Escalator THEN
-    held=0
-    IF (tick & 3)=0 THEN
-      robot.stick=StickNeutral
-      robot.y==-1
-    FI
-    MoveAcross()
-    RETURN
-  FI
+  IF floor=Cell.Escalator THEN RideElevator() RETURN FI
   IF floor=Cell.Empty OR robot.y<0 OR robot.y>152 THEN Fall() RETURN FI
 
-  pressed=input.fire AND held=0
-  held=input.fire
-  robot.stick=input.stick
+  firePressed=input.fire AND fireHeld=0
+  fireHeld=input.fire
+  robot.moveDir=input.stick
   StartWalking()
 
-  IF pressed THEN
+  IF firePressed THEN
     IF floor=Cell.Portal AND portals=4 THEN
-      robot.state=Motion.Transport(TransportTicks)
+      robot.state=.Teleporting(TeleportTicks)
       RETURN
     FI
     Launch()
@@ -468,17 +496,17 @@ PROC Walk(TickInput input)
     RETURN
   ELSEIF (tick & 3)=0 THEN
     CASE floor OF
-    WHEN Cell.BeltRight,Cell.RightEnd THEN robot.x==+1
-    WHEN Cell.BeltLeft,Cell.LeftEnd THEN robot.x==-1
+    WHEN .BeltRight,.RightEnd THEN robot.x==+1
+    WHEN .BeltLeft,.LeftEnd THEN robot.x==-1
     ELSE IF TryClimb() THEN RETURN FI
     ESAC
   FI
   IF Ladder(floor)=0 THEN MoveAcross() FI
 RETURN
 
-PROC Magnet()
-  IF magnetic=0 THEN RETURN FI
-  magnetic==-1
+PROC ApplyMagnet()
+  IF robot.magnetic=0 THEN RETURN FI
+  robot.magnetic==-1
   IF (tick & 3)=0 THEN
     robot.x==+pull
     IF robot.x<0 THEN robot.x=0 FI
@@ -486,61 +514,78 @@ PROC Magnet()
   FI
 RETURN
 
-PUBLIC PROC Pause(BYTE fire)
-  held=fire
-RETURN
-
-PUBLIC Outcome FUNC PlayTick(TickInput input)
+PROC AdvanceRobot(TickInput input)
   BYTE jumpingNow
 
-  Clean()
-  tick==+1
-  ClearEvents()
-  MoveEnemy(input.random)
-
   CASE robot.state OF
-  WHEN Motion.Transport(ticksLeft) THEN RETURN(Travel(ticksLeft,input.hits))
-  WHEN Motion.Jumping(_) THEN jumpingNow=1
+  WHEN .Teleporting(ticksLeft) THEN
+    Teleport(ticksLeft,input.hits)
+    RETURN
+  WHEN .Jumping(_) THEN jumpingNow=1
   ELSE jumpingNow=0
   ESAC
 
-  Magnet()
+  ApplyMagnet()
   IF bounce THEN
     bounce==-1
     IF bounce THEN Mark(springCenter.y,springCenter.x-1,springCenter.x+1) FI
   FI
 
-  IF robot.y>=178 THEN RETURN(Outcome.Died) FI
-  IF robot.y<robot.peak THEN
-    robot.peak=robot.y
+  IF robot.y>=178 THEN
+    tickResult=.Died(.LongFall)
+    RETURN
+  FI
+
+  ; A landing can switch the robot to Walking later in this tick.
+  ; Keep peakY through that switch so the next tick can measure the fall.
+  IF robot.y<robot.peakY THEN
+    robot.peakY=robot.y
   ELSEIF floor#Cell.Empty AND jumpingNow=0 THEN
-    IF robot.y-robot.peak>=39 THEN
-      IF floor#Cell.Spring THEN RETURN(Outcome.Died) FI
+    IF robot.y-robot.peakY>=39 THEN
+      IF floor#Cell.Spring THEN
+        tickResult=.Died(.LongFall)
+        RETURN
+      FI
       ; The Atari long-fall recovery skips the mat animation.
       Rebound(input.stick)
       MoveAcross()
-      RETURN(Resolve(input.hits))
+      ResolveHazards(input.hits)
+      RETURN
     FI
-    robot.peak=robot.y
+    robot.peakY=robot.y
   FI
 
   IF (robot.y & 7)=0 THEN
     Contact()
-    IF remaining=0 THEN RETURN(Outcome.Cleared) FI
+    IF remaining=0 THEN
+      tickResult=.Cleared
+      RETURN
+    FI
   FI
 
   CASE robot.state OF
-  WHEN Motion.Jumping(phase) THEN Jump(input.stick,phase)
-  WHEN Motion.Climbing THEN
-    IF (robot.y & 7)=0 THEN
-      StartWalking()
-      Walk(input)
-    ELSE TryClimb() FI
+  WHEN .Jumping(phase) THEN Jump(input.stick,phase)
+  ; Keep the chosen direction until Walk samples the stick at the next row.
+  WHEN .Climbing IF (robot.y & 7)#0 THEN TryClimb()
   ELSE Walk(input)
   ESAC
 
   CASE robot.state OF
-  WHEN Motion.Transport(_) THEN RETURN(Outcome.Running)
-  ELSE RETURN(Resolve(input.hits))
+  WHEN .Teleporting(_) THEN RETURN
+  ELSE ResolveHazards(input.hits)
   ESAC
+RETURN
+
+PUBLIC PROC Pause(BYTE fire)
+  fireHeld=fire
+RETURN
+
+PUBLIC Outcome FUNC PlayTick(TickInput input)
+  ClearDirtyRows()
+  tick==+1
+  ClearEvents()
+  tickResult=.Running
+  MoveEnemy(input.random)
+  AdvanceRobot(input)
+RETURN(tickResult)
 ENDMODULE

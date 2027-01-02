@@ -182,6 +182,15 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     let mut source = index.bodies.iter();
     let mut regions = vec![];
     let mut current = mir.routines.iter();
+    // An edited routine can still share ordinary blocks. Count only those
+    // that will also survive the deferred-address rebind below.
+    let mut untouched = false;
+    let mut share = |body: &Arc<Body>| {
+        if !untouched && !summary.skipped_ranges.is_empty() && !body.machine {
+            untouched = !body.stream.depends_on_deferred(storage_end);
+        }
+        Arc::clone(body)
+    };
     for a in &old.routines {
         ctx.begin_routine();
         if Some(a.id) == retired {
@@ -216,7 +225,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                     ctx.indirect_call_counter = prior.counter;
                     ctx.scaled_y_offset = prior.scaled;
                     trace.count("procedure_shared_blocks", 1);
-                    Arc::clone(prior)
+                    share(prior)
                 } else {
                     if let Some(tx) = &trace.transaction
                         && !tx.work.borrow_mut().select(r.id, b, mir, trace)
@@ -271,7 +280,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                 let saved = source.next()?;
                 ctx.indirect_call_counter = saved.counter;
                 ctx.scaled_y_offset = saved.scaled;
-                bodies.push(saved.clone());
+                bodies.push(share(saved));
             }
         }
     }
@@ -310,7 +319,6 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     if size != stream.position() && !summary.skipped_ranges.is_empty() {
         let mut rebind = context(mir, origin, next.clone(), Default::default());
         let mut entries = bodies.iter_mut();
-        let mut untouched = false;
         for r in &mir.routines {
             rebind.begin_routine();
             for b in &r.blocks {
@@ -331,7 +339,6 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                     }
                     *body = Arc::new(replacement);
                 } else {
-                    untouched |= !changed.contains(&r.id) && !body.machine;
                     rebind.indirect_call_counter = body.counter;
                     rebind.scaled_y_offset = body.scaled;
                 }

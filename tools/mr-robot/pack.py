@@ -45,9 +45,12 @@ def source(offsets, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("disk", type=Path, nargs="?", default=DISK)
+    parser.add_argument(
+        "-o", "--output", type=Path, default=BUILD / "original", help="output directory for pack.act"
+    )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    path = BUILD / "original/pack.act"
+    path = args.output / "pack.act"
     try:
         text = source(*extract(args.disk))
         if args.check:

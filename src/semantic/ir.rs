@@ -1,3 +1,5 @@
+pub(super) mod generators;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -299,6 +301,10 @@ pub enum SemDeclarationStorage {
         /// A separate mutable pointer must survive even when the element
         /// backing has a known address.
         mutable_descriptor: bool,
+        /// Source-level permission, independent of physical RAM mutability.
+        writable_elements: bool,
+        /// The fixed address owns a load image rather than an aliasing view.
+        placed_image: bool,
         /// Exact numeric element-backing address resolved by semantic
         /// constant evaluation. Source syntax remains in the declaration's
         /// initializer as debug metadata.
@@ -2301,6 +2307,12 @@ fn declaration_storage_summary(storage: &SemDeclarationStorage) -> String {
                 "array {}/{action_storage:?}/{origin:?}",
                 array_type_summary(array_type)
             );
+            if matches!(storage, SemDeclarationStorage::Array { writable_elements: false, .. }) {
+                summary.push_str("/const");
+            }
+            if matches!(storage, SemDeclarationStorage::Array { placed_image: true, .. }) {
+                summary.push_str("/owned");
+            }
             if let Some(address) = fixed_address {
                 summary.push_str(&format!("/fixed=${address:04X}"));
             }
@@ -2789,6 +2801,8 @@ impl<'a> IrBuilder<'a> {
                     super::RecordFieldStorage::Value => SemDeclarationStorage::Scalar,
                     super::RecordFieldStorage::InlineArray { array_type, .. } => SemDeclarationStorage::Array {
                         mutable_descriptor: false,
+                        writable_elements: true,
+                        placed_image: false,
                         array_type: array_type.clone(),
                         length: array_type.length().map(|length| SemExpr {
                             kind: SemExprKind::Literal(SemLiteral::Constant(ConstValue { ty: ScalarType::Size, bits: u64::from(length) })),
@@ -2868,6 +2882,7 @@ impl<'a> IrBuilder<'a> {
                 let initializer = self.model.data_initializers[&symbol.id].clone();
                 vec![SemItem::Data(SemDataDeclaration { symbol, initializer, span: data.span })]
             }
+            Item::Generator(_) => Vec::new(),
             Item::Routine(routine) if !routine.parameters.is_empty() => Vec::new(),
             Item::Routine(routine) => vec![SemItem::Routine(self.lower_routine(scope, routine))],
             Item::Statement(stmt) => self
@@ -2963,10 +2978,14 @@ impl<'a> IrBuilder<'a> {
                 let storage = if is_array_storage {
                     let length = if let Some(shape) = self.model.array_shapes.get(&symbol.id) {
                         Some(Self::array_count_expr(shape.length().unwrap(), entry.span))
+                    } else if entry.size.is_none() && self.model.expanded_initializers.contains_key(&symbol.id) {
+                        Some(Self::array_count_expr(self.model.array_lengths[&symbol.id], entry.span))
                     } else {
                         entry.size.as_ref().map(|size| self.lower_expr(scope, size))
                     };
                     SemDeclarationStorage::Array {
+                        writable_elements: !symbol.is_immutable,
+                        placed_image: entry.placement.is_some(),
                         mutable_descriptor: self.model.array_shapes.contains_key(&symbol.id)
                             || ((length.is_some() || entry.initializer.is_some())
                                 && self.model.rebound_arrays.contains(&symbol.id)),
@@ -2984,9 +3003,8 @@ impl<'a> IrBuilder<'a> {
                     SemDeclarationStorage::Scalar
                 };
                 let ty = self.sem_type_from_symbol(&symbol);
-                let initializer = entry
-                    .initializer
-                    .as_ref()
+                let initializer = self.model.expanded_initializers.get(&symbol.id)
+                    .or(entry.initializer.as_ref())
                     .map(|initializer| {
                         if let Some(address) = self.model.static_subobject_addresses
                             .get(&super::ExpressionSite::new(scope, initializer.span))
@@ -3042,7 +3060,7 @@ impl<'a> IrBuilder<'a> {
     }
 
     fn lower_type_decl(&mut self, scope: ScopeId, decl: &TypeDecl) -> Vec<SemDeclaration> {
-        if !decl.parameters.is_empty() { return Vec::new(); }
+        if !decl.parameters.is_empty() || matches!(decl.definition, TypeDefinition::Alias(_)) { return Vec::new(); }
         if let TypeDefinition::Variant(_) = &decl.definition {
             let symbol = self.symbol_ref(scope, &decl.name, decl.span).expect("validated variant symbol");
             let layout = self.model.layout.record_for_owner(symbol.id).expect("complete variant layout");
@@ -3236,6 +3254,8 @@ impl<'a> IrBuilder<'a> {
                 let storage = if field.storage == VarStorage::Array {
                     SemDeclarationStorage::Array {
                         mutable_descriptor: false,
+                        writable_elements: true,
+                        placed_image: false,
                         array_type: match &descriptor
                             .as_ref()
                             .expect("inline array requires canonical field facts")
@@ -4021,6 +4041,7 @@ impl<'a> IrBuilder<'a> {
             ExprKind::String(value) => SemExprKind::Literal(SemLiteral::String(value.clone())),
             ExprKind::CString(value) => SemExprKind::Literal(SemLiteral::CString(value.clone())),
             ExprKind::Char(value) => SemExprKind::Literal(SemLiteral::Char(*value)),
+            ExprKind::ContextualMember(_) => unreachable!("member requires a checked enum value or variant destination"),
             ExprKind::TypeRef(_) => SemExprKind::Raw(expr.text.clone()),
             ExprKind::RoutineInstance { .. } => {
                 let symbol = self.direct_symbol_ref_for_expr(scope, expr)
@@ -4080,11 +4101,11 @@ impl<'a> IrBuilder<'a> {
                 }
             }
             ExprKind::Binary { op, left, right } => self.lower_binary_expr(scope, *op, left, right),
-            ExprKind::Call { .. } if self.model.layout_query_value(scope, expr.span).is_some() => {
+            ExprKind::Call { .. } if self.model.intrinsic_value(scope, expr.span).is_some() => {
                 SemExprKind::Literal(SemLiteral::Constant(
                     self.model
-                        .layout_query_value(scope, expr.span)
-                        .expect("guarded layout-query value"),
+                        .intrinsic_value(scope, expr.span)
+                        .expect("guarded compile-time intrinsic"),
                 ))
             }
             ExprKind::Call { callee, .. }
@@ -4276,7 +4297,8 @@ impl<'a> IrBuilder<'a> {
                     addend: *addend,
                 })
                 .unwrap_or(SemInitializerElementKind::Invalid),
-            InitializerElementKind::SubobjectAddress { .. }
+            InitializerElementKind::Invocation { .. }
+            | InitializerElementKind::SubobjectAddress { .. }
             | InitializerElementKind::Invalid => SemInitializerElementKind::Invalid,
         };
         SemInitializerElement {
@@ -4915,7 +4937,7 @@ impl<'a> IrBuilder<'a> {
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
             | ExprKind::CurrentLocation
-            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -4953,11 +4975,13 @@ impl<'a> IrBuilder<'a> {
                 | SymbolClass::Define
                 | SymbolClass::Const
                 | SymbolClass::Type
-                | SymbolClass::Data | SymbolClass::Record => PlaceAccess::ReadOnly,
+                | SymbolClass::Generator | SymbolClass::Data | SymbolClass::Record => PlaceAccess::ReadOnly,
             },
             SemLValueKind::UnresolvedName(_) => PlaceAccess::Error,
-            SemLValueKind::Deref { pointer } if pointer.ty.is_cstring() => PlaceAccess::ReadOnly,
-            SemLValueKind::Index { base, .. } if base.ty.is_cstring() => PlaceAccess::ReadOnly,
+            SemLValueKind::Deref { pointer: base } | SemLValueKind::Index { base, .. }
+                if base.ty.is_cstring()
+                    || matches!(&base.kind, SemExprKind::Symbol(s)
+                        if s.is_immutable && s.class == SymbolClass::Array) => PlaceAccess::ReadOnly,
             SemLValueKind::Deref { .. } | SemLValueKind::Index { .. } | SemLValueKind::MultiIndex(_) => PlaceAccess::Assignable,
             SemLValueKind::Field { base, .. } => {
                 if base.ty.is_pointer() { PlaceAccess::Assignable } else { base.access }
@@ -5307,7 +5331,8 @@ impl<'a> IrBuilder<'a> {
                     Item::Statement(Stmt::Define(define)) => {
                         self.collect_numeric_define_decl(top_scope, define, &mut defines);
                     }
-                    Item::Data(_)
+                    Item::Generator(_)
+                    | Item::Data(_)
                     | Item::Include(_)
                     | Item::Set(_)
                     | Item::Declaration(_)
@@ -5507,9 +5532,8 @@ impl<'a> IrBuilder<'a> {
     fn resolved_type_ref(&self, scope: ScopeId, ty: &TypeRef) -> ValueType {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
             let Some(definition) = self.qualified_symbol_ref(scope, definition, Span::new(0, 0)) else { return ValueType::error(); };
-            let Some(owner) = self.model.generics.resolved_instance(&self.model.symbols, scope, definition.id, arguments, |arg| self.resolved_type_ref(scope, arg)) else { return ValueType::error(); };
-            let mut value = ValueType::aggregate(self.model.symbols.symbols[owner.0].aggregate_identity(owner));
-            value.pointer = ty.pointer;
+            let Some(mut value) = self.model.generics.resolved_application(&self.model.symbols, scope, definition.id, arguments, |arg| self.resolved_type_ref(scope, arg)) else { return ValueType::error(); };
+            value.pointer |= ty.pointer;
             return value;
         }
         if let TypeBase::Named(name) = &ty.base
@@ -5766,7 +5790,7 @@ fn expr_class_from_kind(kind: &SemExprKind) -> SemExprClass {
             | SymbolClass::BuiltinProc
             | SymbolClass::BuiltinFunc => SemExprClass::Callable,
             SymbolClass::Var | SymbolClass::Array | SymbolClass::Param => SemExprClass::LValue,
-            SymbolClass::Data | SymbolClass::Define | SymbolClass::Const | SymbolClass::Type | SymbolClass::Record => {
+            SymbolClass::Generator | SymbolClass::Data | SymbolClass::Define | SymbolClass::Const | SymbolClass::Type | SymbolClass::Record => {
                 SemExprClass::Unknown
             }
         },

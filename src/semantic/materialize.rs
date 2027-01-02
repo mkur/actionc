@@ -32,6 +32,7 @@ impl Materializer<'_> {
                 })
                 .collect(),
             source_kind: program.source_kind.clone(),
+            first_pipeline: program.first_pipeline,
             origin: program.origin.clone().map(|mut origin| {
                 self.expr(global_scope, &mut origin.address);
                 origin
@@ -42,6 +43,7 @@ impl Materializer<'_> {
     fn item(&mut self, global_scope: ScopeId, item: &Item) -> Option<Item> {
         let mut item = item.clone();
         match &mut item {
+            Item::Generator(_) => return None,
             Item::Set(set) => {
                 self.expr(global_scope, &mut set.address);
                 self.expr(global_scope, &mut set.value);
@@ -93,6 +95,7 @@ impl Materializer<'_> {
                     TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                         for field in &mut alternative.fields { self.var_declaration(scope, field); }
                     },
+                    TypeDefinition::Alias(_) => {},
                     TypeDefinition::Enum(members) => for member in members {
                         if let Some(value) = &mut member.value { self.expr(scope, value); }
                     },
@@ -135,6 +138,22 @@ impl Materializer<'_> {
                 self.expr(scope, size);
             }
             for dimension in &mut entry.dimensions { self.expr(scope, dimension); }
+            if let Some(id) = self.model.symbols.lookup_exact(scope, &entry.name)
+                && let Some(expanded) = self.model.expanded_initializers.get(&id)
+            {
+                if entry.size.is_none() {
+                    let number = ConstValue {
+                        ty: ScalarType::Size,
+                        bits: u64::from(self.model.array_lengths[&id]),
+                    }.number_literal();
+                    entry.size = Some(Expr {
+                        text: number.text.clone(),
+                        kind: ExprKind::Number(number),
+                        span: entry.span,
+                    });
+                }
+                entry.initializer = Some(expanded.clone());
+            }
             if let Some(initializer) = &mut entry.initializer {
                 self.expr(scope, initializer);
             }
@@ -289,7 +308,7 @@ impl Materializer<'_> {
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
             | ExprKind::CurrentLocation
-            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)

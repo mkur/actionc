@@ -32,6 +32,15 @@ to identify comparisons that can use flags directly. Final verification
 checks installed bindings independently of the published facts. A failed
 placement restarts from verified NIR without the scheduled decisions.
 
+For a three- or four-byte direct Action! frame that still uses ordinary
+parameter storage, [check for unused arguments](../src/mir6502/parameter_homes/unused.rs)
+after choosing live homes and before building the prologue. A private cell
+with no uses can become `ParamAbiOnly`. Its width still counts when locating
+later arguments. Keep the capture if the address escapes, the inventory is
+incomplete or an explicit access or fixed declaration might overlap the
+inline storage region. This decision uses the existing program scan and
+requires no trial image. [Lipsum measurements](benchmarks/6502-lipsum-capture/README.md)
+
 The build-time setting `ACTIONC_MIR6502_SELECTION=pool` selects the
 [previous allocator](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
 for comparison. It [prices inline groups](../src/mir6502/materialize/inlining.rs#L931-L983)

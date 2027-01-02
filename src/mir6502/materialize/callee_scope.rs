@@ -238,9 +238,10 @@ pub(super) fn run(
     trace: &Trace,
     mode: Mode,
     source_zero_page: &[MirFixedZpSlot],
+    reservations: &super::SpillReservations,
 ) -> Result<(), Vec<MirDiagnostic>> {
     run_with(program, stats, homes, trace, mode, |p, s, h, facts, t| {
-        super::finish_core_callee_tail(p, config, origin, s, h, facts, source_zero_page, t)
+        super::finish_core_callee_tail(p, config, origin, s, h, facts, source_zero_page, reservations, t)
     })
 }
 

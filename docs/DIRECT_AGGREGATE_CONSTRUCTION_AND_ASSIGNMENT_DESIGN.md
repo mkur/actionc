@@ -25,7 +25,7 @@ describes the MIR6502 work under the former zeroing requirement.
 |---|---|
 | `robot.state=Motion.Walking` | Store tag 1. The previous phase or countdown can remain in memory. |
 | `robot.state=Motion.Jumping(LaunchPhase)` | Store phase 31, then tag 2. |
-| `robot.state=Motion.Transport(ticksLeft)` | Read the countdown once, store it, then store tag 6. |
+| `robot.state=Motion.Teleporting(ticksLeft)` | Read the countdown once, store it, then store tag 6. |
 | `robot.state=Motion.Jumping(phase-1)` | Compute the new phase once at its resolved width, store it, then store tag 2. |
 
 These are examples from the [motion variant](../samples/mr-robot/play.act).
@@ -106,8 +106,8 @@ An isolated prototype at `fd574ee7` with local edits lowered all eight
 assignments directly **while still clearing gaps**. In single instrumented
 runs, `-O2` went from 83 to 41 requests and 22.28 to 10.97 seconds.
 The XEX grew from 15,768 to 15,769 bytes. `Jump` shrank by four bytes,
-`Travel` grew by three and `Fall` by two as store order changed register
-reuse. With the inactive clears omitted, the [paired release measurements](benchmarks/6502-direct-variants/README.md)
+`Travel` (now `Teleport`) grew by three and `Fall` by two as store order
+changed register reuse. With the inactive clears omitted, the [paired release measurements](benchmarks/6502-direct-variants/README.md)
 show a 15,749-byte image and the same 41 emission requests.
 
 ### Original size audit with mandatory clearing
@@ -123,7 +123,7 @@ build. Four representative sites illustrate the difference.
 |---|---|---:|---:|
 | `robot.state=Motion.Walking` | Tag 1, unused byte 0 | 73 | 10 |
 | `robot.state=Motion.Jumping(LaunchPhase)` | Tag 2, phase 31 | 37 | 10 |
-| `robot.state=Motion.Transport(ticksLeft)` | Tag 6, captured countdown | 40 | 11 |
+| `robot.state=Motion.Teleporting(ticksLeft)` | Tag 6, captured countdown | 40 | 11 |
 | `robot.state=Motion.Jumping(phase-1)` | Tag 2, computed phase | 42 | 13 |
 
 Code sizes are in bytes and exclude returns. The constants
@@ -328,7 +328,7 @@ negative cases that prove the original path runs when evidence is missing.
 source. Compare the eight sites from the [audit](benchmarks/6502-mr-robot-motion/README.md)
 and check for a tag store alone in empty states and two direct stores for
 a constant byte payload. Compare the payload only for `Jumping` and
-`Transport` in the [VM](../tools/vm-runtime-tests/tests/mr_robot.rs) and
+`Teleporting` in the [VM](../tools/vm-runtime-tests/tests/mr_robot.rs) and
 [replay](../tools/mr-robot/replay.py) checks. Report emission requests,
 compile time and constructor savings separately from any change in
 `Walk`, audio, validation, inlining or placement.

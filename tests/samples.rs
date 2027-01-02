@@ -33,8 +33,6 @@ fn is_support_module_without_entry_point(path: &Path, samples_dir: &Path) -> boo
 
 fn check_sample(path: &Path, samples_dir: &Path) {
     if is_action_source(path) {
-        let vbxe_root = samples_dir.join("vbxe");
-        let mandelbrot_root = samples_dir.join("graphics/mandelbrot");
         let benchmark_root = samples_dir.join("benchmarks");
         let mr_robot_root = samples_dir.join("mr-robot");
         let options = if path.starts_with(&benchmark_root) {
@@ -53,9 +51,10 @@ fn check_sample(path: &Path, samples_dir: &Path) {
                 module_paths,
                 project_root: Some(mr_robot_root),
             }
-        } else if path.starts_with(&vbxe_root) || path.starts_with(&mandelbrot_root) {
+        } else if path.starts_with(samples_dir.join("demoscene")) {
+            // The standalone demos can import sibling modules such as MUSIC.
             ModuleLoadOptions {
-                module_paths: vec![vbxe_root],
+                module_paths: vec![samples_dir.to_path_buf()],
                 ..ModuleLoadOptions::default()
             }
         } else {

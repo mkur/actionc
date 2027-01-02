@@ -220,23 +220,23 @@ Search FUNC Find(CARD goal BYTE count)
   i=0
   WHILE i<count DO
     IF i>=ELEMENTS(scores) THEN
-      RETURN(Search.ERROR(i))
+      RETURN(.ERROR(i))
     FI
     IF scores(i)=goal THEN
-      RETURN(Search.OK(Option<CARD>.SOME(i)))
+      RETURN(.OK(.SOME(i)))
     FI
     i==+1
   OD
-RETURN(Search.OK(Option<CARD>.NONE))
+RETURN(.OK(.NONE))
 
 PROC Report(Search answer)
   CASE answer OF
-    WHEN Search.OK(Option<CARD>.SOME(i)) THEN
+    WHEN .OK(.SOME(i)) THEN
       SYS.Print("INDEX ")
       SYS.PrintCE(i)
-    WHEN Search.OK(Option<CARD>.NONE) THEN
+    WHEN .OK(.NONE) THEN
       SYS.PrintE("MISSING")
-    WHEN Search.ERROR(i) THEN
+    WHEN .ERROR(i) THEN
       SYS.Print("UNREAD ")
       SYS.PrintBE(i)
   ESAC
@@ -257,7 +257,7 @@ UNREAD 2
 ```
 
 `count` is the number of entries the file promised. The last call
-still needs one more. `Find` returns `ERROR(2)` before trying to
+still needs one more. `Find` returns `.ERROR(2)` before trying to
 read `scores(2)`.
 
 > **Try it.** Change the last call to `Find(900,3)`. The search can
@@ -271,15 +271,20 @@ you ask whether there was a match.
 
 | Result | What you know |
 | --- | --- |
-| `OK(SOME(0))` | Entry 0 holds the first 900. |
-| `OK(NONE)` | Neither of the two promised entries holds 700. |
-| `ERROR(2)` | The third entry is missing. It might have held 700. |
+| `.OK(.SOME(0))` | Entry 0 holds the first 900. |
+| `.OK(.NONE)` | Neither of the two promised entries holds 700. |
+| `.ERROR(2)` | The third entry is missing. It might have held 700. |
 
-The program gives the outer variant its own name, `Search`.
-Write `Search.ERROR` because `Error` already names a system routine.
-[`USE ALL FROM`](16-variants.md#matching-a-value-inside-another-value)
-would bring both names into the same scope. The inner variant is
-generic, so keep its type argument in each pattern.
+A **leading dot** takes the member name from the type expected at
+that position. In `RETURN(.OK(.SOME(i)))`, the result of `Find` is
+`Search`, so `.OK` means `Search.OK`. Its field is an `Option<CARD>`,
+so `.SOME` means `Option<CARD>.SOME`. The dots follow the same path
+in a pattern.
+
+Compare `WHEN .OK(.NONE) THEN` with `WHEN .OK(item) THEN`. The first
+matches only a missing score. The second gives you the whole option
+as `item`. Write `.OK(_)` to ignore it. A spelling mistake such as
+`.NNOE` is an unknown member and the compiler reports it.
 
 ## Supplying two types
 
@@ -302,6 +307,28 @@ On Atari MIR6502 the library modules [`OPTIONS`](../../embedded/modules/options.
 and [`RESULTS`](../../embedded/modules/results.act) supply these generic
 types. With `USE OPTIONS`, write `OPTIONS.Option<CARD>` for the
 library type. Use the same definition in the caller and the routine.
+
+## Giving a type a shorter name
+
+Suppose the score routines all report a byte on failure. Import the
+two library types and give the result a name.
+
+```text
+USE Result FROM RESULTS
+USE Option FROM OPTIONS
+TYPE Checked<T>=Result<T,BYTE>
+TYPE Lookup=Checked<Option<CARD>>
+```
+
+`Lookup` is a **type alias**. You can pass it directly to a routine
+that expects `Result<Option<CARD>,BYTE>`. The two spellings name
+the same type. The separately declared `Search` in Listing 17–4
+still has its own identity.
+
+Write `LET Lookup answer=.OK(.NONE)` when the initializer needs a
+type. With `LET answer=Lookup.OK(.NONE)`, the qualified constructor
+supplies it. In `LET answer=.OK(.NONE)` the compiler has no way to
+choose a type.
 
 ## How much space does an option need?
 
@@ -334,7 +361,8 @@ MODULE CAPACITY
 USE SYS
 
 TYPE Stack<T,CONST BYTE N>=[BYTE count T ARRAY items(N)]
-Stack<BYTE,16> keys
+TYPE ByteStack<CONST BYTE N>=Stack<BYTE,N>
+ByteStack<16> keys
 Stack<CARD,8> addresses
 
 BYTE FUNC Push<T,CONST BYTE N>(Stack<T,N> POINTER s T item)
@@ -356,6 +384,9 @@ ENDMODULE
 27
 16384
 ```
+
+The alias `ByteStack<16>` supplies `BYTE` and passes 16 on to
+`Stack`. You could also write `Stack<BYTE,16> keys`.
 
 Each stack takes 17 bytes. One byte holds the count. The other
 sixteen hold the items. `N` takes no room in the record. The compiler
@@ -384,6 +415,32 @@ shared.
 > The stack still holds eight words because `addresses` determines
 > the item type and capacity.
 
+## Passing a value to the next call
+
+In the [stack example](../../samples/option-result/stack.act), each digit
+is worth a hundred points. `Pop` returns an option. To score a digit
+only when there is one, pass the option to `Map` and give it the
+name of the scoring function.
+
+```text
+Pop(@digits) |> Map(Score)
+```
+
+This **pipeline** means `Map(Pop(@digits),@Score)`. The compiler
+inserts the value on the left as the first argument of the call on
+the right. `Pop` runs once. The callback parameter tells the compiler
+to take the address of `Score`. The library calls it for `SOME(0)`
+just as it does for `SOME(7)`. It skips it for `NONE`.
+
+Stages run from left to right. Write `x |> F()` for `F(x)`.
+A later call still receives an absent value. To return early, use
+[the option check](18-errors.md#returning-an-absent-value).
+Write `x? |> F()` to check the input or `(x |> F())?` to check the result.
+
+The [complete score example](../../samples/option-result/score.act)
+combines these forms. Run it to see why a score of zero, a missing
+digit and a read error need separate answers.
+
 ## Syntax and rules
 
 A **type parameter** such as `T` stands for a type in a definition.
@@ -396,8 +453,8 @@ A **type argument** such as `BYTE` supplies the type for a particular use.
 | `TYPE View<T>=UNION […]` | The fields share storage. The largest field determines the size on Atari. |
 | [`TYPE Result<T,E>=VARIANT […]`](#supplying-two-types) | Supply one type for each parameter, in order. |
 | `Option<BYTE> slot` | Declare a variable of a complete type. Construct a value before reading it. |
-| [`Option<BYTE>.SOME(i)`](#one-definition-for-two-searches) | Supply the type argument on the constructor. |
-| `Option<BYTE>.NONE` | Keep the type argument even when the alternative has no fields. |
+| [`Option<BYTE>.SOME(i)`](#one-definition-for-two-searches) | A qualified constructor supplies its own type. |
+| `Option<BYTE>.NONE` | Write `.NONE` when the type is known. |
 | `WHEN Option<BYTE>.SOME(i) THEN …` | Match the selector’s type exactly. The arm gets a read-only `BYTE` named `i`. |
 | `LET saved=hits` | Infer the complete type from the value and copy it. |
 | [`Option<CARD> FUNC Find(…)`](#supplying-a-type) | Declare a function that always returns an option with a `CARD` field. |

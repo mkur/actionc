@@ -1,0 +1,304 @@
+; One packed stereo stream in continuously mapped RAM. The caller owns
+; the VBI and both POKEYs. Suspend ticks before Init or Stop. See
+; tools/pokey-stream for the 11-column format and packer.
+MODULE ATARI.POKEY.STREAM
+
+USE ATARI.POKEY
+USE ATARI.GTIA
+
+VOLATILE BYTE rightAUDF1=$D210, rightAUDC1=$D211,
+              rightAUDF2=$D212, rightAUDC2=$D213,
+              rightAUDF3=$D214, rightAUDC3=$D215,
+              rightAUDF4=$D216, rightAUDC4=$D217,
+              rightAUDCTL=$D218, rightSKCTL=$D21F
+
+; Select PAL (0), NTSC (positive), or setup ($80). Only setup reads
+; the stream address. All counters live in writable operands.
+VOLATILE BYTE control
+VOLATILE CARD streamBase
+
+; Call once per VBI, even when the picture stays the same. Clobbers A/X/Y
+; and flags. No zero-page scratch, timer interrupt or OS vector changes.
+PUBLIC PROC Tick=*()
+ASM OPAQUE
+    lda control
+    beq play
+    bpl ntsc
+    jmp bind
+ntsc:
+    inc divider
+    lda divider:#0
+    cmp #6
+    bne play
+    lda #0
+    sta divider
+    rts
+
+play:
+    ldy phase:#0
+    beq sequence
+
+; Eleven ticks out of twelve fall straight through to output. Write the
+; shared values first, then each chip's independent registers.
+output:
+    lda reg6:$FFFF,y
+    sta POKEY.AUDCTL
+    sta rightAUDCTL
+    lda reg7:$FFFF,y
+    sta POKEY.AUDF3
+    sta rightAUDF3
+    lda reg8:$FFFF,y
+    sta POKEY.AUDC3
+    sta rightAUDC3
+    lda reg9:$FFFF,y
+    sta POKEY.AUDF4
+    sta rightAUDF4
+    lda reg10:$FFFF,y
+    sta POKEY.AUDC4
+    sta rightAUDC4
+    lda reg0:$FFFF,y
+    sta POKEY.AUDF1
+    lda reg1:$FFFF,y
+    sta POKEY.AUDF2
+    lda reg2:$FFFF,y
+    sta POKEY.AUDC2
+    lda reg3:$FFFF,y
+    sta rightAUDF1
+    lda reg4:$FFFF,y
+    sta rightAUDF2
+    lda reg5:$FFFF,y
+    sta rightAUDC2
+
+    iny
+    cpy #12
+    beq nextStep
+    sty phase
+    rts
+nextStep:
+    ldy #0
+    sty phase
+    inc step
+    lda step
+    cmp #8
+    beq nextPosition
+    rts
+nextPosition:
+    sty step
+    inc pos
+    lda pos
+    cmp length:#0
+    bne done
+    sty pos
+done:
+    rts
+
+sequence:
+    ldx step:#0
+    beq position
+    jmp lookup
+
+; Every 96 ticks, select an eight-step pattern for each register column.
+; Init binds the split order tables. A label between mnemonic and operand
+; names the operand's low byte. All patched addresses must stay absolute.
+position:
+    ldx pos:#0
+    lda order0Lo:$FFFF,x
+    sta pattern0
+    lda order0Hi:$FFFF,x
+    sta pattern0+1
+    lda order1Lo:$FFFF,x
+    sta pattern1
+    lda order1Hi:$FFFF,x
+    sta pattern1+1
+    lda order2Lo:$FFFF,x
+    sta pattern2
+    lda order2Hi:$FFFF,x
+    sta pattern2+1
+    lda order3Lo:$FFFF,x
+    sta pattern3
+    lda order3Hi:$FFFF,x
+    sta pattern3+1
+    lda order4Lo:$FFFF,x
+    sta pattern4
+    lda order4Hi:$FFFF,x
+    sta pattern4+1
+    lda order5Lo:$FFFF,x
+    sta pattern5
+    lda order5Hi:$FFFF,x
+    sta pattern5+1
+    lda order6Lo:$FFFF,x
+    sta pattern6
+    lda order6Hi:$FFFF,x
+    sta pattern6+1
+    lda order7Lo:$FFFF,x
+    sta pattern7
+    lda order7Hi:$FFFF,x
+    sta pattern7+1
+    lda order8Lo:$FFFF,x
+    sta pattern8
+    lda order8Hi:$FFFF,x
+    sta pattern8+1
+    lda order9Lo:$FFFF,x
+    sta pattern9
+    lda order9Hi:$FFFF,x
+    sta pattern9+1
+    lda order10Lo:$FFFF,x
+    sta pattern10
+    lda order10Hi:$FFFF,x
+    sta pattern10+1
+    ldx #0
+
+; Every 12 ticks, resolve a sequence ID through the column's dictionary
+; and change the address used by the output loop. The first six columns
+; use bank 0 and the five shared columns use bank 1.
+lookup:
+    ldy pattern0:$FFFF,x
+    lda dict0Lo:$FFFF,y
+    sta reg0
+    lda dict0Hi:$FFFF,y
+    sta reg0+1
+    ldy pattern1:$FFFF,x
+    lda dict1Lo:$FFFF,y
+    sta reg1
+    lda dict1Hi:$FFFF,y
+    sta reg1+1
+    ldy pattern2:$FFFF,x
+    lda dict2Lo:$FFFF,y
+    sta reg2
+    lda dict2Hi:$FFFF,y
+    sta reg2+1
+    ldy pattern3:$FFFF,x
+    lda dict3Lo:$FFFF,y
+    sta reg3
+    lda dict3Hi:$FFFF,y
+    sta reg3+1
+    ldy pattern4:$FFFF,x
+    lda dict4Lo:$FFFF,y
+    sta reg4
+    lda dict4Hi:$FFFF,y
+    sta reg4+1
+    ldy pattern5:$FFFF,x
+    lda dict5Lo:$FFFF,y
+    sta reg5
+    lda dict5Hi:$FFFF,y
+    sta reg5+1
+    ldy pattern6:$FFFF,x
+    lda dict6Lo:$FFFF,y
+    sta reg6
+    lda dict6Hi:$FFFF,y
+    sta reg6+1
+    ldy pattern7:$FFFF,x
+    lda dict7Lo:$FFFF,y
+    sta reg7
+    lda dict7Hi:$FFFF,y
+    sta reg7+1
+    ldy pattern8:$FFFF,x
+    lda dict8Lo:$FFFF,y
+    sta reg8
+    lda dict8Hi:$FFFF,y
+    sta reg8+1
+    ldy pattern9:$FFFF,x
+    lda dict9Lo:$FFFF,y
+    sta reg9
+    lda dict9Hi:$FFFF,y
+    sta reg9+1
+    ldy pattern10:$FFFF,x
+    lda dict10Lo:$FFFF,y
+    sta reg10
+    lda dict10Hi:$FFFF,y
+    sta reg10+1
+    ldy #0
+    jmp output
+
+; Setup runs synchronously inside Init so all operand labels are local to
+; this block. Only setup reads the descriptor. Tick never follows a pointer.
+bind:
+    lda streamBase
+    sta descriptor
+    lda streamBase+1
+    sta descriptor+1
+    ldy #0
+    jsr readByte
+    sta length
+
+; Each order pointer supplies one absolute indexed load in position.
+    ldx #0
+bindOrder:
+    jsr readByte
+    sta order0Lo,x
+    jsr readByte
+    sta order0Lo+1,x
+    txa
+    clc
+    adc #6             ; LDA abs,X and STA abs
+    tax
+    cpy #45
+    bne bindOrder
+
+; Reuse the same pair of pointers for each column of a dictionary.
+    ldx #0
+bindBank:
+    jsr readByte
+    sta dict0Lo,x
+    jsr readByte
+    sta dict0Lo+1,x
+    jsr readByte
+    sta dict0Hi,x
+    jsr readByte
+    sta dict0Hi+1,x
+    txa
+    clc
+    adc #15            ; five absolute instructions per lookup
+    tax
+    cpx #11*15
+    beq ready
+    ldy #45            ; bank 0 starts at descriptor byte 45
+    cpx #6*15
+    bcc bindBank
+    ldy #49            ; bank 1
+    bne bindBank
+
+ready:
+    lda #0
+    sta phase
+    sta step
+    sta pos
+    sta divider
+    sta POKEY.AUDC1
+    sta rightAUDC1
+    lda #POKEY.SKCTL_NORMAL
+    sta POKEY.SKCTL
+    sta rightSKCTL
+    lda GTIA.PAL
+    and #$0E
+    sta control
+    rts
+
+readByte:
+    lda descriptor:$FFFF,y
+    iny
+    rts
+ENDASM
+
+; Pass @Tune.Stream from a generated module. Tick zero is due next VBI.
+PUBLIC PROC Init(BYTE POINTER stream)
+  streamBase=CARD(stream)
+  control=$80
+  Tick()
+RETURN
+
+PUBLIC PROC Stop()
+  ASM
+    lda #0
+    sta POKEY.AUDC1
+    sta POKEY.AUDC2
+    sta POKEY.AUDC3
+    sta POKEY.AUDC4
+    sta rightAUDC1
+    sta rightAUDC2
+    sta rightAUDC3
+    sta rightAUDC4
+  ENDASM
+RETURN
+
+ENDMODULE

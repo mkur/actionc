@@ -6,6 +6,7 @@ use forms::{Form, Forms};
 // Extracted from src/codegen.rs: emitter
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Emitter {
+    pub(super) additional: LoadRanges,
     forms: Option<Box<Forms>>,
     pub(super) origin: u16,
     pub(super) bytes: Vec<u8>,
@@ -636,6 +637,16 @@ impl Emitter {
         self.emit_u8(value);
     }
 
+    pub(crate) fn emit_cpx_absolute(&mut self, address: Absolute) {
+        self.opcode(opcode::CPX_ABS);
+        self.emit_absolute_operand(address);
+    }
+
+    pub(crate) fn emit_cpx_zero_page(&mut self, address: ZeroPage) {
+        self.opcode(opcode::CPX_ZP);
+        self.emit_u8(address.address());
+    }
+
     pub fn emit_cpx_imm(&mut self, value: u8) {
         self.opcode(opcode::CPX_IMM);
         self.emit_u8(value);
@@ -985,7 +996,7 @@ impl Emitter {
     pub(crate) fn finish_with_relocations(mut self) -> Result<FinalizedEmission, Vec<Diagnostic>> {
         self.write_forms()?;
         let relocations = self.checked_relocations()?;
-        Ok(FinalizedEmission {bytes: self.bytes, relocations})
+        Ok(FinalizedEmission { additional: self.take_ranges(), bytes: self.bytes, relocations })
     }
 
     /// Check the same patch table for a frozen plan and for its encoding.
@@ -2367,6 +2378,8 @@ pub mod opcode {
     pub const CMP_ABS_X: u8 = 0xDD;
     pub const CMP_IZY: u8 = 0xD1;
     pub const CPX_IMM: u8 = 0xE0;
+    pub const CPX_ZP: u8 = 0xE4;
+    pub const CPX_ABS: u8 = 0xEC;
     pub const SBC_IMM: u8 = 0xE9;
     pub const SBC_ZP: u8 = 0xE5;
     pub const SBC_IZX: u8 = 0xE1;

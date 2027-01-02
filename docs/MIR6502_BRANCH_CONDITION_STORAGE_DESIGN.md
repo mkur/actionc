@@ -229,14 +229,27 @@ execution, register and flag clobbers, stack behavior and the
 independent. In particular, excluding a result store grants no
 permission to reuse scratch or ignore a pointer write.
 
-The same scan can reduce the upper bound on **future** spill storage.
-Count an eligible result's slot once only when the installed frame
-contains it exactly once and no physical access needs it. A separate
-store can keep the slot even when the comparison itself uses flags.
-Pass only the remaining count to the first-free scratch reservation.
+The same scan establishes two bounds for the scheduled routine.
+
+* **Frame cells.** Exclude a flags-only result only when its slot occurs
+  exactly once and has no separate physical access. A separate store can
+  keep the slot even when the comparison itself uses flags.
+* **Block-local scratch.** Start with the surviving frame count. A unique
+  physical spill with a read and a definite write spanning multiple blocks
+  cannot use the block-local allocator. Exclude it from this bound only.
+  It keeps its frame storage and may still qualify for independent
+  cross-block placement. A possible write alone proves no definition.
+
 Keep the full count for open dependencies, machine summaries and
-synthetic capture views. Never remove an assigned scratch byte, a
-resident home or a reservation inherited from another routine.
+synthetic capture views. Add the first free bytes up to the scratch
+bound to the inherited reservations. Keep every assigned scratch byte,
+resident home and descendant reservation.
+
+Record the exact additional bytes for each routine. During late local
+allocation, intersect them with the current free bytes and bind the
+selected addresses directly. Both attempts at callee cleanup use the
+same limit. A newly eligible spill stays in RAM when no reserved byte
+remains. See the [standalone example](benchmarks/6502-scheduled-spills/TN_FOR_LIMIT.md).
 
 Publish through the existing exit summary used by
 [`ResidenceCalls::compiled`](../src/mir6502/parameter_homes/calls.rs#L54-L64).

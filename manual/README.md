@@ -2,9 +2,16 @@
 
 **Programmer’s Manual for Atari 8-bit computers · Preview edition**
 
-Start with [the greeting on the cover](guide.md), then
-[read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard). Use
-`actionc --wait-for-key` with the default MIR6502 mode and standalone runtime.
+[Read the PDF](actionc-manual.pdf) for a printable book with bookmarks and
+a clickable contents page. Open the [HTML edition](actionc-manual.html)
+in a browser for offline reading. It includes the illustrations and fonts.
+Both editions come with the compiler. You can also
+[download the nightly HTML](https://github.com/mkur/actionc/releases/download/nightly/actionc-manual.html)
+separately.
+
+Start with [the greeting on the cover](guide.md). Follow the
+[installation instructions](contents.md#2-installing-and-using-the-compiler)
+to compile it, then [read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard).
 
 The [core language reference](contents.md#part-ii-the-core-language) covers
 Chapters 4–12, from [using the system library](chapters/04-structure.md#calling-the-system-library)
@@ -50,12 +57,19 @@ font installation or separate typesetting installation.
 | `python manual/build.py html` | Write `build/manual/actionc-manual.html` |
 | `python manual/build.py pdf` | Write `build/manual/actionc-manual.pdf` |
 | `python manual/build.py all` | Validate and write both files |
+| `python manual/build.py banner` | Typeset the repository banner in `build/manual/modern-action.png` |
 | `python -B -m unittest discover -s manual` | Test links, fonts, embedded assets, line endings and the Chapter 6 arithmetic |
 
-Open the single HTML file directly in a browser. Use Find to search the
-entire book, including the code. The A4 PDF has bookmarks and a clickable
-contents list. The [manual workflow](../.github/workflows/manual.yml) builds
-both files as a downloadable preview artifact on changes to the manual.
+The [manual workflow](../.github/workflows/manual.yml) builds both files
+for review when the manual changes. To refresh the copies in the repository,
+commit the source changes first so the book links to the correct revision.
+Run `python manual/build.py all`, review the results, then copy
+`actionc-manual.pdf` and `actionc-manual.html` from `build/manual/` into
+`manual/` and commit both together.
+
+To refresh the [repository banner](../docs/images/modern-action.png), run
+`python manual/build.py banner` and copy the PNG into `docs/images/`.
+The banner and PDF cover share the same type settings and color palette.
 
 ## Design and type
 

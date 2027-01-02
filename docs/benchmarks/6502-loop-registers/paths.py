@@ -81,16 +81,18 @@ def linked(stem):
         result[key] = (result[key][0], state)
 
     # Room zero initialized the row pointers. Exercise both secondary TileAt calls.
-    bot, cursor = address('PLAY_bots'), address('PLAY_cursor')
+    bot = address('PLAY_bots')
+    # Retained benchmark listings predate the enemySlot rename.
+    enemy_slot = address('PLAY_enemySlot' if 'global_PLAY_enemySlot' in listing else 'PLAY_cursor')
     for below, above, random in product((0, 22), (0, 22), (0, 1, 100)):
-        ram[cursor] = 3
+        ram[enemy_slot] = 3
         ram[bot:bot + 7] = [40, 12, 1, 1, 0, 1, 0]
         for row, tile in enumerate((above, 17, below), 7):
             ram[cells + row * 40 + 10] = tile
         call('PLAY.MoveEnemy', (below, above, random), random)
         dy = (1 if below else -1 if above else 0) if random < 100 else 0
         dx = -1 if dy and not random & 1 else 1
-        assert ram[cursor] == 0
+        assert ram[enemy_slot] == 0
         assert bytes(ram[bot:bot + 7]) == struct.pack('<BBBhh', 40 + int(dy == 0), 12 + dy, 1, dx, dy)
 
     for key, (_, cycles, *state) in samples(stem).items():

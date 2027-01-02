@@ -9,25 +9,37 @@ compiler builds do not resolve or compile the VM.
 
 From the repository root, select a compiler target, a VM target, or library
 tests. Use `--case` for a test name prefix and `--list` to preview a selection.
+A focused request fails if it selects no eligible cases.
 
 ```sh
+python3 tools/test-standalone.py --test nir_corpus
+python3 tools/test-standalone.py --test nir_fixtures --case nir_fixtures_match
 python3 tools/test-standalone.py --test mir6502_branching_tail_calls
-python3 tools/test-standalone.py --vm --test kefrens --case mode_e
+python3 tools/test-standalone.py --vm --test kefrens --case generated_mode_d
 python3 tools/test-standalone.py --lib --list
 ```
 
 Run `python3 tools/test-standalone.py --all` **only on explicit request**.
-It runs the registered standalone tests in both crates and reports failure if
-either crate fails. Routine local checks stay focused. Normal Cargo and CI
-runs keep their original runtime coverage.
+It runs registered standalone cases and reviewed ordinary tests in both
+crates, including the NIR corpus and SemIR, NIR and MIR6502 snapshots.
+Use `--all --list` to inspect coverage without executing tests. A failure in
+either group or crate fails the run. Ignored tests stay ignored. Normal Cargo
+and hosted CI runs keep their full runtime coverage.
 
-Register a standalone test with `#[atari_test::case]` in place of `#[test]`.
-For a shared test, iterate over `atari_test::runtimes!(Runtime)` or use
-`atari_test::standalone_only!()` to skip cartridge rows in a custom matrix.
-Check helpers as well as the test body. Keep tests requiring both providers
-under `#[test]`. The runner enables the test dependency's `standalone` feature
-and filters on the resulting `standalone_suite_` test name prefix. Ignored
-tests stay ignored.
+When adding coverage, check the test body and its helpers. Some low-level
+emission helpers default to the cartridge runtime.
+
+- In mixed targets, register eligible cases with `#[atari_test::case]`.
+  The local runner enables `atari-test/standalone` and selects the resulting
+  `standalone_suite_` names. Use `atari_test::runtimes!(Runtime)` or
+  `atari_test::standalone_only!()` to skip cartridge rows in custom matrices.
+- Where every ordinary `#[test]` is runtime-independent or standalone-safe,
+  add the target to `TESTS`, `BINS` or `LIB_MODULES` in the
+  [runner](../test-standalone.py). Library entries name top-level modules.
+  Registered cases in these groups run once.
+- Keep cartridge-only tests and tests requiring both providers under
+  `#[test]` outside those groups. If a reviewed group becomes mixed, remove
+  it from the list and register its eligible tests individually.
 
 ## VM coverage
 

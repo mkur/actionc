@@ -30,7 +30,7 @@ Two adjacent bindings in [AUDIO.Movement](../samples/mr-robot/audio.act#L64-L72)
 illustrate the problem.
 
 ```action
-LET direction=PLAY.robot.stick & PLAY.HorizontalMask
+LET direction=PLAY.robot.moveDir & PLAY.HorizontalMask
 LET ladder=PLAY.floor=ROOM.Cell.LadderL OR PLAY.floor=ROOM.Cell.LadderR
 LET walking=direction=PLAY.StickLeft OR direction=PLAY.StickRight
 ```
@@ -42,7 +42,7 @@ the full standalone `-O3` listing at `$3000` spends 49 bytes on each of
 The code reloads the first byte, combines it with the second using `ORA`
 and stores the result. Both bindings are in the same MIR block. The first
 reads an ordinary global and the second reads a local. Later code reads
-`walking` in more than one place, including a call to `Transport`.
+`walking` in more than one place, including a call to `AUDIO.Teleport`.
 
 The listing census below counts a conditional branch choosing two
 immediate loads of zero and one, each stored to the same spill, with

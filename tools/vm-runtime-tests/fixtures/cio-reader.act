@@ -1,63 +1,67 @@
 MODULE READER_TEST
 USE ATARI.CIO
+USE ATARI.CIO.BUFFER AS Buf
 USE SYS
 
 STRING path="D:BLOCK.BIN",otherPath="D:OTHER.BIN"
-CIO.Reader input,other
+Buf.Reader input,other
 BYTE ARRAY buffer(64)
 BYTE ARRAY bytes(16)=$0800
 PROC Finished=$07F0()
 
-PROC Check(BYTE ok)
-  IF ok=0 THEN SYS.PrintE("Unexpected failure") FI
-RETURN
-
-PROC CheckIO(CIO.Result outcome)
-  CASE outcome OF
-    WHEN CIO.Result.OK THEN RETURN
-    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(status)
+PROC Report(CIO.IOError reason)
+  CASE reason OF
+    WHEN CIO.IOError.END_OF_FILE THEN SYS.PrintE("EOF")
+    ELSE SYS.PrintBE(BYTE(reason))
   ESAC
 RETURN
 
-PROC Report(CIO.ReadError reason)
-  CASE reason OF
-    WHEN CIO.ReadError.END_OF_FILE THEN SYS.PrintE("EOF")
-    WHEN CIO.ReadError.ERROR(status) THEN SYS.PrintBE(status)
+PROC Check(CIO.Result outcome)
+  CASE outcome OF
+    WHEN .OK THEN RETURN
+    WHEN .ERROR(e) THEN Report(e)
+  ESAC
+RETURN
+
+PROC Store(CIO.Value<BYTE> outcome BYTE POINTER dest)
+  CASE outcome OF
+    WHEN .OK(b) THEN dest^=b
+    WHEN .ERROR(e) THEN Report(e)
   ESAC
 RETURN
 
 PROC Main()
-  ; A closed channel must report its actual device error. Reuse this reader
-  ; after opening the file to check that initialization clears the error.
-  CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
-  IF CIO.ReadByte(@input,@bytes(0))=0 THEN Report(input.error) FI
+  ; A saved error must survive another read on the same channel.
+  Buf.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
+  LET closed=Buf.ReadByte(@input)
+  Check(CIO.Open(2,path,CIO.READ_ONLY,0))
+  Check(CIO.Open(3,otherPath,CIO.READ_ONLY,0))
+  Buf.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
+  Buf.InitReader(@other,3,0,0)
 
-  CheckIO(CIO.Open(2,path,CIO.READ_ONLY,0))
-  CheckIO(CIO.Open(3,otherPath,CIO.READ_ONLY,0))
-  CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))
-  CIO.InitReader(@other,3,0,0)
-
-  Check(CIO.ReadByte(@input,@bytes(0)))
-  Check(CIO.ReadByte(@other,@bytes(12)))
-  Check(CIO.SkipBytes(@input,60))
-  Check(CIO.ReadBytes(@input,@bytes(1),5))
+  Store(Buf.ReadByte(@input),@bytes(0))
+  Store(closed,@bytes(15))
+  Store(Buf.ReadByte(@other),@bytes(12))
+  Check(Buf.SkipBytes(@input,60))
+  Check(Buf.ReadBytes(@input,@bytes(1),5))
 
   ; Skip across two refills, then copy across the final partial block.
-  Check(CIO.SkipBytes(@input,188))
-  Check(CIO.ReadBytes(@input,@bytes(6),5))
-  Check(CIO.SkipBytes(@input,1))
-  Check(CIO.ReadByte(@input,@bytes(11)))
-
-  IF CIO.ReadByte(@input,@bytes(15))=0 THEN Report(input.error) FI
-  IF CIO.SkipBytes(@input,1)=0 THEN Report(input.error) FI
-  Check(CIO.ReadBytes(@input,@bytes(15),0))
-  Check(CIO.SkipBytes(@input,0))
+  Check(Buf.SkipBytes(@input,188))
+  Check(Buf.ReadBytes(@input,@bytes(6),5))
+  CASE Buf.ReadByte(@input) OF
+    WHEN .OK(b) THEN IF b#$88 THEN SYS.PrintE("Incorrect byte") FI
+    WHEN .ERROR(e) THEN Report(e)
+  ESAC
+  Store(Buf.ReadByte(@input),@bytes(11))
+  Store(Buf.ReadByte(@input),@bytes(15))
+  Check(Buf.SkipBytes(@input,1))
+  Check(Buf.ReadBytes(@input,@bytes(15),0))
+  Check(Buf.SkipBytes(@input,0))
 
   ; The second reader has only two bytes left. Leave the last byte untouched.
-  IF CIO.ReadBytes(@other,@bytes(13),3)=0 THEN Report(other.error) FI
-
-  CheckIO(CIO.Close(2))
-  CheckIO(CIO.Close(3))
+  Check(Buf.ReadBytes(@other,@bytes(13),3))
+  Check(CIO.Close(2))
+  Check(CIO.Close(3))
   Finished()
 RETURN
 ENDMODULE

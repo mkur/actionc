@@ -1,0 +1,36 @@
+MODULE SCORES
+USE Option FROM OPTIONS
+USE RESULTS AS R
+USE Result FROM RESULTS
+TYPE MaybeDigit=Option<BYTE>
+TYPE Checked<T>=Result<T,BYTE>
+BYTE seed=$6FF,kind=$600
+CARD output=$601
+PROC Done=$7F0()
+
+Option<CARD> FUNC Points(MaybeDigit digit)
+  ; count second
+  LET n=digit?
+RETURN(.SOME(CARD(n)*100))
+
+Checked<Option<CARD>> FUNC Score(Checked<MaybeDigit> input)
+  ; count first
+  USE ALL FROM R
+RETURN(input |> Map(Points))
+
+Checked<MaybeDigit> FUNC Value(BYTE ch)
+  IF ch=42 THEN RETURN(.ERROR(ch)) FI
+  IF ch>9 THEN RETURN(.OK(.NONE)) FI
+RETURN(.OK(.SOME(ch)))
+
+PROC Main()
+  ; counters
+  output=0
+  CASE Score(Value(seed)) OF
+    WHEN .OK(.SOME(n)) THEN kind=1 output=n
+    WHEN .OK(.NONE) THEN kind=2
+    WHEN .ERROR(code) THEN kind=3 output=code
+  ESAC
+  Done()
+RETURN
+ENDMODULE

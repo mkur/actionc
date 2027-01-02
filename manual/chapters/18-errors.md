@@ -306,12 +306,13 @@ need a way to reposition the device.
 
 A real file can end early or a device can report an error.
 The [Atari CIO module](../../embedded/modules/atari/cio.act) gives
-these failures different alternatives of `CIO.ReadError`.
+each failure a one-byte `CIO.IOError` code.
 
 Suppose the file starts with a one-byte version followed by the
 high byte and low byte from Listing 18–4. This fragment belongs
-in a module with `USE ATARI.CIO`. The caller opens the channel,
-calls `CIO.InitReader` and passes the address of the reader.
+in a module with `USE ATARI.CIO` and `USE ATARI.CIO.BUFFER AS Buf`.
+The caller opens the channel, calls `Buf.InitReader` and passes
+the address of the reader.
 
 ```text
 TYPE Score=VARIANT [
@@ -320,29 +321,30 @@ TYPE Score=VARIANT [
   IO_ERROR [BYTE status]
 ]
 
-Score FUNC ReadScore(CIO.Reader POINTER input)
-  ON CIO.ReadError(reason)
+Score FUNC ReadScore(Buf.Reader POINTER input)
+  ON CIO.IOError(reason)
     CASE reason OF
-      WHEN CIO.ReadError.END_OF_FILE THEN
+      WHEN CIO.IOError.END_OF_FILE THEN
         RETURN(Score.SHORT_FILE)
-      WHEN CIO.ReadError.ERROR(status) THEN
-        RETURN(Score.IO_ERROR(status))
+      ELSE
+        RETURN(Score.IO_ERROR(BYTE(reason)))
     ESAC
 
-  CIO.SkipExact(input,1)?
-  LET high=CIO.NextByte(input)?
-  LET low=CIO.NextByte(input)?
+  Buf.SkipBytes(input,1)?
+  LET high=Buf.ReadByte(input)?
+  LET low=Buf.ReadByte(input)?
 RETURN(Score.POINTS((CARD(high) LSH 8)%low))
 ```
 
-`SkipExact` and `ReadExact` return `CIO.ReadStatus` with an empty
-`OK`. Check them as statements. The older `SkipBytes` and `ReadBytes`
-return a flag, so use `IF` with those routines.
+`Buf.SkipBytes` and `Buf.ReadBytes` return `CIO.Result` with an empty
+`OK`. Check them as statements. Both operations require the full
+byte count and can span several refills.
 
-After the version byte, each successful `NextByte` supplies one
-byte. All three checks can fail with a `CIO.ReadError`. The handler
-matches that variant. An `ON BYTE(status)` handler would miss both
-failures. The status byte is inside one alternative of the error.
+After the version byte, each successful `Buf.ReadByte` supplies one
+byte. All three checks report failures as `CIO.IOError`. The handler
+recognizes end of file by name. Its `ELSE` arm preserves every other
+status, including device-specific codes. An `ON BYTE(status)` handler
+would miss both failures because the enum has its own type.
 
 | File bytes in hexadecimal | Result |
 | --- | --- |
@@ -357,10 +359,82 @@ Save the result of `ReadScore`, close the channel and then use
 cleanup. The [Koala loader in `samples/graphics/koala/koala.act`](../../samples/graphics/koala/koala.act)
 preserves a read error if closing the file also fails.
 
+For one character, use `CIO.GetD` directly. This function owns
+channel 2 after a successful open. It saves both results before
+checking either one.
+
+```text
+CIO.Value<CHAR> FUNC FirstCharacter(STRING path)
+  CIO.Open(2,path,CIO.READ_ONLY,0)?
+  LET input=CIO.GetD(2)
+  LET closed=CIO.Close(2)
+  LET ch=input?
+  closed?
+RETURN(.OK(ch))
+```
+
+If the file is empty, `input?` forwards `.END_OF_FILE`. If it
+contains the byte `$88`, the function can return that character.
+Only the device status marks the end of the file. The
+[digit example](../../samples/option-result/main.act) shows how
+one `ON CIO.IOError(e)` handler covers open, read and close.
+
+On an open output channel, `CIO.PutD(channel,ch)?` writes one
+character. For a special command taking a string specification,
+use `CIO.XIO(channel,command,aux1,aux2,spec)?`. Commands start at
+`$0E`. Both calls return `CIO.Result`, so check them as statements.
+
 When the end of the file is a normal way to finish, you may need
-the final bytes. Use `CASE` on `CIO.BGet`. Both `DATA(n)` and
-`END_OF_FILE(n)` supply a count of usable bytes. Process those
-`n` bytes before stopping at the end of the file.
+the final bytes. Use `CIO.BGet` for a block, replacing the former
+`CIO.ReadBlock`. Match `.OK(part)` and `.ERROR(e)` or write
+`LET part=CIO.BGet(channel,dest,size)?`. Process `part.count` bytes
+before stopping when `part.atEnd` is set.
+
+## Returning an absent value
+
+A missing digit may be an ordinary answer. If the function also
+returns an option, a single `?` can pass that answer back.
+
+### **Listing 18–5.** Score an optional digit
+
+```action mir6502
+MODULE DIGITS
+USE SYS
+USE Option FROM OPTIONS
+
+Option<CARD> FUNC Points(Option<BYTE> digit)
+  LET n=digit?
+RETURN(.SOME(CARD(n)*100))
+
+PROC Show(Option<BYTE> digit)
+  CASE Points(digit) OF
+    WHEN .SOME(n) THEN SYS.PrintCE(n)
+    WHEN .NONE THEN SYS.PrintE("NO DIGIT")
+  ESAC
+RETURN
+
+PROC Main()
+  Show(.SOME(7))
+  Show(.SOME(0))
+  Show(.NONE)
+RETURN
+ENDMODULE
+```
+
+```output
+700
+0
+NO DIGIT
+```
+
+On the second call, `n` is zero and the multiplication runs. On
+the third, `Points` returns the `NONE` of `Option<CARD>` immediately.
+There is no error to pass to an `ON` handler.
+
+You can define your own option with exactly two alternatives,
+`SOME` with one field and `NONE` with no fields. The input and result
+can hold different types. In a procedure or a function that returns
+another kind of value, use `CASE` to decide what absence means.
 
 ## Syntax and rules
 
@@ -383,6 +457,8 @@ are up to you. Older programs can also use `FAILED` in place of
 | [`ON E(err) CASE err OF … ESAC`](#reading-a-score-with-cio) | Match an error variant. A function must return a value of its declared result type on every path. |
 
 ### Where a failed check goes
+
+For a result carrying an error, use the following rules.
 
 | What the routine declares | What happens on failure |
 | --- | --- |

@@ -419,12 +419,8 @@ fn direct_destination_and_guarded_label_keep_ordered_writes() {
             symbols::routine_address(&listing, "MACHINE.Label"),
             &[3, 0xfe, 0x78],
         );
-        assert_eq!(
-            traffic.1,
-            [
-                0x78fe, 0x78ff, 0x78fe, 0x7900, 0x78fe, 0x7901, 0x78fe, 0x7902, 0x78fe
-            ]
-        );
+        // Label reads the FOR limit text(0) once, then the four characters.
+        assert_eq!(traffic.1, [0x78fe, 0x78ff, 0x7900, 0x7901, 0x7902]);
         let writes: Vec<_> = vm
             .bus()
             .events()

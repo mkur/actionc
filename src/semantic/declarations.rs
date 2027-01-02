@@ -1,8 +1,9 @@
-//! Constants and record layouts share an explicit dependency
+//! Constants, record layouts and inferred arrays share an explicit dependency
 //! lifecycle. Dependencies are requested by semantic consumers, not recovered
 //! by a second AST expression evaluator or by speculative diagnostic retries.
 
 use super::*;
+use std::rc::Rc;
 
 #[derive(Default)]
 pub(super) struct NamedLayoutDeclarations {
@@ -20,6 +21,11 @@ struct LayoutDeclaration {
 
 #[derive(Clone)]
 enum LayoutDeclarationKind {
+    Alias { target: TypeRef, span: Span },
+    // Grouped entries share one declaration. Resolving a node only borrows
+    // its source, even if a nested layout query re-enters this resolver.
+    InferredArray { declaration: Rc<VarDecl>, entry: usize },
+    Generator(Rc<Generator>),
     Enum { members: Vec<EnumMember>, span: Span },
     Variant { alternatives: Vec<crate::ast::VariantAlternative>, span: Span },
     Union { fields: Vec<VarDecl>, span: Span },
@@ -62,6 +68,9 @@ impl Analyzer {
             let (name, class, span, kind) = match declaration {
                 Decl::Type(decl) => {
                     let kind = match &decl.definition {
+                        TypeDefinition::Alias(target) => LayoutDeclarationKind::Alias {
+                            target: target.clone(), span: decl.span,
+                        },
                         TypeDefinition::Record(fields) => LayoutDeclarationKind::Record {
                             name: decl.name.clone(), fields: fields.clone(),
                         },
@@ -105,12 +114,29 @@ impl Analyzer {
         debug_assert!(self.named_layout_declarations.nodes.is_empty());
         let mut records = Vec::new();
         let mut constants = Vec::new();
+        let mut generators = Vec::new();
         for region in &program.modules {
             for item in &region.items {
                 match item {
+                    Item::Generator(generator) => {
+                        let kind = LayoutDeclarationKind::Generator(Rc::new(generator.clone()));
+                        if let Some(id) = self.register_named_layout_declaration(scope, &generator.name, kind) {
+                            generators.push(id);
+                        }
+                    }
+                    Item::Declaration(Decl::Var(decl)) => {
+                        self.register_inferred_arrays(scope, decl);
+                    }
                     Item::Declaration(Decl::Type(decl)) => {
                         if !decl.parameters.is_empty() {
                             self.register_generic_definition(scope, decl);
+                            continue;
+                        }
+                        if let TypeDefinition::Alias(target) = &decl.definition {
+                            if let Some(id) = self.register_named_layout_declaration(scope, &decl.name,
+                                LayoutDeclarationKind::Alias { target: target.clone(), span: decl.span }) {
+                                records.push(id);
+                            }
                             continue;
                         }
                         if let TypeDefinition::Variant(alternatives) = &decl.definition {
@@ -185,10 +211,46 @@ impl Analyzer {
             .filter_map(|(id, definition)| (definition.scope == scope).then_some(*id)).collect();
         templates.sort();
         for id in templates { self.validate_generic_template(id); }
-        for id in records.into_iter().chain(constants) {
+        for id in records.into_iter().chain(constants).chain(generators) {
             self.resolve_named_layout_declaration(id, self.symbols.symbols[id.0].span);
         }
-        self.named_layout_declarations = NamedLayoutDeclarations::default();
+    }
+
+    fn register_inferred_arrays(&mut self, scope: ScopeId, decl: &VarDecl) {
+        if !self.options.compile_time_generators
+            || decl.storage != VarStorage::Array
+            || !matches!(decl.ty.base, TypeBase::Fund(_) | TypeBase::Named(_))
+            || is_string_type_ref(&decl.ty)
+        {
+            return;
+        }
+        let ty = self.value_type_from_type_ref(scope, &decl.ty);
+        if ty.as_scalar().is_none() {
+            return;
+        }
+        let mut shared = None;
+        for (index, entry) in decl.entries.iter().enumerate() {
+            if !entry.has_unbounded_list() {
+                continue;
+            }
+            let declaration = Rc::clone(shared.get_or_insert_with(|| Rc::new(decl.clone())));
+            let kind = LayoutDeclarationKind::InferredArray { declaration, entry: index };
+            if let Some(id) = self.register_named_layout_declaration(scope, &entry.name, kind) {
+                // SIZEOF can inspect this type before the variable pass resolves
+                // contextual names such as LONGCARD.
+                self.symbols.symbols[id.0].ty = Some(ty.clone());
+            }
+        }
+    }
+
+    /// An absent node leaves validation to the ordinary variable pass. A
+    /// failed node has already reported its error and must not be retried.
+    pub(super) fn resolve_inferred_array(&mut self, id: SymbolId, span: Span) -> Option<bool> {
+        let node = self.named_layout_declarations.nodes.get(&id)?;
+        if !matches!(node.kind, LayoutDeclarationKind::InferredArray { .. }) {
+            return None;
+        }
+        Some(self.resolve_named_layout_declaration(id, span))
     }
 
     fn register_named_layout_declaration(
@@ -222,7 +284,7 @@ impl Analyzer {
             TypeDefinition::Record(fields) => LayoutDeclarationKind::Record { name: name.into(), fields: fields.clone() },
             TypeDefinition::Union(fields) => LayoutDeclarationKind::Union { fields: fields.clone(), span },
             TypeDefinition::Variant(alternatives) => LayoutDeclarationKind::Variant { alternatives: alternatives.clone(), span },
-            TypeDefinition::Enum(_) => return,
+            TypeDefinition::Alias(_) | TypeDefinition::Enum(_) => return,
         };
         self.register_named_layout_declaration(scope, name, kind);
     }
@@ -240,6 +302,10 @@ impl Analyzer {
         };
         if let Some(active) = pending.active.last()
             && *active != id
+            // Variables and generators already saw the entire constant table
+            // before they participated in demand-driven layout resolution.
+            && !matches!(pending.nodes[active].kind,
+                LayoutDeclarationKind::InferredArray { .. } | LayoutDeclarationKind::Generator(_))
             && node.order >= pending.nodes[active].order
         {
             // Check source visibility even when another layout has already
@@ -256,9 +322,9 @@ impl Analyzer {
         self.resolve_named_layout_declaration(id, span)
     }
 
-    pub(super) fn ensure_named_enum_type(&mut self, id: SymbolId, span: Span) -> bool {
+    pub(super) fn ensure_named_type_identity(&mut self, id: SymbolId, span: Span) -> bool {
         if self.named_layout_declarations.nodes.get(&id)
-            .is_some_and(|node| matches!(node.kind, LayoutDeclarationKind::Enum { .. }))
+            .is_some_and(|node| matches!(node.kind, LayoutDeclarationKind::Enum { .. } | LayoutDeclarationKind::Alias { .. }))
         {
             self.resolve_named_layout_declaration(id, span)
         } else { true }
@@ -273,7 +339,7 @@ impl Analyzer {
         self.resolve_named_layout_declaration(id, span)
     }
 
-    fn resolve_named_layout_declaration(&mut self, id: SymbolId, span: Span) -> bool {
+    pub(super) fn resolve_named_layout_declaration(&mut self, id: SymbolId, span: Span) -> bool {
         let success = self.resolve_named_layout_declaration_node(id, span);
         if !success && let Some(active) = self.named_layout_declarations.active.last().copied() {
             self.named_layout_declarations
@@ -293,8 +359,17 @@ impl Analyzer {
             ResolutionState::Complete => return true,
             ResolutionState::Failed => return false,
             ResolutionState::Resolving => {
+                if node.dependency_failed {
+                    return false;
+                }
                 let active = &self.named_layout_declarations.active;
                 let start = active.iter().position(|active| *active == id).unwrap_or(0);
+                let category = if active[start..].iter().any(|id| matches!(
+                    self.named_layout_declarations.nodes[id].kind,
+                    LayoutDeclarationKind::InferredArray { .. }
+                )) { "array length" } else if active[start..].iter().any(|id| matches!(
+                    self.named_layout_declarations.nodes[id].kind, LayoutDeclarationKind::Alias { .. }
+                )) { "type alias" } else { "constant/record layout" };
                 let chain = active[start..]
                     .iter()
                     .chain(std::iter::once(&id))
@@ -303,8 +378,9 @@ impl Analyzer {
                     .join(" -> ");
                 self.diagnostics.push(Diagnostic::new(
                     span,
-                    format!("cyclic constant/record layout dependency: {chain}"),
+                    format!("cyclic {category} dependency: {chain}"),
                 ));
+                self.named_layout_declarations.nodes.get_mut(&id).unwrap().dependency_failed = true;
                 return false;
             }
             ResolutionState::Pending => {}
@@ -318,7 +394,30 @@ impl Analyzer {
             .state = ResolutionState::Resolving;
         self.named_layout_declarations.active.push(id);
         let diagnostic_count = self.diagnostics.len();
+        // A dependency has its own expression context, even when requested
+        // from an unevaluated layout operand or a generator argument.
+        let in_query = std::mem::take(&mut self.in_layout_query);
+        let in_generator = std::mem::take(&mut self.in_generator_expression);
         match kind {
+            LayoutDeclarationKind::Alias { target, span } => {
+                if !self.options.algebraic_types.aggregate_values {
+                    self.diagnostics.push(Diagnostic::new(span, "type aliases require the modern profile"));
+                } else if is_string_type_ref(&target) {
+                    self.diagnostics.push(Diagnostic::new(span, "STRING storage cannot be a type alias"));
+                } else {
+                    self.validate_type_ref(scope, &target, span);
+                    let value = self.value_type_from_type_ref(scope, &target);
+                    if !value.is_error() && self.diagnostics.len() == diagnostic_count {
+                        self.symbols.symbols[id.0].ty = Some(value.clone());
+                        self.generics.bindings.insert(id, value);
+                    }
+                }
+            }
+            LayoutDeclarationKind::Generator(generator) => self.bind_generator(scope, &generator),
+            LayoutDeclarationKind::InferredArray { declaration, entry } => {
+                let ty = self.value_type_from_type_ref(scope, &declaration.ty);
+                self.validate_initializer_elements(scope, &declaration, &declaration.entries[entry], ty);
+            }
             LayoutDeclarationKind::Enum { members, span } => self.define_enum(scope, id, &members, span),
             LayoutDeclarationKind::Variant { alternatives, span } => self.define_variant(scope, id, &alternatives, span),
             LayoutDeclarationKind::Union { fields, span } => self.define_union(scope, id, &fields, span),
@@ -332,6 +431,8 @@ impl Analyzer {
                 self.evaluate_declared_const(scope, id, declared_type, &entry);
             }
         }
+        self.in_layout_query = in_query;
+        self.in_generator_expression = in_generator;
         let success = self.diagnostics.len() == diagnostic_count
             && !self.named_layout_declarations.nodes[&id].dependency_failed;
         self.named_layout_declarations.active.pop();
@@ -402,6 +503,36 @@ mod tests {
                 3,
                 "dependencies must not duplicate fields"
             );
+        }
+    }
+
+    #[test]
+    fn named_array_length_cycles_report_one_chain_without_retrying() {
+        for (declarations, names) in [
+            ("BYTE ARRAY a=[Fill(ELEMENTS(a))]", ["a", "a"]),
+            (
+                "BYTE ARRAY a=[Fill(SIZEOF(b))], b=[Fill(ELEMENTS(a))]",
+                ["a", "b"],
+            ),
+            (
+                "BYTE ARRAY a=[Fill(Count)] CONST Count=ELEMENTS(a)",
+                ["a", "Count"],
+            ),
+        ] {
+            let source = format!(
+                "MODULE Data BYTE GENERATOR Fill(BYTE n) YIELD(n) RETURN
+                 {declarations} ENDMODULE"
+            );
+            let errors = analyze_named(&source, SemanticOptions::modern()).unwrap_err();
+            let chains: Vec<_> = errors.iter()
+                .filter_map(|error| error.message.strip_prefix("cyclic array length dependency: "))
+                .collect();
+            assert_eq!(chains.len(), 1, "{source}: {errors:?}");
+            let path: Vec<_> = chains[0].split(" -> ").collect();
+            assert_eq!(path.first(), path.last());
+            for name in names {
+                assert!(path.iter().any(|item| item.ends_with(name)), "{path:?}");
+            }
         }
     }
 

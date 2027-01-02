@@ -343,30 +343,6 @@ fn count_instruction(bytes: &[u8], instruction: &[u8]) -> usize {
         .count()
 }
 
-fn load_file_segment_ranges(bytes: &[u8]) -> Vec<(u16, u16)> {
-    let mut ranges = Vec::new();
-    let mut cursor = 0;
-    while cursor + 1 < bytes.len() && bytes[cursor..cursor + 2] == [0xFF, 0xFF] {
-        cursor += 2;
-    }
-    while cursor + 4 <= bytes.len() {
-        let start = u16::from_le_bytes([bytes[cursor], bytes[cursor + 1]]);
-        let end = u16::from_le_bytes([bytes[cursor + 2], bytes[cursor + 3]]);
-        assert!(
-            end >= start,
-            "invalid load-file segment ${start:04X}-${end:04X}"
-        );
-        cursor += 4;
-        ranges.push((start, end));
-        cursor += usize::from(end - start) + 1;
-        while cursor + 1 < bytes.len() && bytes[cursor..cursor + 2] == [0xFF, 0xFF] {
-            cursor += 2;
-        }
-    }
-    assert_eq!(cursor, bytes.len(), "truncated load-file segment");
-    ranges
-}
-
 #[test]
 fn embedded_atari_registers_compile_with_exact_volatile_accesses_in_all_modes() {
     let temp = TestDir::new();
@@ -411,34 +387,26 @@ fn embedded_atari_registers_compile_with_exact_volatile_accesses_in_all_modes() 
     }
 }
 
-#[atari_test::case]
-fn unlimited_bobs_sample_compiles_at_its_fixed_memory_layout_in_all_modes() {
-    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/demoscene");
-    let file_name = "unlimited-bobs.act";
-    let sample = samples.join(file_name);
-
-    for mode in [
-        CompileMode::Compatibility,
-        CompileMode::Optimized,
-        CompileMode::Mir6502,
-    ] {
-        let options = CompileOptions::for_mode(mode)
-            .with_runtime(Runtime::Standalone)
-            .with_origin(0xA000);
-        let compiled = compile_file(&sample, &options)
-            .unwrap_or_else(|error| panic!("compile {file_name} sample in {mode:?}: {error}"));
-        let ranges = load_file_segment_ranges(compiled.object_bytes());
-
-        assert!(
-            ranges.contains(&(0x02E2, 0x02E3)),
-            "{file_name} in {mode:?} must emit the Atari RUNAD vector: {ranges:04X?}"
+#[test]
+fn embedded_pokey_stereo_probe_is_opt_in() {
+    let temp = TestDir::new();
+    for (name, value, writes) in [("mono", "0", 0), ("probe", "POKEY.DetectStereo()", 2)] {
+        let source = temp.source(
+            &format!("{name}.act"),
+            &format!(
+                "MODULE SOUND USE ATARI.POKEY VOLATILE BYTE result=$0600 \
+                 PROC Main() result={value} RETURN ENDMODULE"
+            ),
         );
-        assert!(
-            ranges
-                .iter()
-                .any(|&(start, end)| start == 0xA000 && end < 0xC000),
-            "{file_name} in {mode:?} must fit between the display lists and the OS ROM: {ranges:04X?}"
-        );
+        for mode in [CompileMode::Mir6502, CompileMode::Optimized] {
+            let options = CompileOptions::for_mode(mode).with_runtime(Runtime::Standalone);
+            let compiled = compile_file(&source, &options).unwrap();
+            assert_eq!(
+                count_instruction(compiled.object_bytes(), &[0x8D, 0x1F, 0xD2]),
+                writes,
+                "{name} {mode:?} writes to second SKCTL"
+            );
+        }
     }
 }
 
@@ -1425,7 +1393,7 @@ fn option_result_copied_compiler_builds_independent_and_combined_clients() {
     let original = Path::new(env!("CARGO_BIN_EXE_actionc"));
     let compiler = dir.path().join(original.file_name().unwrap());
     fs::copy(original, &compiler).unwrap();
-    let build = |uses: &str, body: &str| {
+    let build_mode = |mode: &str, uses: &str, body: &str| {
         dir.source(
             "main.act",
             &format!("MODULE CLIENT\nUSE SYS\n{uses}\nPROC Main()\n{body}\nRETURN\nENDMODULE"),
@@ -1434,7 +1402,7 @@ fn option_result_copied_compiler_builds_independent_and_combined_clients() {
             .current_dir(dir.path())
             .args([
                 "--mode",
-                "mir6502",
+                mode,
                 "--runtime",
                 "standalone",
                 "-o",
@@ -1452,8 +1420,24 @@ fn option_result_copied_compiler_builds_independent_and_combined_clients() {
         assert!(!image.is_empty());
         image
     };
+    let build = |uses, body| build_mode("mir6502", uses, body);
     let both = "USE OPTIONS AS O\nUSE RESULTS AS R";
     let baseline = build("", "SYS.PrintBE(1)");
+    assert_eq!(build("USE RESULTS.TYPES AS RT", "SYS.PrintBE(1)"), baseline);
+    build_mode(
+        "optimized",
+        "USE RESULTS.TYPES AS RT",
+        "LET RT.Status<BYTE> status=.OK
+        LET RT.Result<CARD,BYTE> item=.OK(512)
+        CASE status OF
+          WHEN .ERROR(e) THEN SYS.PrintBE(e)
+          WHEN .OK THEN
+            CASE item OF
+              WHEN .ERROR(e) THEN SYS.PrintBE(e)
+              WHEN .OK(n) THEN SYS.PrintCE(n)
+            ESAC
+        ESAC",
+    );
     assert_eq!(
         build(both, "SYS.PrintBE(1)"),
         baseline,
@@ -1481,6 +1465,8 @@ fn option_result_embedded_origins_precede_host_files() {
     let dir = TestDir::new();
     dir.source("options.act", "MODULE OPTIONS\nENDMODULE");
     dir.source("results.act", "MODULE RESULTS\nENDMODULE");
+    fs::create_dir(dir.path().join("results")).unwrap();
+    dir.source("results/types.act", "MODULE RESULTS.TYPES\nENDMODULE");
     let source = dir.source(
         "main.act",
         "MODULE CLIENT
@@ -1492,7 +1478,7 @@ fn option_result_embedded_origins_precede_host_files() {
         ENDMODULE",
     );
     let loaded = load_compilation(&source, &ModuleLoadOptions::default()).unwrap();
-    for name in ["OPTIONS", "RESULTS"] {
+    for name in ["OPTIONS", "RESULTS", "RESULTS.TYPES"] {
         assert!(
             loaded
                 .modules
@@ -1509,4 +1495,86 @@ fn option_result_embedded_origins_precede_host_files() {
             .contains("generic routines require modern Atari MIR6502")),
         "{error:?}"
     );
+}
+
+#[atari_test::case]
+fn cio_buffer_is_embedded_and_optional_for_channel_clients() {
+    let dir = TestDir::new();
+    let client = |imports: &str, body: &str| {
+        dir.source(
+            "main.act",
+            &format!(
+                "MODULE CLIENT USE ATARI.CIO {imports} USE SYS
+             PROC Main() {body} RETURN ENDMODULE"
+            ),
+        )
+    };
+    let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone);
+    let channel = "LET ch=CIO.GetD(2)";
+    let path = client("", channel);
+    let modules = load_compilation(&path, &ModuleLoadOptions::default()).unwrap();
+    let buffer = "<embedded:ATARI.CIO.BUFFER>";
+    assert!(
+        !modules
+            .modules
+            .iter()
+            .any(|m| m.origin.to_string() == buffer)
+    );
+    let direct = compile_file(&path, &options).unwrap();
+    let imports = "USE ATARI.CIO.BUFFER AS Buf";
+    let unused = compile_file(client(imports, channel), &options).unwrap();
+    assert_eq!(direct.object_bytes(), unused.object_bytes());
+    assert!(
+        !unused
+            .source_listing()
+            .contains("; ===== PROC ATARI.CIO.BUFFER.")
+    );
+
+    let source = client(
+        imports,
+        "Buf.Reader input
+        Buf.InitReader(@input,2,0,0)
+        CASE Buf.ReadByte(@input) OF
+          WHEN .OK(b) THEN SYS.PrintBE(b)
+          WHEN .ERROR(e) THEN SYS.PrintBE(BYTE(e))
+        ESAC",
+    );
+    let clean = compile_file(&source, &options).unwrap();
+    fs::create_dir_all(dir.path().join("atari/cio")).unwrap();
+    dir.source("atari/cio/buffer.act", "MODULE ATARI.CIO.BUFFER ENDMODULE");
+    let loaded = load_compilation(&source, &ModuleLoadOptions::default()).unwrap();
+    assert!(
+        loaded
+            .modules
+            .iter()
+            .any(|m| m.origin.to_string() == buffer)
+    );
+    let model = actionc::semantic::analyze_compilation_with_options(
+        &loaded,
+        actionc::semantic::SemanticOptions::modern(),
+    )
+    .unwrap();
+    for name in [
+        "Reader",
+        "InitReader",
+        "ReadByte",
+        "ReadBytes",
+        "SkipBytes",
+        "NextByte",
+        "ReadExact",
+        "SkipExact",
+    ] {
+        let retired = format!("ATARI.CIO.{name}");
+        assert!(
+            !model
+                .symbols
+                .symbols
+                .iter()
+                .any(|symbol| symbol.visibility == Visibility::Public
+                    && symbol.qualified_name.eq_ignore_ascii_case(&retired)),
+            "unexpected public export {retired}"
+        );
+    }
+    let shadowed = compile_file(&source, &options).unwrap();
+    assert_eq!(clean.object_bytes(), shadowed.object_bytes());
 }

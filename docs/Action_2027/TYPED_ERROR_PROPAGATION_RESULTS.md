@@ -4,10 +4,10 @@ These are the **original measurements at `4ae12ac0`**. The
 [follow-up results](TYPED_RESULT_OPTIMIZATION_RESULTS.md) cover single
 dispatch and bounded call specialization on standalone MIR6502.
 
-The compiler and [CIO adapters](../../embedded/modules/atari/cio.act)
-support [checked results](../tutorials/VARIANTS.md#returning-early-with-a-checked-result).
-Keep the shipped [Koala decoder](../../samples/graphics/koala/koala.act)
-on the flag API. The typed header checks add fewer than 750 cycles on
+The [Koala decoder](../../samples/graphics/koala/koala.act) used the
+flag API at this revision. See the [buffer measurements](ATARI_CIO_BUFFER_RESULTS.md)
+for the current viewer using [checked results](../tutorials/VARIANTS.md#returning-early-with-a-checked-result).
+In the original comparison the typed header checks add fewer than 750 cycles on
 `ISLAND.PIC`. The two typed byte reads in the run loop cost about 20–22%
 of the original decode time. Most of that cost is present with explicit
 matches too.

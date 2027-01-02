@@ -66,7 +66,7 @@ profile exceeds its size budget.
 The restored modern budget is +/- 1,792 bytes against the original 12,127-byte
 file. The compatibility budget remains 512 bytes. The archived-source check has
 an existing diagnostic: BYTE Fnamecmp rejects `RETURN(-1)` at line 336. Use the
-[focused sample checks](../../samples/tn/README.md) to validate maintained TN.
+[focused sample checks](../../samples/tn/DEVELOPMENT.md#regression-tests) to validate maintained TN.
 
 Default inputs:
 

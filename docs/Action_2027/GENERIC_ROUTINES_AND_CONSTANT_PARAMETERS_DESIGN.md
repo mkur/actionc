@@ -353,8 +353,9 @@ Measure it separately from the cost of calling one specialization many
 times. A routine needing many runtime capacities can still take a pointer
 and a length as ordinary arguments.
 
-The stack and queue are acceptance examples. Standard library names,
-constructor inference, type aliases, constraints, lambdas, pipelines,
-and extending [`?`](TYPED_ERROR_PROPAGATION_DESIGN.md) to `Option` are
-separate decisions. Generic routines can use the current typed error
-propagation rules once their result and error types are concrete.
+The stack and queue are acceptance examples. The
+[expression and type syntax design](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md)
+covers transparent aliases, contextual constructors, callback arguments,
+pipelines and option propagation. Generic routines can use
+[typed propagation](TYPED_ERROR_PROPAGATION_DESIGN.md) once the relevant
+types are concrete. Constraints and lambdas remain outside this design.

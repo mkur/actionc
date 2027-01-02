@@ -763,7 +763,7 @@ fn rewrite_item_names(item: &mut Item, replacements: &BTreeMap<String, String>) 
             rewrite_stmt_list_names(&mut routine.body, replacements);
         }
         Item::Statement(stmt) => rewrite_stmt_names(stmt, replacements),
-        Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
+        Item::Generator(_) | Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
     }
 }
 
@@ -781,6 +781,7 @@ fn rewrite_decl_names(decl: &mut Decl, replacements: &BTreeMap<String, String>) 
                 TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                     for field in &mut alternative.fields { rewrite_var_names(field, replacements); }
                 },
+                TypeDefinition::Alias(_) => {},
                 TypeDefinition::Enum(members) => for member in members {
                     if let Some(value) = &mut member.value { rewrite_expr_names(value, replacements); }
                 },
@@ -941,7 +942,7 @@ fn rewrite_expr_names(expr: &mut Expr, replacements: &BTreeMap<String, String>) 
         ExprKind::Missing
         | ExprKind::Raw
         | ExprKind::CurrentLocation
-        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -987,7 +988,7 @@ fn collect_item_names(item: &Item, candidates: &BTreeSet<String>, output: &mut B
             collect_stmt_list_names(&routine.body, candidates, output);
         }
         Item::Statement(stmt) => collect_stmt_names(stmt, candidates, output),
-        Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
+        Item::Generator(_) | Item::Data(_) | Item::Define(_) | Item::Include(_) | Item::Unsupported { .. } => {}
     }
 }
 
@@ -1005,6 +1006,7 @@ fn collect_decl_names(decl: &Decl, candidates: &BTreeSet<String>, output: &mut B
                 TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                     for field in &alternative.fields { collect_var_names(field, candidates, output); }
                 },
+                TypeDefinition::Alias(_) => {},
                 TypeDefinition::Enum(members) => for member in members {
                     if let Some(value) = &member.value { collect_expr_names(value, candidates, output); }
                 },
@@ -1161,7 +1163,7 @@ fn collect_expr_names(expr: &Expr, candidates: &BTreeSet<String>, output: &mut B
         ExprKind::Missing
         | ExprKind::Raw
         | ExprKind::CurrentLocation
-        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)

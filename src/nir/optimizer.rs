@@ -14,6 +14,8 @@ use super::ir::*;
 use super::verifier::{NirDiagnostic, verify_program};
 use crate::target::ByteSize;
 
+#[path = "optimizer_byte_loops.rs"]
+mod byte_loops;
 #[path = "optimizer_indexes.rs"]
 mod indexes;
 #[path = "static_arguments.rs"]
@@ -24,7 +26,11 @@ pub(super) fn optimize_program(program: &NirProgram) -> Result<NirProgram, Vec<N
 }
 
 pub(super) fn optimize_linked_program(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
-    optimize_values(program, true)
+    let mut optimized = optimize_values(program, true)?;
+    if byte_loops::simplify(&mut optimized) {
+        verify_program(&optimized)?;
+    }
+    Ok(optimized)
 }
 
 fn optimize_values(program: &NirProgram, linked_entry: bool) -> Result<NirProgram, Vec<NirDiagnostic>> {

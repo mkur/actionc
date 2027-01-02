@@ -1,0 +1,605 @@
+; Unlimited Bobs for VBXE FX 1.2x with optional stereo POKEY.
+; Music: Spaceship 505 by Zzzax (Sebastiaan Lentfert).
+; Compile with --runtime standalone --module-path samples from the repo root.
+;
+; Each frame adds sixteen shaded balls to one of six persistent pictures.
+; Nine patterns use pairs of sine waves. Six follow sampled curves.
+; The VBI flips pages before playing music. ANTIC supplies the text below the overlay.
+;
+; VBXE local RAM
+; $00000-$0000F   wide display list
+; $00100-$0024F   sixteen 21-byte blit commands
+; $00300-$00329   two fill commands for the curtain
+; $01000-$01FFF   sixteen tinted copies of one 16x16 ball
+; $08000-$7FFFF   six 80 KiB slots, 336 bytes per scanline
+;
+; CPU RAM $9C00 holds the ANTIC list. $A000-$BFFF maps local bank zero.
+ORG $2000
+
+MODULE VBXE_BOBS
+
+USE SYS
+USE ATARI.ANTIC
+USE ATARI.GTIA
+USE ATARI.OS
+USE ATARI.POKEY
+USE ATARI.POKEY.STREAM AS Player
+USE ATARI.VBXE
+USE ATARI.VBXE.SR320 AS Video
+USE ATARI.VBXE.BLITTER AS Blit
+USE MUSIC.SPACESHIP505 AS Tune
+
+CONST BYTE BALL=16, LANES=16, PAGES=6,
+           PAL_HEIGHT=232, NTSC_HEIGHT=216,
+           WAVES=9, TRACKS=6, SCENES=WAVES+TRACKS,
+           SCENE_DIGIT=16, COUNT_DIGIT=31, ZERO=$10
+CONST CARD BALL_LIST=$0100, CURTAIN_LIST=$0300, IMAGES=$1000,
+           STRIDE=336, FIRST_PAGE=$080, PAGE_STEP=$140
+
+VOLATILE Blit.Command ARRAY balls(LANES)=Video.WINDOW_BASE+BALL_LIST
+VOLATILE Blit.Command ARRAY strips(2)=Video.WINDOW_BASE+CURTAIN_LIST
+BYTE ARRAY displayList(40)=$9C00
+CHAR ARRAY caption(41)="\{SCREEN:     Animation #01/15    Bobs: 0000     }"
+STRING missing(0)="VBXE FX 1.2x required. Press a key."
+
+; Each coordinate adds two waves. Round the sine to a byte before
+; scaling to preserve the original pixel positions on repeated passes.
+BYTE GENERATOR AxisWave(BYTE radius)
+  BYTE angle,rise
+  FOR angle=0 TO 255 DO
+    rise=BYTE((CARD(SIN256(angle&127,255))*radius+127)/255)
+    IF angle<128 THEN YIELD(radius+rise)
+    ELSE YIELD(radius-rise) FI
+  OD
+RETURN
+
+CONST BYTE ARRAY waveX=[AxisWave(BYTE((STRIDE-BALL)/4))]
+
+BYTE ARRAY waveY=[AxisWave((PAL_HEIGHT-BALL)/4)]
+CONST BYTE ARRAY ntscWaveY=[AxisWave((NTSC_HEIGHT-BALL)/4)]
+
+; Index zero is transparent. The highlight is above and left of center,
+; with a weaker reflection at the lower rim.
+BYTE ARRAY sphere(256)=[
+  $00 $00 $00 $00 $00 $0A $09 $09 $08 $08 $08 $00 $00 $00 $00 $00
+  $00 $00 $00 $0A $0A $0A $0A $09 $08 $07 $07 $06 $06 $00 $00 $00
+  $00 $00 $0A $0A $0C $0C $0B $0A $08 $07 $07 $06 $05 $05 $00 $00
+  $00 $0A $0A $0D $0F $0F $0D $0A $08 $07 $06 $06 $05 $04 $04 $00
+  $00 $09 $0B $0E $0F $0F $0D $0A $08 $07 $06 $05 $04 $04 $03 $00
+  $09 $09 $0A $0D $0E $0D $0B $09 $07 $06 $05 $05 $04 $03 $02 $03
+  $08 $08 $09 $0B $0B $0A $09 $07 $06 $06 $05 $04 $03 $03 $02 $03
+  $07 $07 $08 $08 $09 $08 $07 $06 $06 $05 $04 $04 $03 $02 $01 $03
+  $07 $07 $07 $07 $07 $06 $06 $05 $05 $04 $04 $03 $02 $01 $02 $03
+  $06 $06 $06 $06 $06 $05 $05 $05 $04 $03 $03 $02 $01 $01 $02 $04
+  $06 $05 $05 $05 $05 $05 $04 $04 $03 $03 $02 $01 $01 $01 $02 $06
+  $00 $05 $05 $05 $04 $04 $04 $03 $03 $02 $02 $02 $02 $02 $04 $00
+  $00 $05 $04 $04 $04 $03 $03 $03 $02 $02 $02 $02 $02 $03 $07 $00
+  $00 $00 $04 $03 $02 $02 $02 $02 $02 $02 $02 $02 $03 $06 $00 $00
+  $00 $00 $00 $05 $03 $02 $02 $02 $02 $02 $02 $03 $07 $00 $00 $00
+  $00 $00 $00 $00 $00 $06 $04 $04 $04 $05 $07 $00 $00 $00 $00 $00]
+
+TYPE Color=[BYTE red,green,blue]
+Color ARRAY wheel(16)=[
+  $FF $36 $82   $D9 $2B $D5   $93 $36 $FA   $5A $45 $FF
+  $26 $66 $FF   $16 $9F $FF   $0E $D8 $FC   $11 $E8 $C2
+  $22 $DC $86   $85 $DD $39   $D1 $E0 $22   $FF $DA $28
+  $FF $97 $22   $FF $62 $23   $FB $3F $35   $FF $31 $59]
+
+; Each component has a starting phase, a step between the sixteen balls,
+; and a step per pair of frames. BYTE arithmetic wraps around the sine tables.
+TYPE Wave=[
+  BYTE xa,xb,ya,yb
+  BYTE laneXA,laneXB,laneYA,laneYB
+  BYTE stepXA,stepXB,stepYA,stepYB
+  BYTE tint]
+Wave ARRAY wavesById(WAVES)=[
+  ; Turbine. Each lane traces a circle around a different fixed point.
+  $00 $00 $40 $40   $10 $10 $10 $10   $01 $00 $01 $00   $01
+  ; Butterfly. Four wings from counter-rotating waves with a 1 to 3 speed ratio.
+  $00 $53 $40 $93   $08 $EE $08 $EE   $01 $FD $01 $FD   $0A
+  ; Hourglass. Two horizontal swings per vertical swing cross at the waist.
+  $00 $00 $F1 $F1   $10 $10 $0A $0A   $02 $02 $01 $01   $03
+  ; Nautilus. Opposite vertical steps curl the outer loop into a smaller one.
+  $00 $3C $40 $04   $10 $18 $10 $E8   $01 $02 $01 $FE   $0C
+  ; Double helix. Alternate lanes start half a turn apart on the vertical waves.
+  $00 $00 $31 $13   $08 $08 $9A $9E   $01 $01 $03 $03   $04
+  ; Sunflower. Twice the phase between lanes on the second wave separates the petals.
+  $00 $00 $40 $40   $10 $20 $10 $20   $01 $FE $01 $FE   $09
+  ; Tidal wave. Three vertical swings per horizontal swing build a broad crest.
+  $00 $00 $CC $CC   $0C $0C $2B $2B   $01 $01 $03 $03   $0F
+  ; Tunnel. Equal rotation with a different phase gap in each lane gives nested rings.
+  $00 $0F $40 $4F   $08 $0E $08 $0E   $02 $02 $02 $02   $02
+  ; Two turns forward and three backward form five curling blades.
+  $00 $1A $40 $5A   $08 $F9 $08 $F9   $02 $FD $02 $FD   $0A]
+
+Wave motion
+CARD ARRAY fullX(LANES),halfX(LANES)
+BYTE ARRAY fullY(LANES),halfY(LANES)
+
+; Each sampled curve stores the start and 64 signed steps for all sixteen lanes.
+; Coordinates use the full 0..255 range on either TV system.
+INCLUDE "unlimited-bobs-vbxe-tracks.inc"
+
+BYTE ARRAY tints(TRACKS)=[13 1 10 4 11 2]
+
+; Each signed byte is a displacement over eight frames. In 8.8 fixed
+; point the increment is the displacement times 256/8.
+CARD GENERATOR Increments()
+  BYTE i
+  FOR i=0 TO 255 DO
+    IF i<128 THEN YIELD(CARD(i) LSH 5)
+    ELSE YIELD(CARD(0)-(CARD(256-i) LSH 5)) FI
+  OD
+RETURN
+
+; Scale only the difference from a 255-pixel span so the product fits
+; in a CARD even when the rightmost coordinate exceeds 255.
+CARD GENERATOR HorizontalScale()
+  CARD x
+  FOR x=0 TO 255 DO
+    YIELD(x+(x*(STRIDE-BALL-255)+127)/255)
+  OD
+RETURN
+
+BYTE GENERATOR VerticalScale(BYTE lines)
+  CARD y
+  FOR y=0 TO 255 DO
+    YIELD(BYTE(y-(y*(255-(lines-BALL))+127)/255))
+  OD
+RETURN
+
+CONST CARD ARRAY velocity=[Increments()]
+CONST CARD ARRAY scaleX=[HorizontalScale()]
+BYTE ARRAY scaleY=[VerticalScale(PAL_HEIGHT)]
+CONST BYTE ARRAY ntscScaleY=[VerticalScale(NTSC_HEIGHT)]
+CARD ARRAY posX(LANES),posY(LANES)
+BYTE POINTER segment,first
+BYTE phase,segmentNo,baseTint
+
+; Scene order. Entries 0..8 select waves, 9..14 select sampled curves.
+BYTE ARRAY sequence(SCENES)=[
+   1  9  2 13  0
+  12  3  4 11  7
+  10  5  6 14  8]
+BYTE sampled
+
+; Page bases count 256-byte units. The blitter uses the whole address
+; and the VBI writes its two upper bytes to the display list separately.
+CARD GENERATOR PageBases()
+  BYTE i
+  FOR i=0 TO PAGES-1 DO
+    YIELD(FIRST_PAGE+CARD(i)*PAGE_STEP)
+  OD
+RETURN
+
+BYTE GENERATOR PageBytes(BYTE shift)
+  BYTE i
+  FOR i=0 TO PAGES-1 DO
+    YIELD(BYTE((FIRST_PAGE+CARD(i)*PAGE_STEP) RSH shift))
+  OD
+RETURN
+
+; DrawFrame adds one whole 256-byte unit per row and looks up the rest.
+CARD GENERATOR RowOffsets()
+  BYTE y
+  FOR y=0 TO PAL_HEIGHT-1 DO
+    YIELD(CARD(y)*(STRIDE-256))
+  OD
+RETURN
+
+; The largest x+y occurs at the bottom right of the PAL playfield.
+BYTE GENERATOR ColorBands()
+  CARD pos
+  FOR pos=0 TO (STRIDE-BALL)+(PAL_HEIGHT-BALL) DO
+    YIELD(BYTE(pos RSH 6))
+  OD
+RETURN
+
+CONST CARD ARRAY pageBase=[PageBases()]
+CONST BYTE ARRAY pageHigh=[PageBytes(0)]
+CONST BYTE ARRAY pageBank=[PageBytes(8)]
+CONST CARD ARRAY rowExtra=[RowOffsets()]
+CONST BYTE ARRAY colorBand=[ColorBands()]
+
+; Split two music loops across all scenes. Round each boundary to a
+; whole rotation of the six pages so the curtain always ends on page 5.
+; The NTSC player skips one tick in six.
+CONST CARD PAL_ROTATIONS=2*Tune.LOOP_TICKS/PAGES,
+           NTSC_ROTATIONS=PAL_ROTATIONS*6/5
+CONST BYTE PAL_CURTAIN=15*PAGES, NTSC_CURTAIN=14*PAGES
+
+CARD GENERATOR SceneLengths(CARD rotations BYTE curtainFrames)
+  BYTE i
+  CARD target,boundary,previous
+  target=0
+  previous=0
+  FOR i=0 TO SCENES-1 DO
+    target==+rotations
+    boundary=(target+SCENES/2)/SCENES
+    YIELD((boundary-previous)*PAGES-curtainFrames)
+    previous=boundary
+  OD
+RETURN
+
+; Round the distance from each edge to the nearest scanline each frame.
+; Start with a zero for each untouched page. Reach the center on page 0
+; of the last rotation so the other five pages can finish closing too.
+BYTE GENERATOR CurtainEdges(BYTE lines,frames)
+  BYTE i,travel
+  travel=frames-PAGES+1
+  FOR i=1 TO PAGES DO YIELD(0) OD
+  FOR i=1 TO travel DO
+    YIELD(BYTE((CARD(i)*(lines/2)+travel/2)/travel))
+  OD
+  FOR i=1 TO PAGES-1 DO YIELD(lines/2) OD
+RETURN
+
+CARD ARRAY palFrames=[SceneLengths(PAL_ROTATIONS,PAL_CURTAIN)]
+CARD ARRAY ntscFrames=[SceneLengths(NTSC_ROTATIONS,NTSC_CURTAIN)]
+BYTE ARRAY palEdges=[CurtainEdges(PAL_HEIGHT,PAL_CURTAIN)]
+BYTE ARRAY ntscEdges=[CurtainEdges(NTSC_HEIGHT,NTSC_CURTAIN)]
+CARD ARRAY drawFrames
+BYTE ARRAY edges
+BYTE page,curtainFrames,height
+VOLATILE BYTE readyPage,stereo
+
+
+; Keep the SR320 window and palette, but use a wide overlay down to
+; the ANTIC caption. PAL starts at the graphics entry, NTSC needs an
+; eight-line top margin. End the list immediately after the overlay.
+PROC WidePlayfield()
+  BYTE i
+  IF GTIA.PAL=GTIA.TV_PAL THEN
+    height=PAL_HEIGHT
+    curtainFrames=PAL_CURTAIN
+    edges=palEdges
+    drawFrames=palFrames
+    VBXE.Write(VBXE.REG_XDL_ADR0,3)
+  ELSE
+    height=NTSC_HEIGHT
+    curtainFrames=NTSC_CURTAIN
+    edges=ntscEdges
+    drawFrames=ntscFrames
+    ; Keep both Y lookups directly indexed in the drawing loops.
+    FOR i=0 TO 255 DO
+      waveY(i)=ntscWaveY(i)
+      scaleY(i)=ntscScaleY(i)
+    OD
+    Video.Window(2)=7
+  FI
+  Video.Window(4)=VBXE.XDLC_STANDARD_RES%VBXE.XDLC_OVERLAY_ATTRIBUTES%VBXE.XDLC_END
+  Video.Window(5)=height-1
+  Video.Window(11)=(VBXE.PALETTE_1 LSH 4)%VBXE.OVERLAY_WIDTH_WIDE
+RETURN
+
+
+; Shades 1..8 go from shadow to the pure color, then approach white.
+BYTE FUNC Shade(BYTE primary,level)
+  IF level<=8 THEN RETURN(BYTE((CARD(primary)*level) RSH 3)) FI
+RETURN(BYTE(primary+((CARD(255-primary)*(level-8)) / 7)))
+
+
+PROC BuildBalls()
+  BYTE tint,level,pixel
+  CARD dest
+
+  Video.SelectColor(0)
+  dest=IMAGES
+  FOR tint=0 TO 15 DO
+    Video.RGB(0,0,0)
+    FOR level=1 TO 15 DO
+      Video.RGB(Shade(wheel(tint).red,level),
+                Shade(wheel(tint).green,level),
+                Shade(wheel(tint).blue,level))
+    OD
+    ; Keep transparent corners at zero in every copy.
+    pixel=0
+    DO
+      level=sphere(pixel)
+      IF level#0 THEN level==+(tint LSH 4) FI
+      Video.Window(dest)=level
+      dest==+1
+      pixel==+1
+    UNTIL pixel=0
+    OD
+  OD
+RETURN
+
+
+; Select the completed page before the first scanline reads the XDL.
+; Its low address byte is always zero. Publish only one byte from Main.
+PROC DisplayVbi=*()
+ASM
+    ldx readyPage
+    lda pageHigh,x
+    sta $A007
+    lda pageBank,x
+    sta $A008
+    lda stereo
+    beq silent
+    jsr Player.Tick
+silent:
+    jmp $E45F          ; continue the OS vertical blank
+ENDASM
+
+
+PROC StartVbi()
+  stereo=POKEY.DetectStereo()
+  IF stereo THEN Player.Init(@Tune.Stream) FI
+  ASM
+    lda #6
+    ldx #>DisplayVbi
+    ldy #<DisplayVbi
+    jsr $E45C          ; SETVBV
+  ENDASM
+RETURN
+
+
+PROC StartCaption()
+  CARD text
+  BYTE i
+
+  ; Skip the graphics and any top margin, then one mode-2 row.
+  FOR i=0 TO 28 DO displayList(i)=ANTIC.BLANK_8 OD
+  text=caption+1
+  displayList(29)=ANTIC.MODE_2+ANTIC.DL_LMS
+  displayList(30)=text
+  displayList(31)=text RSH 8
+  displayList(32)=ANTIC.JVB
+  displayList(33)=displayList
+  displayList(34)=displayList RSH 8
+
+  OS.COLOR1=$0E
+  OS.COLOR2=0
+  OS.COLOR4=0
+  IF height=PAL_HEIGHT THEN OS.SDLST=displayList
+  ELSE OS.SDLST=displayList+1 FI
+  OS.SDMCTL=ANTIC.NORMAL_PLAYFIELD_DMA
+RETURN
+
+
+PROC CountBalls()
+  BYTE digit
+  digit=COUNT_DIGIT+4
+  ; Add 16 in decimal, carrying through any run of nines.
+  caption(digit)==+(LANES MOD 10)
+  caption(digit-1)==+(LANES/10)
+  IF caption(digit)<ZERO+10 THEN digit==-1 FI
+  WHILE caption(digit)>=ZERO+10 DO
+    caption(digit)==-10
+    IF digit=COUNT_DIGIT+1 THEN RETURN FI
+    digit==-1
+    caption(digit)==+1
+  OD
+RETURN
+
+
+PROC Present()
+  BYTE tick
+  Blit.Wait()
+  readyPage=page
+  tick=OS.RTCLOK_LO
+  WHILE OS.RTCLOK_LO=tick DO OD
+  OS.ATRACT=0
+  page==+1
+  IF page=PAGES THEN page=0 FI
+RETURN
+
+
+BYTE FUNC PrepareLists()
+  BYTE i
+
+  ; Use one command for the initial clear before setting up the two lists.
+  IF Blit.Fill(@strips(0),STRIDE,height,STRIDE,0)=0 THEN RETURN(0) FI
+  FOR i=0 TO PAGES-1 DO
+    strips(0).dst=pageBase(i) LSH 8
+    strips(0).dstBank=pageBank(i)
+    Blit.Start(0,CURTAIN_LIST)
+    Blit.Wait()
+  OD
+
+  ; MORE links adjacent commands. The last one ends the list.
+  FOR i=0 TO LANES-1 DO
+    IF Blit.Prepare(@balls(i),BALL,BALL,STRIDE,Blit.OVERLAY)=0 THEN RETURN(0) FI
+    IF i<LANES-1 THEN balls(i).control=Blit.OVERLAY%Blit.MORE FI
+  OD
+
+  ; CloseCurtain sets the height of both strips on each frame.
+  FOR i=0 TO 1 DO
+    IF Blit.Fill(@strips(i),STRIDE,1,STRIDE,0)=0 THEN RETURN(0) FI
+  OD
+  strips(0).control=Blit.COPY%Blit.MORE
+RETURN(1)
+
+
+; Take a sine sample every two frames. The intermediate frame moves
+; every ball half a step. Each page still advances by three whole steps
+; between visits, so it eventually samples every phase.
+PROC AdvanceWave()
+  BYTE lane,xa,xb,ya,yb,y
+  CARD x
+
+  xa=motion.xa  xb=motion.xb
+  ya=motion.ya  yb=motion.yb
+  FOR lane=0 TO LANES-1 DO
+    x=CARD(waveX(xa))+waveX(xb)
+    y=waveY(ya)+waveY(yb)
+    halfX(lane)=(fullX(lane)+x) RSH 1
+    halfY(lane)=(CARD(fullY(lane))+y) RSH 1
+    fullX(lane)=x
+    fullY(lane)=y
+    xa==+motion.laneXA  xb==+motion.laneXB
+    ya==+motion.laneYA  yb==+motion.laneYB
+  OD
+
+  motion.xa==+motion.stepXA  motion.xb==+motion.stepXB
+  motion.ya==+motion.stepYA  motion.yb==+motion.stepYB
+RETURN
+
+
+; A signed step takes eight frames. Read both increments before
+; updating the 8.8 positions, and draw the position before the step.
+PROC AdvanceTrack()
+  BYTE lane
+  CARD dx,dy
+  FOR lane=0 TO LANES-1 DO
+    fullX(lane)=scaleX(posX(lane) RSH 8)
+    fullY(lane)=scaleY(posY(lane) RSH 8)
+    dx=velocity(segment(lane))
+    dy=velocity(segment(lane+LANES))
+    posX(lane)==+dx
+    posY(lane)==+dy
+  OD
+
+  phase==+1
+  IF phase=8 THEN
+    phase=0
+    segmentNo==+1
+    IF segmentNo=64 THEN
+      segmentNo=0
+      segment=first
+    ELSE
+      segment=@segment(2*LANES)
+    FI
+  FI
+RETURN
+
+
+; Prepare the next pattern before the curtain drops. Only the caption
+; changes on the first frame of the new scene.
+PROC PrepareScene(BYTE scene)
+  BYTE i,id
+  BYTE POINTER start
+
+  id=sequence(scene)
+  sampled=id>=WAVES
+  IF sampled THEN
+    id==-WAVES
+    baseTint=tints(id)
+    start=@origins(id LSH 5)
+    FOR i=0 TO LANES-1 DO
+      posX(i)=CARD(start(i)) LSH 8
+      posY(i)=CARD(start(i+LANES)) LSH 8
+    OD
+    first=@steps(CARD(id) LSH 11)
+    segment=first
+    segmentNo=0
+    phase=0
+  ELSE
+    motion=wavesById(id)
+    baseTint=motion.tint
+    AdvanceWave()
+  FI
+RETURN
+
+
+PROC BeginScene(BYTE scene)
+  BYTE i
+  caption(SCENE_DIGIT+1)=ZERO+(scene+1)/10
+  caption(SCENE_DIGIT+2)=ZERO+(scene+1) MOD 10
+  FOR i=1 TO 4 DO caption(COUNT_DIGIT+i)=ZERO OD
+RETURN
+
+
+PROC DrawFrame(CARD ARRAY xs BYTE ARRAY ys)
+  BYTE lane,y,tint
+  CARD x,origin,extra,upper
+  Blit.Command POINTER cmd
+
+  origin=pageBase(page)
+  cmd=@balls(0)
+  FOR lane=0 TO LANES-1 DO
+    x=xs(lane)
+    y=ys(lane)
+    tint=(colorBand(x+y)+baseTint)&15
+    cmd^.src=IMAGES+(CARD(tint) LSH 8)
+
+    ; Split 336*y+x into 256*y and 80*y+x. The carry from
+    ; the latter is part of the 19-bit destination address.
+    extra=rowExtra(y)+x
+    upper=origin+y+(extra RSH 8)
+    cmd^.dst=(upper LSH 8)%BYTE(extra)
+    cmd^.dstBank=upper RSH 8
+    cmd=@cmd(1)
+  OD
+  Blit.Start(0,BALL_LIST)
+  IF page=0 THEN CountBalls() FI
+  Present()
+RETURN
+
+
+PROC PlaceStrip(Blit.Command POINTER cmd BYTE y)
+  CARD extra,upper
+  extra=rowExtra(y)
+  upper=pageBase(page)+y+(extra RSH 8)
+  cmd^.dst=(upper LSH 8)%BYTE(extra)
+  cmd^.dstBank=upper RSH 8
+RETURN
+
+
+; This page was last visible PAGES frames ago. Erase only the rows
+; between its previous edge and the edge we want to show this frame.
+PROC CloseCurtain()
+  BYTE frame,previous,edge,rows
+  FOR frame=0 TO curtainFrames-1 DO
+    previous=edges(frame)
+    edge=edges(frame+PAGES)
+    rows=edge-previous
+    strips(0).heightMinusOne=rows-1
+    strips(1).heightMinusOne=rows-1
+    PlaceStrip(@strips(0),previous)
+    PlaceStrip(@strips(1),height-edge)
+    Blit.Start(0,CURTAIN_LIST)
+    Present()
+  OD
+RETURN
+
+
+PROC Main()
+  BYTE scene
+  CARD frame,duration
+  readyPage=PAGES-1
+  LET start=pageBase(readyPage)
+  IF Video.Open(start RSH 8,start LSH 8,STRIDE)=0 THEN
+    SYS.PrintE(missing)
+    OS.CH=OS.NO_KEY
+    WHILE OS.CH=OS.NO_KEY DO OD
+    RETURN
+  FI
+  WidePlayfield()
+  IF PrepareLists()=0 THEN
+    Video.Close()
+    RETURN
+  FI
+  OS.SDMCTL=0
+  ANTIC.DMACTL=0
+  BuildBalls()
+  PrepareScene(0)
+  StartCaption()
+  StartVbi()
+  Video.Show()
+
+  page=0
+  DO
+    FOR scene=0 TO SCENES-1 DO
+      BeginScene(scene)
+      duration=drawFrames(scene)
+      IF sampled THEN
+        FOR frame=1 TO duration DO
+          AdvanceTrack()
+          DrawFrame(fullX,fullY)
+        OD
+      ELSE
+        FOR frame=1 TO duration/2 DO
+          DrawFrame(fullX,fullY)
+          AdvanceWave()
+          DrawFrame(halfX,halfY)
+        OD
+      FI
+      PrepareScene((scene+1) MOD SCENES)
+      CloseCurtain()
+    OD
+  OD
+RETURN
+
+ENDMODULE

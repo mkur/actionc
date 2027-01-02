@@ -178,15 +178,7 @@ impl<'a> Resolver<'a> {
             .iter()
             .zip(&storage.routines)
             .map(|(r, s)| {
-                let homes = s
-                    .homes
-                    .iter()
-                    .filter_map(|(id, f)| {
-                        f.is_value_trackable()
-                            .then(|| Some((*id, type_bits(f.ty.as_ref()?)?)))
-                            .flatten()
-                    })
-                    .collect();
+                let homes = trackable_cells(s);
                 (r.id, homes)
             })
             .collect();
@@ -236,6 +228,7 @@ impl<'a> Resolver<'a> {
             &self.trackable[&id],
             &self.non_returning,
             &self.summaries,
+            false,
         ) {
             if closed && height <= 16 {
                 let summary = collect(

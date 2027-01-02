@@ -2,12 +2,14 @@
 
 import argparse
 import hashlib
-from pathlib import Path
 import shutil
 import sys
 import tarfile
 import zipfile
+from pathlib import Path
 
+from nightly_demos import ARCHIVE as DEMO_ARCHIVE
+from nightly_demos import ROOT, archive_readme, load_manifest, validate_xex
 
 TARGET_ASSETS = {
     "x86_64-unknown-linux-musl": "actionc-nightly-x86_64-unknown-linux-musl.tar.gz",
@@ -31,7 +33,10 @@ ACTION_RUNTIME_SOURCE_FILES = {
     "SYSMISC.ACT",
     "SYSSTR.ACT",
 }
+MANUALS = ("actionc-manual.pdf", "actionc-manual.html")
 COMMON_PACKAGE_FILES = {
+    "hello.act",
+    *(f"manual/{name}" for name in MANUALS),
     "BUILD-INFO.txt",
     "LICENSE",
     "README.md",
@@ -95,7 +100,7 @@ def expected_package_members(target: str) -> set[str]:
     relative = set(COMMON_PACKAGE_FILES)
     relative.update(
         f"{executable}{suffix}"
-        for executable in ("actionc", "actionc-run", "actionc-emit")
+        for executable in ("actionc", "actionc-run", "actionc-emit", "actionc-65816")
     )
     return {f"{root}/{name}" for name in relative}
 
@@ -130,6 +135,11 @@ def validate_member_inventory(path: Path, names: list[str], target: str) -> None
         )
 
 
+def validate_manual(path: Path, name: str, data: bytes) -> None:
+    if data != (ROOT / "manual" / name).read_bytes():
+        raise ReleaseError(f"{path.name} has an inconsistent {name}")
+
+
 def validate_zip(path: Path, target: str, commit: str, channel: str) -> None:
     try:
         with zipfile.ZipFile(path) as package:
@@ -142,6 +152,8 @@ def validate_zip(path: Path, target: str, commit: str, channel: str) -> None:
             validate_member_inventory(path, names, target)
             root = f"actionc-nightly-{target}"
             build_info = package.read(f"{root}/BUILD-INFO.txt").decode("utf-8")
+            for name in MANUALS:
+                validate_manual(path, name, package.read(f"{root}/manual/{name}"))
     except (UnicodeDecodeError, zipfile.BadZipFile) as error:
         raise ReleaseError(f"invalid nightly archive {path}: {error}") from error
     validate_build_info(build_info, target, commit, channel)
@@ -160,6 +172,9 @@ def validate_tar(path: Path, target: str, commit: str, channel: str) -> None:
             if extracted is None:
                 raise ReleaseError(f"{path.name} is missing BUILD-INFO.txt")
             build_info = extracted.read().decode("utf-8")
+            for name in MANUALS:
+                with package.extractfile(f"{root}/manual/{name}") as book:
+                    validate_manual(path, name, book.read())
     except (UnicodeDecodeError, tarfile.TarError) as error:
         raise ReleaseError(f"invalid nightly archive {path}: {error}") from error
     validate_build_info(build_info, target, commit, channel)
@@ -171,6 +186,29 @@ def validate_package(path: Path, target: str, commit: str, channel: str) -> None
         validate_zip(path, target, commit, channel)
     else:
         validate_tar(path, target, commit, channel)
+
+
+def validate_demos(path: Path, commit: str) -> dict[str, bytes]:
+    """Derive individual downloads from the checked ZIP, never a second build."""
+    require_regular_file(path, "demo archive")
+    try:
+        demos = load_manifest()
+        names = [demo.output for demo in demos]
+        with zipfile.ZipFile(path) as archive:
+            if sorted(archive.namelist()) != sorted([*names, "README.txt", "LICENSE"]):
+                raise ReleaseError(f"{path.name} inventory mismatch")
+            if archive.read("README.txt") != archive_readme(demos, commit):
+                raise ReleaseError(f"{path.name} has inconsistent commit or demo descriptions")
+            if archive.read("LICENSE") != (ROOT / "LICENSE").read_bytes():
+                raise ReleaseError(f"{path.name} has inconsistent LICENSE")
+            files = {}
+            for name in names:
+                data = archive.read(name)
+                validate_xex(name, data)
+                files[name] = data
+            return files
+    except (ValueError, zipfile.BadZipFile) as error:
+        raise ReleaseError(f"invalid demo archive {path}: {error}") from error
 
 
 def validate_action_source(path: Path) -> None:
@@ -202,7 +240,7 @@ def validate_input_inventory(input_dir: Path) -> dict[str, Path]:
         raise ReleaseError(f"missing input directory: {input_dir}")
     entries = list(input_dir.iterdir())
     actual = {entry.name for entry in entries}
-    expected = set(TARGET_ASSETS.values())
+    expected = {*TARGET_ASSETS.values(), DEMO_ARCHIVE}
     if actual != expected:
         missing = ", ".join(sorted(expected - actual)) or "none"
         unexpected = ", ".join(sorted(actual - expected)) or "none"
@@ -231,6 +269,7 @@ def prepare(args: argparse.Namespace) -> Path:
     inputs = validate_input_inventory(input_dir)
     for target, name in TARGET_ASSETS.items():
         validate_package(inputs[name], target, args.commit, args.channel)
+    demos = validate_demos(inputs[DEMO_ARCHIVE], args.commit)
 
     action_source = args.action_source.resolve()
     validate_action_source(action_source)
@@ -245,9 +284,19 @@ def prepare(args: argparse.Namespace) -> Path:
         output_dir.mkdir(parents=True)
 
     output_assets = []
-    for name in sorted(TARGET_ASSETS.values()):
+    for name in sorted(inputs):
         destination = output_dir / name
         shutil.copyfile(inputs[name], destination)
+        output_assets.append(destination)
+
+    for name, data in demos.items():
+        destination = output_dir / name
+        destination.write_bytes(data)
+        output_assets.append(destination)
+
+    for name in MANUALS:
+        destination = output_dir / name
+        shutil.copyfile(ROOT / "manual" / name, destination)
         output_assets.append(destination)
 
     source_destination = output_dir / ACTION_SOURCE_NAME

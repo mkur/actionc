@@ -431,7 +431,7 @@ fn record_value_references(value: &MirValue, record: &mut impl FnMut(RoutineId))
 
 fn record_global_init_references(init: &MirGlobalInit, record: &mut impl FnMut(RoutineId)) {
     match init {
-        MirGlobalInit::Bytes { image, .. } => record_image_references(image, record),
+        MirGlobalInit::Placed { image, .. } | MirGlobalInit::Bytes { image, .. } => record_image_references(image, record),
         MirGlobalInit::Descriptor { backing, .. } => {
             record_image_references(&backing.image, record)
         }
@@ -575,7 +575,7 @@ fn rewrite_global_init(
     resolved: &BTreeMap<RoutineId, ResolvedTarget>,
 ) -> Result<(), Vec<MirDiagnostic>> {
     match init {
-        MirGlobalInit::Bytes { image, .. } => rewrite_image(image, resolved),
+        MirGlobalInit::Placed { image, .. } | MirGlobalInit::Bytes { image, .. } => rewrite_image(image, resolved),
         MirGlobalInit::Descriptor { backing, .. } => rewrite_image(&mut backing.image, resolved),
         MirGlobalInit::RoutineAddress {
             routine,

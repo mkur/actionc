@@ -103,6 +103,9 @@ pub(super) fn compile(
     }
     let induction_snapshot = trace.routine_snapshot("after-induction-zp", routine);
     trace.remap("induction-zp", routine.id, temps_snapshot, induction_snapshot, || serde_json::json!(induction_zp_remap.iter().map(|(a,b)| serde_json::json!({"from":trace::homes::memory(routine.id,&MirMem::Spill{id:*a,offset:0}),"to":trace::homes::memory(routine.id,&MirMem::ZeroPage(*b))})).collect::<Vec<_>>()));
+    if config.enable_peepholes && limit_register::select_entry_scan(routine, layout) {
+        peephole_stats.record(routine.id, "captured-scan-limit-in-x");
+    }
     run_posthome_structural_group(routine, layout, config, None, peephole_stats)?;
     run_posthome_cleanup_group(
         routine,

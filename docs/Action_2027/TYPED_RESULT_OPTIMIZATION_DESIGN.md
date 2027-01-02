@@ -143,9 +143,10 @@ the handler or the success continuation.
 The current change covers checked dispatch with exactly one arm per
 constructor and no user guard before validation. Keep the existing
 [general CASE rules](../VARIANT_CASE_VALIDATION.md) for guarded matches,
-wildcards and user fallbacks. For `ReadValue<BYTE>`, only the failure arm
-needs to validate `ReadError`. A nested success value needs its own
-validation, even when the caller ignores part of it.
+wildcards and user fallbacks. For `CIO.Value<Option<BYTE>>`, the active
+success value needs its own tag validation when validity is uncertain,
+even if the caller ignores part of it. The failure payload is a one-byte
+`CIO.IOError` enum with no nested tag.
 
 This simplification applies regardless of inlining. It intentionally
 changes the raw and optimized [nested check fixture](../../fixtures/nir/typed_checked_payload.act).

@@ -91,7 +91,7 @@ PROC GameOver()
 
   AUDIO.Stop()
   MACHINE.ShowGameOver()
-  tile=ROOM.Cell.Bomb
+  tile=.Bomb
   DO
     FOR age=0 TO 74 DO
       previousFire=MACHINE.input.fire
@@ -102,74 +102,81 @@ PROC GameOver()
     OD
 
     IF tile=ROOM.Cell.Blast THEN EXIT FI
-    IF tile=ROOM.Cell.Bomb THEN tile=ROOM.Cell.Lit
-    ELSE tile=ROOM.Cell.Blast FI
+    IF tile=ROOM.Cell.Bomb THEN tile=.Lit
+    ELSE tile=.Blast FI
   OD
 RETURN
 
+TYPE RoomEnd=ENUM [Completed LifeLost]
+
+RoomEnd FUNC PlayRoom()
+  BYTE paused,previousConsole
+
+  paused=0
+  previousConsole=MACHINE.console
+  DO
+    MACHINE.Sample()
+    IF previousConsole#MACHINE.console THEN
+      previousConsole=MACHINE.console
+      IF MACHINE.console=MACHINE.SelectOnly THEN paused=paused XOR 1 FI
+    FI
+    IF paused THEN
+      AUDIO.Pause()
+      PLAY.Pause(MACHINE.input.fire)
+    ELSE
+      CASE PLAY.PlayTick(MACHINE.input) OF
+      WHEN .Running THEN
+        AUDIO.Update()
+        MACHINE.Paint()
+      WHEN .Cleared THEN RETURN(.Completed)
+      WHEN .Died(.Blast) THEN
+        BlastDeath()
+        RETURN(.LifeLost)
+      WHEN .Died(_) THEN RETURN(.LifeLost)
+      ESAC
+    FI
+  OD
+
 PROC Main()
-  BYTE index,paused,previousConsole
-  PLAY.Outcome outcome
+  BYTE index
   ROOM.Status status
 
   AUDIO.Setup()
   MACHINE.Setup()
   index=ChooseRoom()
   PLAY.NewGame()
-  previousConsole=MACHINE.console
 
   DO
     MACHINE.Blank()
     AUDIO.Stop()
 
     status=ROOM.Load(index)
-    IF status#ROOM.Status.OK THEN
+    CASE status OF
+    WHEN .OK THEN
+      PLAY.Enter()
+      MACHINE.Show(index+1)
+    WHEN .NoStart,.TooMany THEN
+      MACHINE.MarkerError(index+1,BYTE(status))
+      RETURN
+    ELSE
       MACHINE.LoadError(index+1,BYTE(status),ROOM.position)
       RETURN
-    FI
+    ESAC
 
-    PLAY.Enter()
-    MACHINE.Show(index+1)
-    paused=0
-    outcome=PLAY.Outcome.Running
-
-    WHILE outcome=PLAY.Outcome.Running DO
-      MACHINE.Sample()
-
-      IF previousConsole#MACHINE.console THEN
-        previousConsole=MACHINE.console
-        IF MACHINE.console=MACHINE.SelectOnly THEN
-          paused=paused XOR 1
-        FI
-      FI
-
-      IF paused THEN
-        AUDIO.Pause()
-        PLAY.Pause(MACHINE.input.fire)
-      ELSE
-        outcome=PLAY.PlayTick(MACHINE.input)
-        IF outcome=PLAY.Outcome.Running THEN
-          AUDIO.Update()
-          MACHINE.Paint()
-        FI
-      FI
-    OD
-
-    IF outcome=PLAY.Outcome.Cleared THEN
+    CASE PlayRoom() OF
+    WHEN .Completed THEN
       RoomBonus()
       index==+1
       IF index=PACK.RoomCount THEN index=0 FI
-    ELSE
-      IF PLAY.floor=ROOM.Cell.Blast THEN BlastDeath() FI
+    WHEN .LifeLost THEN
       IF PLAY.lives THEN
         PLAY.lives==-1
       ELSE
         GameOver()
         index=ChooseRoom()
         PLAY.NewGame()
-        previousConsole=MACHINE.console
       FI
-    FI
+    ESAC
   OD
 RETURN
 ENDMODULE

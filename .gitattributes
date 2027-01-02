@@ -3,6 +3,10 @@ roms/source/*.tar.gz binary
 atr/*.atr binary
 atr/source/*.ARC binary
 
+# Rendered editions of the Markdown sources in manual/.
+manual/actionc-manual.pdf binary linguist-generated=true
+manual/actionc-manual.html text eol=lf linguist-generated=true
+
 # Compiler IR snapshots have a platform-independent textual representation.
 *.nir text eol=lf
 *.semir text eol=lf

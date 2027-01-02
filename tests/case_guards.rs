@@ -147,13 +147,14 @@ fn guard_only_module_calls_retain_link_dependencies_and_binding_scopes() {
             runtime,
         )
         .unwrap();
+        actionc::codegen::generate_semir_profile_at_origin_with_runtime(
+            &semir,
+            0x3000,
+            actionc::codegen::CodegenProfile::Modern,
+            runtime,
+        )
+        .unwrap();
     }
-    actionc::codegen::generate_semir_profile_with_origin(
-        &semir,
-        0x3000,
-        actionc::codegen::CodegenProfile::Modern,
-    )
-    .unwrap();
 }
 
 #[test]

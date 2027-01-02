@@ -1,15 +1,15 @@
 ; Progressive VBXE ray tracer based on the Atari BASIC ten-liner.
 ;
 ; Compile with:
-;   actionc --module-path samples/vbxe --profile modern \
+;   actionc --profile modern \
 ;     --runtime standalone samples/vbxe/raytracer/spheres/spheres_raytracer.act
 MODULE VBXE_SPHERES_RAYTRACER
 
 USE ATARI.GTIA
 USE ATARI.OS
+USE ATARI.VBXE.FRAMEBUFFER AS VIDEO
 USE SPHERES_PALETTE AS COLORS
 USE SPHERES_SCENE AS SCENE
-USE SHARED.SCREEN AS VIDEO
 USE SYS
 
 CONST CARD OUTPUT_WIDTH=320
@@ -55,8 +55,7 @@ PROC CopyLine(BYTE row)
   CARD x
   BYTE POINTER destination
 
-  ; RowAddress hides the framebuffer base and stride selected by the shared
-  ; VBXE screen module.
+  ; Map the band containing this row before copying the scanline.
   destination=VIDEO.RowAddress(row)
   x=0
   WHILE x<OUTPUT_WIDTH
@@ -129,9 +128,7 @@ PROC Main()
   COLORS.Install()
   GTIA.COLBAK=0
   OS.COLOR4=0
-  ; VIDEO.Init has installed the SR320 framebuffer and COLORS has replaced the
-  ; shared palette with the golden ramp. Palette indexes can now be written
-  ; directly into extended memory.
+  VIDEO.Show()
   Render()
   WaitKey()
   VIDEO.Shutdown()

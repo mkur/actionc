@@ -112,18 +112,20 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
         enable_word_load_sharing: false,
         ..Mir6502Config::optimized()
     };
-    for (stem, path, origins, sizes) in [
+    // Each shared word removes two three-byte loads. Compare the same build
+    // with sharing off and on so unrelated code size changes cancel out.
+    for (stem, path, origins, expected_saving) in [
         (
             "neutral",
             "fixtures/runtime/word_load_sharing.act",
             vec![0x3000, 0x41C7],
-            [313, 313],
+            12,
         ),
         (
             "allocate",
             "fixtures/runtime/allocate_word_load_sharing.act",
             vec![0x3000],
-            [952, 1438],
+            24,
         ),
     ] {
         let loaded =
@@ -146,17 +148,10 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
                 .unwrap();
                 mir6502::verify_program(&p, mir6502::MirPhase::PreEmission).unwrap();
                 let output = mir6502::generate_output_with_config_and_runtime(
-                    &nir,
-                    origin,
-                    &config,
-                    runtime,
+                    &nir, origin, &config, runtime,
                 )
                 .unwrap();
                 let image = codegen::format_load_file(&output);
-                assert_eq!(
-                    image.len(),
-                    sizes[usize::from(runtime == Runtime::Standalone)]
-                );
                 if let Some(directory) = std::env::var_os("ACTIONC_WORD_LOAD_BASELINE") {
                     let rt = if runtime == Runtime::ActionCart {
                         "cart"
@@ -246,11 +241,10 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
                     )
                     .unwrap();
                 }
-                let expected_saving = if stem == "neutral" { 12 } else { 24 };
                 assert_eq!(
-                    image.len() - codegen::format_load_file(&after).len(),
-                    expected_saving,
-                    "{stem}/{runtime:?}/{origin:04X}"
+                    image.len(),
+                    codegen::format_load_file(&after).len() + expected_saving,
+                    "{stem}/{runtime:?}/{origin:04X} should save {expected_saving} bytes"
                 );
                 for before in &output.map.routine_ranges {
                     if matches!(

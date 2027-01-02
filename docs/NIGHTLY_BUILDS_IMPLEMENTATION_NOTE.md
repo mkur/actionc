@@ -93,7 +93,7 @@ The repository pins a stable Rust version in `rust-toolchain.toml`. Toolchain
 updates are deliberate changes tested by regular CI before they affect the
 nightly channel.
 
-The three public executables support `--version` and `-V`. The version output
+All packaged executables support `--version` and `-V`. The version output
 contains:
 
 - Cargo package version;
@@ -120,22 +120,80 @@ actionc-nightly-aarch64-apple-darwin.tar.gz
 actionc-nightly-x86_64-apple-darwin.tar.gz
 ```
 
-Every archive has one root directory and contains:
+Every compiler archive has one root directory and contains:
 
-- `actionc`, `actionc-run`, and `actionc-emit` with the host executable suffix;
-- `README.md`, `USAGE.md`, and `LICENSE`;
-- `docs/ACTIONC_RUN.md`;
-- `BUILD-INFO.txt`;
+- `actionc`, `actionc-run`, `actionc-emit` and the experimental `actionc-65816`
+  with the host executable suffix
+- a platform-specific `README.md` with commands to compile and run the
+  included `hello.act`, copied from [Hello World](../samples/hello-world.act)
+- `manual/actionc-manual.pdf` and `manual/actionc-manual.html`
+- `USAGE.md`, `LICENSE` and `docs/ACTIONC_RUN.md`
+- `BUILD-INFO.txt`
 - the notices and license texts for embedded third-party components.
 
-The release also contains the pinned Action! corresponding-source snapshot and
-`SHA256SUMS` covering all four platform archives plus that source snapshot.
-Generated `.xex` files, ATR files, and emulator executables are not packaged.
+Links between the packaged guides work offline. In the packaged command
+references, links to additional tutorials and scripts open the matching
+source revision on GitHub.
+
+The publisher compares both manuals in every archive with the files in
+`manual/` and publishes the same editions as separate downloads. To update
+them, follow the [manual build instructions](../manual/README.md). The
+release also contains the pinned Action! corresponding-source snapshot,
+the Atari demos and `SHA256SUMS` covering every other release asset.
+The compiler archives exclude demo binaries, ATR images and emulators.
 
 A single portable repository script assembles every package. It receives the
 target, input executable directory, output directory, and build metadata as
 arguments. It must verify the complete archive inventory rather than accepting
 arbitrary contents from `target/`.
+
+## Atari demos
+
+[The demo manifest](../samples/demos.toml) sets the publication order,
+source files, gallery and hardware requirements. The Linux job uses its newly
+built compiler once per demo with standalone MIR6502 at `-O2` by default.
+It uploads `actionc-demos.zip` as a single workflow artifact. The publisher
+checks the exact inventory, source commit, license and XEX load records.
+It takes the individual XEX downloads from that ZIP so both distribution
+forms contain identical binaries.
+
+To add a demo, append a `[[demo]]` entry with `name` and `source`.
+Paths are relative to `samples/`. Add a short `description` for the download
+table and ZIP. The tables group demos by `hardware` (default `Atari XL/XE`)
+in order of first appearance. Other optional fields are `module_path`,
+`optimization` and `output`. The output defaults to the source basename
+with a `.xex` extension. Use `output` to keep a download URL when renaming
+a source file.
+
+To feature a demo, add `screenshot` and `alt` to its `[[demo]]` entry.
+Use the filename of a 336 × 240 PNG in `docs/images/` and describe the scene.
+The showcase and **Run a demo** use the same programs, hardware order,
+links and XEX downloads. By default, a demo's name and screenshot open its
+source. Set `guide` to a sample README such as `tn/README.md` to open
+instructions instead. The builder still compiles `source`. Demos without
+screenshots still ship in the ZIP and as individual downloads.
+
+Mr. Robot uses `prepare = "mr-robot"`. The builder runs the
+[room packer](../tools/mr-robot/pack.py) and [graphics extractor](../tools/mr-robot/graphics.py)
+in a temporary directory, using the supplied Datamost disk image. It
+compiles all 22 rooms with the same Atari artwork and `-O3` setting as
+the [sample launcher](../samples/mr-robot/README.md). Only the XEX enters
+the ZIP. Full demo builds need `py65`. The README commands only need Python.
+
+From the repository root with Python 3.11 or later, regenerate the
+[landing page](../README.md#run-a-demo) and build the downloads locally.
+
+```sh
+python3 tools/build-demos.py --update-readme
+python3 -m venv build/demo-tools
+build/demo-tools/bin/python -m pip install py65==1.2.0
+cargo build --locked --release --bin actionc
+build/demo-tools/bin/python tools/build-demos.py
+```
+
+Commit the manifest and updated README with the source. Generated files
+stay in `build/demos/`. CI checks the gallery and download tables with `--check-readme`.
+New links become available after the next nightly publication.
 
 ## License Gate
 

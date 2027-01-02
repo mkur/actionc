@@ -1,0 +1,101 @@
+; A centered 320x192, 8-bit overlay for VBXE FX 1.2x.
+; Owns palette 1, the first 16 bytes of local RAM and the MEMAC A window.
+; Keep CPU code and data out of $A000-$BFFF while the display is open.
+MODULE ATARI.VBXE.SR320
+
+USE ATARI.PIA
+USE ATARI.VBXE
+
+PUBLIC CONST CARD WIDTH=320, WINDOW_BASE=$A000, WINDOW_SIZE=$2000
+PUBLIC CONST BYTE HEIGHT=192
+PUBLIC BYTE ARRAY Window(WINDOW_SIZE)=WINDOW_BASE
+
+CONST BYTE NO_BANK=$FF, BASIC_OFF=$02, MARGIN=24
+BYTE mappedBank,savedPortB,opened
+
+; MEMAC bank numbers count 4 KiB units. The 8 KiB window spans two of them.
+; A pointer into Window stays valid only until the next mapping change.
+PUBLIC PROC Map(BYTE bank4k)
+  IF mappedBank#bank4k THEN
+    VBXE.Write(VBXE.REG_MEMAC_BANK_SEL,VBXE.MEMAC_BANK_ENABLE%bank4k)
+    mappedBank=bank4k
+  FI
+RETURN
+
+; Set during vertical blank for a clean page flip. Leaves window zero mapped.
+; All display and blitter addresses use a 64 KiB bank and a byte offset.
+PUBLIC PROC SetBuffer(BYTE bank CARD offset)
+  Map(0)
+  Window(6)=offset
+  Window(7)=offset RSH 8
+  Window(8)=bank
+RETURN
+
+; Open with scanout disabled so callers can prepare pixels and palette first.
+; Leave local RAM $00000-$0000F free for the display list.
+PUBLIC BYTE FUNC Open(BYTE bank CARD offset,stride)
+  IF opened OR bank>7 OR stride<WIDTH OR stride>$FFF THEN RETURN(0) FI
+  IF bank=0 AND offset<16 THEN RETURN(0) FI
+  IF VBXE.Detect()=VBXE.NO_VBXE THEN RETURN(0) FI
+  IF VBXE.Is20Family()=0 THEN RETURN(0) FI
+
+  savedPortB=PIA.PORTB
+  PIA.PORTB=savedPortB%BASIC_OFF
+  VBXE.Write(VBXE.REG_VIDEO_CONTROL,0)
+  VBXE.Write(VBXE.REG_MEMAC_CONTROL,
+             $A0%VBXE.MEMAC_CPU_ENABLE%VBXE.MEMAC_SIZE_8K)
+  mappedBank=NO_BANK
+  SetBuffer(bank,offset)
+
+  Window(0)=VBXE.XDLC_OVERLAY_OFF%VBXE.XDLC_REPEAT
+  Window(1)=0
+  Window(2)=MARGIN-1
+  Window(3)=VBXE.XDLC_GRAPHICS%VBXE.XDLC_REPEAT%VBXE.XDLC_OVERLAY_ADDRESS
+  Window(4)=VBXE.XDLC_STANDARD_RES%VBXE.XDLC_OVERLAY_ATTRIBUTES
+  Window(5)=HEIGHT-1
+  Window(9)=stride
+  Window(10)=stride RSH 8
+  Window(11)=(VBXE.PALETTE_1 LSH 4)%VBXE.OVERLAY_WIDTH_NORMAL
+  Window(12)=VBXE.OVERLAY_PRIORITY_ALL
+  Window(13)=VBXE.XDLC_OVERLAY_OFF%VBXE.XDLC_REPEAT
+  Window(14)=VBXE.XDLC_END
+  Window(15)=MARGIN-1
+
+  VBXE.Write(VBXE.REG_XDL_ADR0,0)
+  VBXE.Write(VBXE.REG_XDL_ADR1,0)
+  VBXE.Write(VBXE.REG_XDL_ADR2,0)
+  opened=1
+RETURN(1)
+
+PUBLIC PROC Show()
+  VBXE.Write(VBXE.REG_VIDEO_CONTROL,
+             VBXE.VIDEO_XDL_ENABLE%VBXE.VIDEO_NO_TRANSPARENCY)
+RETURN
+
+PUBLIC PROC Hide()
+  VBXE.Write(VBXE.REG_VIDEO_CONTROL,0)
+RETURN
+
+; Select once, then stream RGB triples. Writing blue advances the index.
+PUBLIC PROC SelectColor(BYTE index)
+  VBXE.Write(VBXE.REG_PSEL,VBXE.PALETTE_1)
+  VBXE.Write(VBXE.REG_CSEL,index)
+RETURN
+
+PUBLIC PROC RGB(BYTE red,green,blue)
+  VBXE.Write(VBXE.REG_CR,red)
+  VBXE.Write(VBXE.REG_CG,green)
+  VBXE.Write(VBXE.REG_CB,blue)
+RETURN
+
+PUBLIC PROC Close()
+  IF opened THEN
+    Hide()
+    VBXE.Write(VBXE.REG_MEMAC_BANK_SEL,0)
+    VBXE.Write(VBXE.REG_MEMAC_CONTROL,0)
+    PIA.PORTB=savedPortB
+    opened=0
+  FI
+RETURN
+
+ENDMODULE

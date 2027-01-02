@@ -15,32 +15,24 @@ and [standalone measurements](TYPED_ERROR_PROPAGATION_RESULTS.md).
 ## Start with a picture
 
 [KOALA](../../samples/graphics/koala/koala.act) reads a header, skips
-any comments and decodes the picture. Today the skip looks like this.
-
-```action
-IF CIO.SkipBytes(@input,extra)=0 THEN
-  RETURN(ReadFailure(input.error))
-FI
-```
-
-The same conversion appears after reading the header. With typed reads,
-the two operations can share one decision about what a failed read
-means. `ReadExact`, `SkipExact` and `NextByte` are [CIO adapters](#cio-adapters).
+any comments and decodes the picture. The header read and the skip
+share one decision about what a failure means. Import `USE ATARI.CIO`
+and `USE ATARI.CIO.BUFFER AS Buf` to use the [buffered operations](#buffered-input).
 `ValidHeader` and `SupportedFormat`
 stand for the two existing checks on the header.
 
 ```text
 Result FUNC ReadPicture()
-  ON CIO.ReadError(e) RETURN(ReadFailure(e))
+  ON CIO.IOError(e) RETURN(ReadFailure(e))
 
-  CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
-  CIO.ReadExact(@input,BYTE POINTER(@header),SIZEOF(PicHeader))?
+  Buf.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
+  Buf.ReadBytes(@input,BYTE POINTER(@header),SIZEOF(PicHeader))?
 
   IF ValidHeader()=0 THEN RETURN(Result.INVALID_HEADER) FI
   IF SupportedFormat()=0 THEN RETURN(Result.UNSUPPORTED_FORMAT) FI
 
   LET extra=header.lastHeaderByte-(SIZEOF(PicHeader)-1)
-  CIO.SkipExact(@input,extra)?
+  Buf.SkipBytes(@input,extra)?
 RETURN(Decode())
 ```
 
@@ -57,12 +49,12 @@ instead of calling `ReadFailure`. The handler body is one statement.
 Here it is an ordinary exhaustive `CASE`.
 
 ```text
-  ON CIO.ReadError(e)
+  ON CIO.IOError(e)
     CASE e OF
-      WHEN CIO.ReadError.END_OF_FILE THEN
+      WHEN CIO.IOError.END_OF_FILE THEN
         RETURN(Result.TRUNCATED)
-      WHEN CIO.ReadError.ERROR(status) THEN
-        RETURN(Result.IO_ERROR(status))
+      ELSE
+        RETURN(Result.IO_ERROR(BYTE(e)))
     ESAC
 ```
 
@@ -73,11 +65,11 @@ decoder can preserve the reason and let the picture loader interpret it.
 Run FUNC ReadRun(CARD remaining)
   CARD count
   USE ALL FROM Run
-  ON CIO.ReadError(e) RETURN(READ_FAILED(e))
+  ON CIO.IOError(e) RETURN(READ_FAILED(e))
 
   IF header.compression=RAW THEN RETURN(LITERAL(remaining)) FI
 
-  LET control=CIO.NextByte(@input)?
+  LET control=Buf.ReadByte(@input)?
   count=control&$7F
   IF count=0 THEN
     count=ReadLength()?
@@ -85,7 +77,7 @@ Run FUNC ReadRun(CARD remaining)
 
   IF count=0 OR count>remaining THEN RETURN(INVALID_LENGTH) FI
   IF control&$80 THEN RETURN(LITERAL(count)) FI
-RETURN(REPEAT(count,CIO.NextByte(@input)?))
+RETURN(REPEAT(count,Buf.ReadByte(@input)?))
 ```
 
 A literal run leaves its bytes for `CopyPixels`. A repeat run reads its
@@ -93,12 +85,18 @@ value only after checking the length. With three bytes left to fill,
 `03 55` yields `REPEAT(3,$55)`. With two bytes left, `03` alone yields
 `INVALID_LENGTH` without asking for the next byte. With three bytes left
 and EOF immediately after `03`, the result is
-`READ_FAILED(CIO.ReadError.END_OF_FILE)`.
+`READ_FAILED(CIO.IOError.END_OF_FILE)`.
 
 ## Which values accept `?`
 
-Use the following convention on ordinary
-[variants](../tutorials/VARIANTS.md). The operand's concrete type must
+Modern Atari MIR6502 supports two conventions on ordinary
+[variants](../tutorials/VARIANTS.md). For an
+[option](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#propagating-absence)
+with exactly `SOME [T value]` and `NONE`, a check yields the value or
+returns the enclosing function's own `NONE`. The function must return
+an option. No handler runs on absence.
+
+For a result, the operand's concrete type must
 have exactly two alternatives. Use `OK` for success and `ERROR` for failure.
 For compatibility, `?` also accepts an existing variant declared with
 `OK` and `FAILED`. Resolve names case-insensitively within each type.
@@ -112,7 +110,7 @@ do not matter. Constructors and `CASE` patterns use the declared spelling.
 
 A value-producing check needs a value context. A check with a nullary
 `OK` stands alone. To disregard a successful value deliberately, use an
-explicit `CASE`. A failure always carries exactly one value. A record or
+explicit `CASE`. A result failure always carries exactly one value. A record or
 variant can group several fields into that value.
 
 This convention gives existing types such as `CIO.Result` and
@@ -139,14 +137,14 @@ For example, the extended run length consists of two bytes, high byte
 first. A failed byte read can leave this function as a failed word read.
 
 ```text
-CIO.ReadValue<CARD> FUNC ReadLength()
-  LET high=CIO.NextByte(@input)?
-  LET low=CIO.NextByte(@input)?
-RETURN(CIO.ReadValue<CARD>.OK((CARD(high) LSH 8)%low))
+CIO.Value<CARD> FUNC ReadLength()
+  LET high=Buf.ReadByte(@input)?
+  LET low=Buf.ReadByte(@input)?
+RETURN(CIO.Value<CARD>.OK((CARD(high) LSH 8)%low))
 ```
 
 On failure of the first call, the second call never executes. Failure
-of either call constructs `CIO.ReadValue<CARD>.ERROR(e)`. The `?` on
+of either call constructs `CIO.Value<CARD>.ERROR(e)`. The `?` on
 `ReadLength()` in `ReadRun` then invokes that routine's own handler.
 The caller sees only the value returned by its direct callee.
 
@@ -180,8 +178,8 @@ A routine can have several handlers, one per distinct error type. For
 example, `ON BYTE(status)` covers every marked operation whose failure
 payload is a `BYTE`. It cannot distinguish two libraries that use raw
 byte codes. Give their errors distinct types or use a local `CASE` when
-the source matters. `ON CIO.ReadError(e)` handles the entire variant,
-including EOF, even though one of its alternatives carries a `BYTE`.
+the source matters. `ON CIO.IOError(e)` handles checked CIO failures,
+including EOF. The enum has a distinct type even though it fits in one byte.
 
 Every path through a handler must return from this routine. Use
 `RETURN(value)` in a `FUNC` and `RETURN` in a `PROC`. Use an ordinary
@@ -190,9 +188,9 @@ open channel and the procedure reports a failed write.
 
 ```text
 PROC WriteBlock(BYTE channel BYTE POINTER data CARD size)
-  ON BYTE(status)
+  ON CIO.IOError(e)
     BEGIN
-      SYS.PrintBE(status)
+      SYS.PrintBE(BYTE(e))
       RETURN
     END
 
@@ -211,7 +209,7 @@ A picture requires a specific number of bytes. EOF before the last one
 means truncation. A checksum, on the other hand, is complete at EOF.
 The [checksum example](../../tools/vm-runtime-tests/fixtures/io-result.act)
 already uses `IOResult<NextByte>`. Its `ReadByte` is a separate routine
-from the buffered `CIO.ReadByte`. With `?` its loop becomes shorter.
+from the buffered `Buf.ReadByte`. With `?` its loop becomes shorter.
 
 ```text
 IOResult<CARD> FUNC Checksum(BYTE channel)
@@ -231,13 +229,11 @@ RETURN(IOResult<CARD>.OK(sum))
 publishing a partial checksum. For recovery at the call site, omit `?`
 and match the [complete result](../../tools/vm-runtime-tests/fixtures/io-result.act#L47-L54).
 
-At the block level, `CIO.BGet` and `CIO.ReadBlock` return three alternatives.
-`DATA(n)` and `END_OF_FILE(n)` both carry a count of usable bytes.
-`ERROR(status)` reports a device error. The caller must handle the count
-even on EOF. For example, the 3,590 bytes of `ISLAND.PIC` fit in one
-2,048-byte read and a final 1,542-byte read. `Refill` keeps the last
-bytes available and remembers EOF. `BGet(...)?` is a type error. Keep
-the explicit `CASE` in `Refill`.
+At the block level, `LET part=CIO.BGet(channel,dest,n)?` yields a count
+and an EOF flag. A device failure follows the usual `CIO.IOError` path.
+For example, the 3,590 bytes of `ISLAND.PIC` fit in one 2,048-byte read
+and a final 1,542-byte read. `Refill` makes all `part.count` bytes available
+and remembers `part.atEnd` for the next refill.
 
 ## Meaning at the point of use
 
@@ -248,13 +244,13 @@ a successful check. The extracted value is a snapshot. It cannot itself
 be assigned to or have its address taken. Reject checks in constants,
 static initializers and unevaluated operands such as `SIZEOF`.
 
-For example, `CIO.SkipExact(@input,extra)?` in `ReadPicture` has the
+For example, `Buf.SkipBytes(@input,extra)?` in `ReadPicture` has the
 same effect as the following statement.
 
 ```action
-CASE CIO.SkipExact(@input,extra) OF
-  WHEN CIO.ReadStatus.ERROR(e) THEN RETURN(ReadFailure(e))
-  WHEN CIO.ReadStatus.OK THEN
+CASE Buf.SkipBytes(@input,extra) OF
+  WHEN CIO.Result.ERROR(e) THEN RETURN(ReadFailure(e))
+  WHEN CIO.Result.OK THEN
 ESAC
 ```
 
@@ -293,53 +289,15 @@ type. Forwarding still constructs the destination result with its own
 resolved tag. A handler that reads mutable storage again needs evidence
 for that new read. No handler can catch an invalid tag.
 
-## CIO adapters
+## Buffered input
 
-[ATARI.CIO](../../embedded/modules/atari/cio.act) currently returns a
-`BYTE` success flag from `ReadByte`, `ReadBytes` and `SkipBytes`. The
-failure reason lives in the reader. `CIO.SkipBytes(@input,extra)?` would
-therefore be a type error. The compiler cannot infer which object to
-inspect from a flag.
+[ATARI.CIO.BUFFER](ATARI_CIO_BUFFER_DESIGN.md) returns typed results
+directly. The operations share the [CIO error type](ATARI_CIO_LIBRARY_DESIGN.md),
+so one `ON CIO.IOError(e)` handler can cover both `Buf.ReadByte` and
+`Buf.SkipBytes`. A caller can also save a result and match the original
+failure after reinitializing the reader.
 
-The typed adapters capture the reason immediately and reuse the caller's
-buffer. All five CIO variants name their error alternative `ERROR`.
-When migrating existing source, change the CIO constructor or pattern
-from `.FAILED` to `.ERROR`. Qualify it with its type, for example
-`CIO.ReadError.ERROR(status)`. A local `USE ALL FROM` can otherwise
-collide with the built-in `Error` routine. Tags and payloads are unchanged.
-
-```action
-PUBLIC TYPE ReadStatus=VARIANT [
-  OK
-  ERROR [ReadError reason]
-]
-
-PUBLIC TYPE ReadValue<T>=VARIANT [
-  OK [T value]
-  ERROR [ReadError reason]
-]
-
-PUBLIC ReadValue<BYTE> FUNC NextByte(Reader POINTER input)
-  BYTE value
-  IF ReadByte(input,@value)=0 THEN
-    RETURN(ReadValue<BYTE>.ERROR(input^.error))
-  FI
-RETURN(ReadValue<BYTE>.OK(value))
-
-PUBLIC ReadStatus FUNC ReadExact(Reader POINTER input BYTE POINTER dest CARD count)
-  IF ReadBytes(input,dest,count)=0 THEN
-    RETURN(ReadStatus.ERROR(input^.error))
-  FI
-RETURN(ReadStatus.OK)
-
-PUBLIC ReadStatus FUNC SkipExact(Reader POINTER input CARD count)
-  IF SkipBytes(input,count)=0 THEN
-    RETURN(ReadStatus.ERROR(input^.error))
-  FI
-RETURN(ReadStatus.OK)
-```
-
-`NextByte` can return `OK(0)` or `OK($88)`. Both are data. A failed
+`Buf.ReadByte` can return `.OK(0)` or `.OK($88)`. Both are data. A failed
 exact read can already have copied a prefix. Returning an error leaves
 that prefix and the reader position as they are.
 
@@ -379,8 +337,8 @@ that prefix and the reader position as they are.
 For the implemented feature, see the [matched comparisons](TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 An earlier experiment at `447639b6` used the
-[high-level viewer](../../samples/graphics/koala/high-level.act) with the
-adapters above. Every proposed check was written out as a `CASE` statement
+[high-level viewer](../../samples/graphics/koala/viewer.act) with the
+former CIO adapters. Every proposed check was written out as a `CASE` statement
 with an early `RETURN`. All builds used `--runtime standalone`. The VM
 loaded `ISLAND.PIC`, counted CPU cycles from entry until `WaitForKey`
 cleared `CH` and checked all 7,680 screen bytes.
@@ -399,17 +357,16 @@ into the run loop added a further 228,838 cycles on this picture.
 
 These figures include the adapters, the extra calls and the changed
 read strategy. To measure the cost of `?` itself, compare identical
-typed calls written with `?` and with explicit `CASE`. Keep the existing
-flag API available while evaluating the generated code for the loop.
+typed calls written with `?` and with explicit `CASE`.
 
 ## Diagnostics and acceptance tests
 
 | Rejected source | Diagnostic at the relevant use |
 | --- | --- |
-| `CIO.SkipBytes(@input,extra)?` | Operand is `BYTE`. A check requires an `OK` / `ERROR` variant. |
-| `CIO.BGet(channel,dest,n)?` | `CIO.ReadResult` has three alternatives. Match them with `CASE`. |
+| `flag?` for a `BYTE flag` | Operand is `BYTE`. A check requires a result or option variant. |
+| `CIO.BGet(channel,dest,n)?` as a statement | `OK` carries a block. Bind it and consume the returned count. |
 | `LET n=CIO.Close(channel)?` | `OK` carries no value. Use a statement. |
-| `CIO.NextByte(@input)?` as a statement | `OK` carries a value. Bind it or match explicitly. |
+| `Buf.ReadByte(@input)?` as a statement | `OK` carries a value. Bind it or match explicitly. |
 | Missing handler and no compatible return | Show the actual failure type and the routine's return type. Suggest `ON` or a local `CASE`. |
 | Two handlers for the same canonical type | Point to the duplicate and the first declaration. |
 | Handler that falls through | Identify the path that needs a `RETURN`. |

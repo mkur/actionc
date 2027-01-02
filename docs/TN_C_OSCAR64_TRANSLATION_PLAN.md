@@ -10,7 +10,8 @@ optimization. Implement in vertical slices and commit each qualified slice.
 Port `samples/tn/modern/TN.ACT`, its shared `LIB.ACT`, and subsequently the
 additional behavior in `TNDBG.ACT`. Preserve the current single-directory
 implementation. The batch/paging redesign belongs to `tn-ng` and is outside
-this port; the [sample README](../samples/tn/README.md) describes that boundary.
+this port. The [development notes](../samples/tn/DEVELOPMENT.md#source-history)
+describe that boundary.
 
 Start from actionc/source revision `d11fe9ca20edfc1975489453d39bf0364c3795ff`.
 Freeze a complete include/input manifest, compiler versions and binary hashes,

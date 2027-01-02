@@ -9,15 +9,16 @@ PROC Finished=$07F0()
 PROC Report(CIO.Result outcome)
   CASE outcome OF
     WHEN CIO.Result.OK THEN SYS.PrintE("OK")
-    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(status)
+    WHEN CIO.Result.ERROR(status) THEN SYS.PrintBE(BYTE(status))
   ESAC
 RETURN
 
 PROC Read(BYTE channel BYTE POINTER dest CARD size)
-  CASE CIO.ReadBlock(channel,dest,size) OF
-    WHEN CIO.ReadResult.DATA(count) THEN SYS.Print("DATA ") SYS.PrintCE(count)
-    WHEN CIO.ReadResult.END_OF_FILE(count) THEN SYS.Print("EOF ") SYS.PrintCE(count)
-    WHEN CIO.ReadResult.ERROR(status) THEN SYS.PrintBE(status)
+  CASE CIO.BGet(channel,dest,size) OF
+    WHEN .OK(part) THEN
+      IF part.atEnd THEN SYS.Print("EOF ") ELSE SYS.Print("DATA ") FI
+      SYS.PrintCE(part.count)
+    WHEN .ERROR(status) THEN SYS.PrintBE(BYTE(status))
   ESAC
 RETURN
 

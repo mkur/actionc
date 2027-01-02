@@ -1,6 +1,6 @@
 # Mr. Robot in modern Action!
 
-Implemented design · 21 December 2026 · Atari XL/XE, 64 KB, PAL · Standalone MIR6502
+Implemented design · 2 January 2027 · Atari XL/XE, 64 KB, PAL · Standalone MIR6502
 
 **Use the original 22 packed rooms and write the rules in readable Action!**
 One room grid stores terrain and pickups. The game advances
@@ -18,8 +18,8 @@ are outside the initial scope.
 
 ## What a reader should see
 
-Start at `Main`, follow one call to `PlayTick`, then open the movement procedure
-for the state of interest. Use [named modules](tutorials/MODULES.md) under
+Start at `Main` and follow `PlayRoom` into `PLAY.PlayTick`. In `AdvanceRobot`,
+open the movement procedure for the state of interest. Use [named modules](tutorials/MODULES.md) under
 [the sample directory](../samples/mr-robot/README.md). Each row describes who can
 change a piece of state.
 
@@ -27,7 +27,7 @@ change a piece of state.
 |---|---|
 | `PACK` | Read-only offsets and compressed bytes for the selected room set. |
 | `ROOM` | Decode a room, index its markers, own the terrain grid, update pickups and record changed cells. |
-| `PLAY` | Own the session, actors, timers and transporter cursor. Apply one tick of rules and return the outcome. |
+| `PLAY` | Own the session, actors and timers. Remember the last transporter pad. Apply one tick of rules and return the outcome. |
 | `ARTWORK` | Supply the selected graphics, animate tiles, draw the player and shield and select enemy masks. |
 | `MACHINE` | Sample Atari input and collision registers, pace frames and compose the playfield, enemies and status strip. |
 | [`AUDIO`](../samples/mr-robot/audio.act) | Own the four POKEY channels, effect priorities and timing. |
@@ -98,6 +98,11 @@ After game over, the title returns with room 1 selected.
    owns lives and score across retries. A fresh game starts in the chosen room.
    Completing the last room wraps to the first, as in the supplied edition.
 
+`ROOM.Load` returns a `Status`. A missing start or too many markers is a
+problem with the expanded grid. For `.NoStart` and `.TooMany`, display the
+room and error code alone. For a decoding error, include the byte offset
+from `ROOM.position`.
+
 Use an explicit flag for a missing start. Room 14 has three markers and the
 last one encountered is (0, 0). Room 18 also starts at (0, 0). Both cases
 follow the same rule. A room number selects data and has no role in movement
@@ -107,8 +112,8 @@ or collision decisions.
 
 Target one simulation tick per PAL frame during normal play. The foreground
 loop owns state changes. A paused game freezes the simulation, including
-timers and the next enemy slot. Keep input history for press edges, so a held
-fire button cannot repeatedly start a jump.
+timers and the next enemy slot. In `Walk`, check `fireHeld` before updating
+it. That way `firePressed` starts a jump only on a fresh press.
 
 The order below follows the main loop at `$7F7C` in the supplied program.
 Each step has a short, named procedure. Return a terminal outcome as soon as
@@ -124,15 +129,19 @@ a transition ends play in the current room.
    A change in the player's displayed position does not itself collect a cell.
 4. Advance the shield, active bombs and trampoline animation. Resolve enemy
    contacts, update the score and apply the periodic energy change. During
-   transport and death, use explicit states to control which timers advance.
+   teleportation and death, use explicit states to control which timers advance.
 5. While play continues, call `AUDIO.Update()` once before `MACHINE.Paint()`.
    The mixer reads the actor state and the events for this tick. Repeated
    redraws leave sound alone. Pause mutes every channel and freezes the
    effects. Room changes, retry, game over and sound off clear them.
 
+`PlayTick` returns `.Running`, `.Cleared` or `.Died(cause)`. The cause records
+which rule ended play even when the tick ends before a terrain check.
+`PlayRoom` plays a rising tone for `.Died(.Blast)`. An enemy collision, a long
+fall and energy depletion lead straight to the same loss of a life.
+
 After the last light, `MAIN` schedules a pulse every other frame while
-`PLAY.AwardBonus()` converts one energy unit into 100 points. A blast death
-plays a rising tone before retry.
+`PLAY.AwardBonus()` converts one energy unit into 100 points.
 
 On the last death, replace the room and sprites with **THE END** and show
 the final score below it. `MAIN` gives the unlit bombs, burning fuses and
@@ -142,7 +151,7 @@ Return directly to the title after the blast. A fresh fire press skips
 the sequence. Wait for held fire or START to be released on the title
 before accepting another start.
 
-Initialize the enemy cursor to the number of enemies. Increment it modulo
+Initialize `enemySlot` to the number of enemies. Increment it modulo
 four **before** each visit. The first four visits are 1, 2, 3, 0 in room 1
 and 2, 3, 0, 1 in room 14. The sole enemy in room 14 occupies slot 0 and
 gets its first update on tick 3. The original slot order was
@@ -162,21 +171,32 @@ Write grid indices as `cells(row,column)` and report coordinates as
 indexing. Keep the decision to fall, stop or lose a life in the movement
 rule. This matters when an actor extends above the first row.
 
-Use the `Motion` variant for walking, jumping, falling, climbing, sliding
-and transport. Only `Jumping(phase)` has a jump phase. Phase zero still
-means the robot is airborne until it lands. Only `Transport(remaining)`
-has a travel countdown. Keep the last destination for the next trip.
-Direction, last supported height and effects such as the shield can span
-several states. Model the jump with integer displacements indexed by phase.
-Let surface rules handle treadmill direction, escalator motion, ladder
+Use the `Motion` variant for walking, jumping, falling, climbing, sliding,
+teleporting and riding an elevator. Only `Jumping(phase)` has a jump phase.
+Phase zero still means the robot is airborne until it lands. Only
+`Teleporting(ticksLeft)` has a countdown. Keep the last destination for
+the next trip.
+
+`input.stick` holds the current joystick reading. At takeoff or on a
+rebound, the robot copies it into `robot.moveDir`. Moving the stick
+mid-jump leaves that direction unchanged. `robot.facing` remembers the
+last horizontal direction even when the robot stops.
+
+Screen Y increases downward, so a higher point has a smaller Y.
+On landing, `robot.y - robot.peakY` gives the fall distance in scanlines.
+The shield and magnet timers can span several movement states.
+
+Model the jump with integer displacements indexed by phase.
+Let surface rules handle treadmill direction, elevator motion, ladder
 alignment and trampoline launches. Keep the display origin consistent
 between `MACHINE` and the selected `ARTWORK` implementation.
 
 | Rule | State and invariant |
 |---|---|
 | Start and arrival | The player's contact point starts at `(4 × column, 8 × (row + 1))`. Arrival on a transporter uses `(4 × column, 8 × row)`. |
+| Elevator | On `Cell.Escalator`, `Walk` calls `RideElevator` and the robot enters `Motion.RidingElevator`. The elevator lifts the robot one scanline every fourth tick. At the next row boundary, the tile underfoot determines whether the ride continues. |
 | Pickup | Change a required pickup to spent terrain, credit it once and decrement the remaining count together. Reaching zero completes the room. Energizers, lives and bombs are independent. |
-| Transporter | Start with the cursor at zero for four occupied slots. Advance modulo four and skip the entrance. Store the selected cursor for the next trip. |
+| Transporter | Set `lastPad` to zero on room entry. Teleporting requires four pads. Advance modulo four, skip the entrance and save the selected pad in `lastPad` for the next trip. |
 | Bomb | Keep dormant bombs in the grid. Track only ignited bombs in 16 timer slots. The original tries the next circular slot and defers ignition if that slot is busy. |
 | Trampoline | A jump landing bends the center of the struck mat for eight ticks, including the flat first and last frames. A long fall relaunches the robot without bending the mat. Keep the collision grid and shared font unchanged. |
 | Enemy | Preserve slot numbers across the room. A defeated enemy leaves an inactive slot. Keep its rendering and collision data out of terrain. |
@@ -249,7 +269,7 @@ inputs. Hardware timing and collision alignment need a full Atari emulator.
 | Check | Evidence required |
 |---|---|
 | Room setup | Match all cells, starts, ordered enemy slots, pickup counts and 64 transporter selections in the [audit](benchmarks/6502-mr-robot-feasibility/audit.py). Compare the production loader too. |
-| Movement | Compare input traces at ladder ends, falls, moving surfaces, bounce and transport. Confirm magnetic contact behavior in rooms 10 and 22 before combining any of their cell kinds. |
+| Movement | Compare input traces at ladder ends, falls, moving surfaces, bounce and teleportation. Confirm magnetic contact behavior in rooms 10 and 22 before combining any of their cell kinds. |
 | Changes during play | Test simultaneous effects, a busy bomb slot, overlapping enemies, death and retry. Check the displayed cells against a full redraw. |
 | Playability | Complete each of the 22 rooms from normal entry with recorded input. Track the first divergent tick when a route fails. |
 | Timing | Measure the busiest update including video and audio on PAL. Record missed frames and verify that movement and input cadence remain stable. |

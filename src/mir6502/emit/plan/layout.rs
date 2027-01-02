@@ -22,7 +22,7 @@ pub(super) struct Resolved<'a> {
 
 impl Resolved<'_> {
     pub(super) fn packaged_len(&self) -> usize {
-        crate::codegen::load_file_len(self.positions.payload)
+        self.mir.load_file_len(self.positions.payload)
     }
 }
 

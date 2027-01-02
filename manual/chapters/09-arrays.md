@@ -253,12 +253,148 @@ During play you need only read `height(col)`.
 > The ship starts at height 8. After column 23 the next lookup
 > wraps from index 31 to index 0.
 
+## Generating a table
+
+A **generator** fills part or all of an array when you compile the
+program. Each `YIELD` adds one element and execution continues with
+the next statement. `RETURN` ends the generator.
+
+Replace the `height` array in Listing 9–4 with this generator and its call.
+
+```text
+BYTE GENERATOR SineWave(
+    BYTE stride,radius)
+  BYTE phase
+  INT offset
+  phase=0
+  DO
+    offset=SIN256(phase,radius)
+    YIELD(BYTE(INT(radius)+offset))
+    phase==+stride
+  UNTIL phase=0
+  OD
+RETURN
+
+CONST BYTE ARRAY height=[SineWave(8,4)]
+```
+
+One turn has 256 phases. Starting at zero and adding eight visits
+32 phases before the byte wraps to zero. The compiler counts the
+values supplied by `YIELD`, so `ELEMENTS(height)` gives 32.
+At phase 64, `SIN256(64,4)` gives 4. Adding the radius
+gives 8, the height in column 8. The Atari loads the finished table.
+It never runs the loop that calculated it.
+
+Write the count when your code needs a particular number of entries.
+For example, a byte index can reach every entry in this table.
+
+```text
+CONST BYTE ARRAY wave(256)=[SineWave(3,46)]
+```
+
+Changing the stride from 3 to 4 would produce only 64 entries.
+The `(256)` makes the compiler catch that mistake.
+
+`SIN256` and `COS256` take a byte phase and amplitude and return a
+signed `INT` rounded to the nearest integer, with ties away from zero.
+Cosine leads sine by 64 phases. Both functions require values the
+compiler can calculate. The `BYTE` conversion in this example is safe
+because the sum stays between 0 and 8.
+
+The `CONST` makes the array read-only. You can read `height(col)`
+and take its numeric address. You cannot assign to an element,
+redirect the array or pass it as a writable pointer or array.
+Omit `CONST` to edit the heights during play. A second name for the
+same RAM, a machine routine or a device can still change those bytes.
+
+### Choosing an Atari address
+
+Here are two alternative declarations for the same address.
+
+```text
+BYTE ARRAY heights(32)=$5500
+CONST BYTE ARRAY heights AT $5500=[SineWave(8,4)]
+```
+
+The first declaration gives a name to bytes already in memory.
+The second loads the 32 heights at `$5500–$551F`. Moving the main
+program leaves the table in place.
+
+Generated tables and `CONST` arrays work on the Atari, 65816 and
+68000 targets. Initialized `AT` arrays require Atari XEX output.
+Choose free RAM. The compiler rejects wrapping ranges and conflicts
+with another loaded array, the program or loader vectors. It cannot
+tell which memory your own hardware or machine routines use.
+
+## Building an ANTIC display list
+
+ANTIC reads a **display list** to find out what to draw on the screen.
+The [Kefrens demo](../../samples/demoscene/kefrens.act) tells ANTIC to
+read the same 40 bytes at `$5400` for each of 96 rows. In mode D each
+row spans two scanlines, so 96 rows fill 192 scanlines. A generator
+lets you write the three bytes for one row and repeat them 96 times.
+
+### **Listing 9–5.** Count the bytes in a display list
+
+The program loads the list at `$5000` and prints its size on the usual text screen.
+
+```action
+MODULE ROWS
+USE SYS
+USE ATARI.ANTIC
+
+BYTE GENERATOR RepeatedRows(
+    BYTE count, CARD screen)
+  BYTE i
+  FOR i=1 TO count DO
+    YIELD(ANTIC.MODE_D+ANTIC.DL_LMS)
+    YIELD(BYTE(screen))
+    YIELD(BYTE(screen RSH 8))
+  OD
+RETURN
+
+CONST BYTE ARRAY displayList AT $5000=[
+  ANTIC.BLANK_8
+  ANTIC.BLANK_8
+  ANTIC.BLANK_8
+  RepeatedRows(96,$5400)
+  ANTIC.JVB <displayList >displayList
+]
+
+PROC Main()
+  SYS.PrintCE(ELEMENTS(displayList))
+RETURN
+ENDMODULE
+```
+
+```output
+294
+```
+
+The first `YIELD` combines mode D (`$0D`) with the instruction to load
+a memory address (`$40`). The next two split `$5400` into its low byte
+and high byte, in the order ANTIC reads them.
+
+| Array indices | Bytes in hexadecimal | What ANTIC does |
+| --- | --- | --- |
+| 0–2 | `70 70 70` | Leave 24 scanlines blank. |
+| 3–290 | `4D 00 54` × 96 | Read each row from `$5400`. |
+| 291–293 | `41 00 50` | Wait for vertical blank and restart at `$5000`. |
+
+You can mix ordinary values and generator calls in the same list.
+The compiler counts all three parts, giving 3 + 96 × 3 + 3 = 294.
+`<displayList` and `>displayList` supply the low and high bytes of the
+list’s own address. The last instruction points back to the first.
+
+> **Try it.** Change `96` to `48` in the call to `RepeatedRows`. The
+> program prints 150. The first and last three bytes stay the same.
+
 ## Declaring a buffer
 
 | Declaration | What it provides |
 | --- | --- |
 | `BYTE ARRAY slots(16)` | Space for sixteen bytes, numbered 0 through 15. |
-| `CARD ARRAY goals=[250 600 900]` | Three initial words. The declaration leaves the bound unspecified. |
+| `CARD ARRAY goals=[250 600 900]` | Three words. The compiler counts the values in the list. |
 | `BYTE ARRAY view` | A cell to hold a base address. Supply one before indexing. |
 | `BYTE ARRAY page(256)=$6000` | A view of existing memory starting at `$6000`. |
 
@@ -268,22 +404,30 @@ but `slots` has a fixed address. To make an independent copy,
 use a second buffer and a loop or `SYS.MoveBlock`. For a string,
 use `SYS.SCopy`.
 
-`goals(2)` gives 900. To query the count or size, declare a bound.
+`goals(2)` gives 900. Each `CARD` takes two bytes, so
+`ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
+These numbers describe the original list even if you redirect
+`goals` later. Keep track of the new buffer’s capacity yourself.
+The declaration of `view` gives the compiler no count for either query.
+
+An ordinary writable array can reserve more room than its list fills.
 
 ```text
-CARD ARRAY goals(3)=[250 600 900]
+BYTE ARRAY scores(4)=[5 7]
 ```
 
-Now `ELEMENTS(goals)` gives 3 and `SIZEOF(goals)` gives 6.
-Without the `(3)` the compiler rejects both queries.
+Here `ELEMENTS(scores)` gives 4. The last two bytes start at zero.
 
 ## Syntax and rules
 
 | Form | Rule |
 | --- | --- |
 | [`BYTE ARRAY hits(4)=[3 5 2 7]`](#indexing-and-measuring) | Declare four bytes. The first subscript is 0 and the last is 3. |
+| [`BYTE GENERATOR Rows()`](#generating-a-table) | Supply bytes to an array initializer at compile time. End with `RETURN`. |
+| [`YIELD(n)`](#building-an-antic-display-list) | Append one element and continue the generator. |
+| [`CONST BYTE ARRAY a AT $5000=[…]`](#choosing-an-atari-address) | Load a read-only table at a fixed Atari address. |
 | `hits(i)=n` | Replace one element. All other elements keep their values. |
-| `ELEMENTS(hits)` | Count elements in an array with a known bound. |
+| `ELEMENTS(hits)` | Count elements using the written bound or the length of the initial list. |
 | `SIZEOF(hits)` | Count bytes. A `CARD` element uses two. |
 | `BYTE ARRAY values CARD count` | Pass the array and its element count as separate arguments. The routine can change the caller’s elements. |
 | [`CHAR ARRAY initials(4)`](#strings-carry-their-length) | Reserve one byte for the length and three for letters. |
@@ -305,6 +449,16 @@ that the new length will fit in a byte.
 `FALSE` supplies 0 and `NIL` supplies a zero address.
 [Chapter 10](10-pointers.md#an-absent-pointer) uses `NULL` for
 a missing pointer in an expression.
+
+**Generator and array limits.** Declare generated tables, `CONST` arrays and initialized
+`AT` arrays at module scope with one dimension. Use `BYTE`, `CHAR`,
+`CARD` or `INT` and match the generator’s result type to the array.
+The compiler counts literals, address selectors and every value yielded.
+If you write a bound, the final count must match it exactly.
+The complete list must occupy 1 to 65,535 bytes. The compiler stops
+an initializer after 1,000,000 evaluation steps.
+Use constant arguments, scalar locals, arithmetic, tests and loops.
+Runtime calls and reads from changing memory are errors.
 
 **Tables.** [Chapter 14](14-arrays.md) arranges enemy slots in
 rows and columns. [Chapter 27](27-machine-code.md#addresses-in-data)

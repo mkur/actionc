@@ -102,9 +102,57 @@ fn fixed_local_zp_exhaustion_keeps_optional_spills_inline() {
     let pool = crate::mir6502::parameter_homes::Pool::shared(&mir, &trace);
     assert!(!spills::lower_block_local_byte_spills_to_zero_page(&mut unreserved).is_empty());
     let remaps = spills::lower_block_local_byte_spills_to_zero_page_traced(
-        &mut mir, pool.scratch.as_deref().unwrap(), &trace,
+        &mut mir, pool.scratch.as_deref().unwrap(), &Default::default(), &trace,
     );
     assert!(remaps.is_empty());
     assert_eq!(mir.routines[0].frame.spills, [spill]);
     assert!(mir.routines[0].frame.virtual_zero_page.is_empty());
+}
+
+#[test]
+fn scheduled_local_spills_keep_their_reserved_bytes_after_cleanup() {
+    let mut mir = lower("PROC Main() RETURN");
+    let r = &mut mir.routines[0];
+    for id in [MirSpillId(0), MirSpillId(1)] {
+        let addr = MirAddr::Direct(MirMem::Spill { id, offset: 0 });
+        r.frame.spills.push(id);
+        r.blocks[0].ops.extend([
+            MirOp::Store {
+                dst: addr.clone(),
+                src: MirValue::ConstU8(42),
+                width: MirWidth::Byte,
+            },
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: addr,
+                width: MirWidth::Byte,
+            },
+        ]);
+    }
+
+    // Both spills are now local. At scheduling time at most one was local,
+    // $E0 was busy, and a descendant already needed $EF.
+    let trace = crate::mir6502::trace::Trace::disabled();
+    for (count, occupied, expected) in [(0, None, 0), (1, None, 1), (1, Some(0xe1), 0)] {
+        let mut p = mir.clone();
+        let r = &mut p.routines[0];
+        let mut reservations = SpillReservations::default();
+        let mut subtree = BTreeSet::from([0xef]);
+        r.frame.fixed_zero_page.push(MirFixedZpSlot(0xe0));
+        reservations.reserve(r, &[], count, &mut subtree);
+        assert!(subtree.contains(&0xef));
+        assert_eq!(subtree.contains(&0xe1), count == 1);
+        r.frame.fixed_zero_page = occupied.into_iter().map(MirFixedZpSlot).collect();
+
+        spills::lower_block_local_byte_spills_to_zero_page_traced(
+            &mut p, &[], &reservations, &trace,
+        );
+        allocate_zero_page_slots(&mut p, &[]);
+        let frame = &p.routines[0].frame;
+        assert_eq!(frame.spills.len(), 2 - expected);
+        assert_eq!(frame.zero_page_allocations.len(), expected);
+        if expected == 1 {
+            assert_eq!(frame.zero_page_allocations[0].start, MirFixedZpSlot(0xe1));
+        }
+    }
 }

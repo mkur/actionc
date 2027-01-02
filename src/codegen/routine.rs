@@ -693,7 +693,7 @@ impl Generator {
             }
             ExprKind::CString(_)
             | ExprKind::Number(_)
-            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Char(_)
             | ExprKind::Name(_)
             | ExprKind::CurrentLocation
@@ -953,7 +953,7 @@ fn expr_contains_string_literal(expr: &Expr) -> bool {
             expr_contains_string_literal(base) || expr_contains_string_literal(index)
         }
         ExprKind::Number(_)
-        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Char(_)
         | ExprKind::Name(_)
         | ExprKind::CurrentLocation

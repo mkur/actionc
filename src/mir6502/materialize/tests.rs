@@ -1,6 +1,8 @@
 use super::*;
 #[path = "block_local_spill_tests.rs"]
 mod block_local_spill_tests;
+#[path = "limit_register_tests.rs"]
+mod limit_register_tests;
 #[path = "word_result_proof_tests.rs"]
 mod word_result_proof_tests;
 #[path = "direct_word_result_tests.rs"]
@@ -2253,6 +2255,100 @@ fn byte_constant_compare_blocks(op: MirCompareOp, right: u8) -> Vec<MirBlock> {
             terminator: MirTerminator::Return,
         },
     ]
+}
+
+#[test]
+fn spilled_limit_reversal_preserves_live_counter_and_flags_on_both_edges() {
+    let layout = MaterializeLayout::new(&empty_test_program(), 0x3000);
+    let known = MirKnownCalleeSummaries::default();
+    let mut r = ssa_lite_edge_test_routine(byte_constant_compare_blocks(MirCompareOp::Le, 0));
+    let a = MirDef::Reg(MirReg::A);
+    let saved = MirMem::Spill {
+        id: MirSpillId(0),
+        offset: 0,
+    };
+    r.blocks[0].ops = vec![
+        MirOp::Load {
+            dst: a.clone(),
+            src: MirAddr::Direct(MirMem::Absolute(0xe0)),
+            width: MirWidth::Byte,
+        },
+        MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Le,
+            left: MirValue::Def(a.clone()),
+            right: MirValue::PointerCell(saved.clone()),
+            width: MirWidth::Byte,
+            signed: false,
+        },
+    ];
+    let MirTerminator::Branch { cond, .. } = &mut r.blocks[0].terminator else {
+        unreachable!()
+    };
+    *cond = MirCond::AnyFlagTest([MirFlagTest::CClear, MirFlagTest::ZSet]);
+    let fold = |r: &mut MirRoutine| {
+        fold_posthome_word_relations(r, &layout, Some(&known), true)
+            .unwrap()
+            .3
+    };
+    let unchanged = |mut r: MirRoutine| {
+        let before = r.clone();
+        assert_eq!(fold(&mut r), 0);
+        assert_eq!(r, before);
+    };
+    for edge in [1, 2] {
+        let mut live = r.clone();
+        live.blocks[edge].ops.push(MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0xe1)),
+            src: MirValue::Def(a.clone()),
+            width: MirWidth::Byte,
+        });
+        unchanged(live);
+        for flag in [MirFlagTest::CSet, MirFlagTest::NSet] {
+            let mut live = r.clone();
+            live.blocks[edge].terminator = MirTerminator::Branch {
+                cond: MirCond::FlagTest(flag),
+                then_edge: MirEdge::plain(MirBlockId(0)),
+                else_edge: MirEdge::plain(MirBlockId(3 - edge as u32)),
+            };
+            unchanged(live);
+        }
+    }
+    let mut hardware = r.clone();
+    let MirOp::Load { src, .. } = &mut hardware.blocks[0].ops[0] else {
+        unreachable!()
+    };
+    *src = MirAddr::Direct(MirMem::Absolute(0xd40b));
+    unchanged(hardware);
+    let mut signed = r.clone();
+    let MirOp::Compare { signed: sign, .. } = &mut signed.blocks[0].ops[1] else {
+        unreachable!()
+    };
+    *sign = true;
+    unchanged(signed);
+
+    // Before redundant reloads are removed, the body's need for A can be hidden.
+    assert_eq!(
+        fold_posthome_word_relations(&mut r, &layout, None, true)
+            .unwrap()
+            .3,
+        0
+    );
+    assert_eq!(
+        fold_posthome_word_relations(&mut r, &layout, Some(&known), false)
+            .unwrap()
+            .3,
+        0
+    );
+    assert_eq!(fold(&mut r), 1);
+    assert!(matches!(&r.blocks[0].ops[..], [
+        MirOp::Load { src: MirAddr::Direct(mem), .. },
+        MirOp::Compare { op: MirCompareOp::Ge, right: MirValue::PointerCell(MirMem::Absolute(0xe0)), .. },
+    ] if mem == &saved));
+    assert!(matches!(&r.blocks[0].terminator, MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::CSet), then_edge, else_edge
+    } if then_edge.target == MirBlockId(1) && else_edge.target == MirBlockId(2)));
+    unchanged(r);
 }
 
 #[test]
@@ -25675,13 +25771,13 @@ fn standalone_callee_first_branch_spill_budget() {
     let check = |r: &MirRoutine, enabled, flags, count| {
         let plan = branch_storage::plan(r, enabled);
         assert_eq!(plan.flags.len(), flags);
-        assert_eq!(plan.remaining_spills, count);
+        assert_eq!(plan.spills.frame, count);
         let mut selected = r.clone();
         branch_storage::select_reference(&mut selected, enabled);
         spills::prune_unused_spills(&mut selected);
         assert_eq!(selected.frame.spills.len(), count);
         let reserved = |source: &[MirFixedZpSlot]| {
-            zp::spill_reservations(&r.frame, source, plan.remaining_spills).collect::<Vec<_>>()
+            zp::spill_reservations(&r.frame, source, plan.spills.local).collect::<Vec<_>>()
         };
         let pool: Vec<_> = (0xe0..=0xef).map(MirFixedZpSlot).collect();
         assert!(reserved(&pool).is_empty());
@@ -25709,7 +25805,7 @@ fn standalone_callee_first_branch_spill_budget() {
     check(&r, true, 0, 1);
     r.blocks[1].ops.clear();
     r.frame.spills.push(MirSpillId(0));
-    assert_eq!(branch_storage::plan(&r, true).remaining_spills, 2);
+    assert_eq!(branch_storage::plan(&r, true).spills.frame, 2);
 }
 
 #[atari_test::case]
@@ -25742,7 +25838,7 @@ fn standalone_callee_first_branch_exit_writes() {
     open.routines[1].blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
     open.routines[1].blocks[1].ops.push(call);
     open.routines[1].frame.spills = vec![MirSpillId(0)];
-    assert_eq!(branch_storage::plan(&open.routines[1], true).remaining_spills, 0);
+    assert_eq!(branch_storage::plan(&open.routines[1], true).spills.frame, 0);
     let mut early = Published::new(&open, 0x3000, true);
     assert_eq!(early.publish(&open, 1, &trace::Trace::disabled()), 1);
     assert!(early.exits.get(open.routines[1].id).is_none());
@@ -25761,4 +25857,59 @@ fn standalone_callee_first_branch_exit_writes() {
     let effects = p.routines[0].effects.clone();
     p.routines[0].blocks[2].ops.push(MirOp::Barrier { effects });
     check(&p, true, MirKnownMemoryWrites::Unknown);
+}
+
+#[atari_test::case]
+fn standalone_callee_first_spill_scope() {
+    use crate::mir6502::{
+        lower_program,
+        selection::{interface::compiled::Published, transaction_tests::source},
+    };
+    let mut p = lower_program(&source("PROC Main() RETURN")).unwrap();
+    let r = &mut p.routines[0];
+    let id = MirSpillId(6);
+    let cell = MirAddr::Direct(MirMem::Spill { id, offset: 0 });
+    let store = MirOp::Store {
+        dst: cell.clone(),
+        src: MirValue::ConstU8(7),
+        width: MirWidth::Byte,
+    };
+    let load = MirOp::Load {
+        src: cell,
+        dst: MirDef::Reg(MirReg::A),
+        width: MirWidth::Byte,
+    };
+    r.frame.spills = vec![id];
+    r.blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
+    r.blocks.truncate(2);
+    r.blocks[0].terminator = MirTerminator::Jump(MirEdge::plain(MirBlockId(1)));
+    r.blocks[0].ops = vec![store.clone()];
+    r.blocks[1].ops = vec![load.clone(), load.clone()];
+
+    let budget = |p: &MirProgram, enabled| {
+        let mut compiled = Published::new(p, 0x3000, enabled);
+        let counts = compiled.queue(p, 0, &trace::Trace::disabled());
+        (counts.frame, counts.local)
+    };
+    assert_eq!(budget(&p, true), (1, 0));
+    assert_eq!(budget(&p, false), (1, 1));
+    let mut selected = p.clone();
+    assert!(spills::lower_block_local_byte_spills_to_zero_page(&mut selected).is_empty());
+    assert_eq!(selected.routines[0].frame.spills, [id]);
+
+    // Repeated reads only count once. Uncertain claims stay reserved.
+    let mut duplicate = p.clone();
+    duplicate.routines[0].frame.spills.push(id);
+    assert_eq!(budget(&duplicate, true), (2, 2));
+    let mut opaque = p.clone();
+    opaque.routines[0].blocks[1].ops.push(MirOp::MachineBlock {
+        id: MirMachineBlockId(0),
+        effects: MirEffects { opaque: true, ..Default::default() },
+    });
+    assert_eq!(budget(&opaque, true), (1, 1));
+    p.routines[0].blocks[0].ops.clear();
+    assert_eq!(budget(&p, true), (1, 1));
+    p.routines[0].blocks[1].ops = vec![store, load];
+    assert_eq!(budget(&p, true), (1, 1));
+    assert!(!spills::lower_block_local_byte_spills_to_zero_page(&mut p).is_empty());
 }

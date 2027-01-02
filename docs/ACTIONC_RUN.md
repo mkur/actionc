@@ -11,15 +11,21 @@ by the executable as `PROGRAM.AR1`. The bootstrap selects the Action! cartridge'
 resident-library bank and opens `E:` on IOCB 6 for default output. MyDOS still
 owns IOCB 0 while it invokes the load file's RUNAD.
 
-Install it with:
+The [nightly package](https://github.com/mkur/actionc/releases/tag/nightly)
+includes `actionc-run`. Install Atari800 or, on Windows, Altirra. From the
+extracted folder, compile and run the included `hello.act`.
+
+| Terminal | Command |
+| --- | --- |
+| Windows PowerShell | `.\actionc-run.exe --wait-for-key hello.act` |
+| macOS or Linux | `./actionc-run --wait-for-key hello.act` |
+
+The remaining examples assume a source checkout with the tools on your
+`PATH`. To install the runner from source and try the same program, run
+these commands from the repository root.
 
 ```sh
 cargo install --path . --bin actionc-run
-```
-
-Then compile and run a program with:
-
-```sh
 actionc-run --wait-for-key samples/hello-world.act
 ```
 

@@ -38,6 +38,8 @@ mod null;
 mod selection;
 mod static_addresses;
 mod data;
+mod trig256;
+pub use trig256::Trig256;
 pub mod subject;
 pub mod types;
 pub mod integer;
@@ -58,6 +60,7 @@ pub use types::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemanticModel {
+    expanded_initializers: HashMap<SymbolId, Expr>,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
     pub enums: EnumFacts,
     pub variants: VariantFacts,
@@ -80,7 +83,7 @@ pub struct SemanticModel {
     pub routine_scopes: Vec<RoutineScope>,
     pub lexical_blocks: Vec<SemanticLexicalBlock>,
     pub array_symbols: HashSet<SymbolId>,
-    /// Declared element counts for statically sized arrays. Unsized array
+    /// Resolved element counts for statically sized arrays. Unsized array
     /// parameters and pointer-backed arrays deliberately have no entry.
     pub array_lengths: HashMap<SymbolId, u32>,
     pub array_shapes: HashMap<SymbolId, ArrayShape>,
@@ -100,9 +103,9 @@ pub struct SemanticModel {
     /// Exact numeric backing addresses for sized arrays whose initializer was
     /// proven to be a compile-time scalar expression.
     pub fixed_array_backing_addresses: HashMap<SymbolId, u16>,
-    /// Compile-time layout-query results, keyed by the semantic scope and
+    /// Folded intrinsic results, keyed by the semantic scope and
     /// source expression. SemIR consumes these as ordinary constants.
-    layout_query_values: HashMap<ExpressionSite, ConstValue>,
+    intrinsic_values: HashMap<ExpressionSite, ConstValue>,
     /// Authoritative array-place shape at a source site, not an observation.
     array_place_types: HashMap<ExpressionSite, ArrayType>,
     /// Proven subobject relocations; never recover their offsets from source in a backend.
@@ -180,8 +183,8 @@ impl SemanticModel {
             .find(|block| block.routine == routine && block.syntax_id == syntax_id)
     }
 
-    pub(crate) fn layout_query_value(&self, scope: ScopeId, span: Span) -> Option<ConstValue> {
-        self.layout_query_values
+    pub(crate) fn intrinsic_value(&self, scope: ScopeId, span: Span) -> Option<ConstValue> {
+        self.intrinsic_values
             .get(&ExpressionSite::new(scope, span))
             .copied()
     }
@@ -374,6 +377,7 @@ pub struct ScopeId(pub usize);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SymbolClass {
+    Generator,
     Data,
     BuiltinProc,
     BuiltinFunc,
@@ -464,6 +468,7 @@ pub(crate) const TYPED_ERROR_PROPAGATION_UNSUPPORTED: &str =
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SemanticOptions {
+    pub compile_time_generators: bool,
     /// Modern typed result checks and local error handlers on MIR6502 and MIR68K.
     pub typed_error_propagation: bool,
     /// Constant parameters and specialized source routines.
@@ -495,6 +500,7 @@ pub struct SemanticOptions {
 impl SemanticOptions {
     pub const fn modern() -> Self {
         Self {
+            compile_time_generators: true,
             typed_error_propagation: true,
             generic_parameters: true,
             if_expressions: true,
@@ -665,6 +671,7 @@ impl Analyzer {
             return Err(self.diagnostics);
         }
         Ok(SemanticModel {
+            expanded_initializers: self.expanded_initializers,
             data_initializers: self.data_initializers,
             enums: self.enums,
             variants: self.variants,
@@ -693,7 +700,7 @@ impl Analyzer {
             constants: self.constants,
             real_constants: self.real_constants,
             fixed_array_backing_addresses: self.fixed_array_backing_addresses,
-            layout_query_values: self.layout_query_values,
+            intrinsic_values: self.intrinsic_values,
             array_place_types: self.array_place_types,
             static_subobject_addresses: self.static_subobject_addresses,
         })
@@ -701,8 +708,11 @@ impl Analyzer {
 }
 
 struct Analyzer {
+    generators: HashMap<SymbolId, ir::generators::Body>,
+    expanded_initializers: HashMap<SymbolId, Expr>,
     handler_flow: Option<propagation::HandlerFlow>,
     in_layout_query: bool,
+    in_generator_expression: bool,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
     enums: EnumFacts,
     variants: VariantFacts,
@@ -730,6 +740,14 @@ struct Analyzer {
     lexical_blocks: Vec<SemanticLexicalBlock>,
     array_symbols: HashSet<SymbolId>,
     array_lengths: HashMap<SymbolId, u32>,
+    // Omitted bounds on ordinary lists retain their unsized descriptor and
+    // rebindable base. Only layout queries refer to the initial element count.
+    literal_array_counts: HashMap<SymbolId, u32>,
+    // Single-source declarations are evaluated in place, outside the
+    // named-module dependency resolver.
+    inferring_array: Option<SymbolId>,
+    #[cfg(test)]
+    generator_invocations: usize,
     array_shapes: HashMap<SymbolId, ArrayShape>,
     fields: Vec<SemanticField>,
     field_lookup: HashMap<String, HashMap<String, FieldId>>,
@@ -740,7 +758,7 @@ struct Analyzer {
     real_constants: HashMap<SymbolId, RealConstValue>,
     fixed_array_backing_addresses: HashMap<SymbolId, u16>,
     layout_intrinsics: HashMap<SymbolId, LayoutIntrinsic>,
-    layout_query_values: HashMap<ExpressionSite, ConstValue>,
+    intrinsic_values: HashMap<ExpressionSite, ConstValue>,
     array_place_types: HashMap<ExpressionSite, ArrayType>,
     static_subobject_addresses: HashMap<ExpressionSite, static_addresses::StaticSubobjectAddress>,
     named_layout_declarations: declarations::NamedLayoutDeclarations,
@@ -793,10 +811,13 @@ impl Analyzer {
 
         Self {
             options,
+            generators: HashMap::new(),
+            expanded_initializers: HashMap::new(),
             data_initializers: HashMap::new(),
             enums: EnumFacts::default(),
             handler_flow: None,
             in_layout_query: false,
+            in_generator_expression: false,
             variants: VariantFacts::default(),
             aggregate_kinds: HashMap::new(),
             generics: GenericTypeFacts::default(),
@@ -821,6 +842,10 @@ impl Analyzer {
             lexical_blocks: Vec::new(),
             array_symbols: HashSet::new(),
             array_lengths: HashMap::new(),
+            literal_array_counts: HashMap::new(),
+            inferring_array: None,
+            #[cfg(test)]
+            generator_invocations: 0,
             array_shapes: HashMap::new(),
             fields: Vec::new(),
             field_lookup: HashMap::new(),
@@ -831,7 +856,7 @@ impl Analyzer {
             real_constants: HashMap::new(),
             fixed_array_backing_addresses: HashMap::new(),
             layout_intrinsics: HashMap::new(),
-            layout_query_values: HashMap::new(),
+            intrinsic_values: HashMap::new(),
             array_place_types: HashMap::new(),
             static_subobject_addresses: HashMap::new(),
             named_layout_declarations: declarations::NamedLayoutDeclarations::default(),
@@ -965,7 +990,14 @@ impl Analyzer {
         self.routines_by_symbol.insert(symbol_id, signature);
     }
 
+    fn validate_pipeline_profile(&mut self, program: &Program) {
+        if !self.options.let_bindings && let Some(span) = program.first_pipeline {
+            self.diagnostics.push(Diagnostic::new(span, "|> requires the modern profile"));
+        }
+    }
+
     fn analyze_program(&mut self, program: &Program) {
+        self.validate_pipeline_profile(program);
         self.predeclare_aggregate_types(self.global_scope,
             program.modules.iter().flat_map(|module| &module.items).filter_map(|item| {
                 if let Item::Declaration(decl) = item { Some(decl) } else { None }
@@ -1191,6 +1223,10 @@ impl Analyzer {
                     Item::Declaration(decl) => {
                         self.collect_named_declaration(module_id, scope, decl)
                     }
+                    Item::Generator(generator) => {
+                        self.declare_module_symbol(module_id, scope, generator.name.clone(),
+                            SymbolClass::Generator, None, generator.visibility, generator.span);
+                    }
                     Item::Routine(routine) => {
                         let class = match &routine.kind {
                             RoutineKind::Proc => SymbolClass::Proc,
@@ -1337,6 +1373,7 @@ impl Analyzer {
                         self.symbols.symbols[symbol_id.0].is_volatile =
                             declaration.qualifiers.is_volatile;
                         if matches!(class, SymbolClass::Array) {
+                            self.symbols.symbols[symbol_id.0].is_immutable = declaration.qualifiers.is_const_array;
                             self.array_symbols.insert(symbol_id);
                         }
                     }
@@ -1391,6 +1428,7 @@ impl Analyzer {
             let SourceUnitKind::Named(declaration) = &loaded.program.source_kind else {
                 continue;
             };
+            self.validate_pipeline_profile(&loaded.program);
             for use_decl in &declaration.uses {
                 let Some(target_id) = module_ids.get(&use_decl.path.canonical_name()).copied()
                 else {
@@ -1403,7 +1441,28 @@ impl Analyzer {
                     ));
                     continue;
                 };
-                if use_decl.all {
+                if let Some(name) = &use_decl.selected_type {
+                    if !self.options.let_bindings {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span, "selective type imports require the modern profile"));
+                        continue;
+                    }
+                    let target = &self.modules[target_id.0 as usize];
+                    let Some(id) = target.public_symbol(name) else {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span,
+                            format!("module `{}` has no public type `{name}`", use_decl.path.display_name())));
+                        continue;
+                    };
+                    if !matches!(self.symbols.symbols[id.0].class, SymbolClass::Type | SymbolClass::Record) {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span, format!("`{name}` is not a type")));
+                        continue;
+                    }
+                    let owner = &self.modules[loaded.id.0 as usize];
+                    if owner.module_alias(name).is_some()
+                        || self.symbols.bind_alias(owner.scope, name.clone(), id).is_err()
+                    {
+                        self.diagnostics.push(Diagnostic::new(use_decl.span, format!("type import collision for `{name}`")));
+                    }
+                } else if use_decl.all {
                     self.install_use_all(loaded.id, target_id, use_decl);
                 } else if let Some(alias) = &use_decl.alias {
                     self.install_module_alias(loaded.id, target_id, alias, use_decl.span);
@@ -1497,6 +1556,8 @@ impl Analyzer {
                 }
             }
         }
+        // Keep completed and failed extents through ordinary variable validation.
+        self.named_layout_declarations = declarations::NamedLayoutDeclarations::default();
         for region in &program.modules {
             for item in &region.items {
                 if let Item::Routine(routine) = item {
@@ -1596,6 +1657,11 @@ impl Analyzer {
                 Item::Data(_) => {},
                 Item::Define(define) => self.analyze_define(self.global_scope, define),
                 Item::Declaration(decl) => self.analyze_decl(self.global_scope, decl, false),
+                Item::Generator(generator) => {
+                    if self.declare(self.global_scope, generator.name.clone(), SymbolClass::Generator, None, generator.span).is_some() {
+                        self.bind_generator(self.global_scope, generator);
+                    }
+                }
                 Item::Routine(routine) => {
                     self.declare_routine(self.global_scope, routine);
                     if routine.parameters.is_empty() {
@@ -2120,6 +2186,7 @@ impl Analyzer {
         let expected = self.active_routine_symbol
             .and_then(|symbol| self.routines_by_symbol.get(&symbol))
             .and_then(|signature| signature.return_type.clone());
+        let before = self.diagnostics.len();
         let typed = expr.map(|expr| self.lower_expr_for_expected_type(scope, expr, expected.as_ref()));
 
         match (routine_kind, expr, typed.as_ref()) {
@@ -2136,6 +2203,9 @@ impl Analyzer {
                     .and_then(|symbol| self.routines_by_symbol.get(&symbol))
                     .and_then(|signature| signature.return_type.clone())
                     .unwrap_or_else(|| ValueType::unresolved_routine_result(return_type));
+                if expected.is_record() && typed.ty.is_error() && self.diagnostics.len() == before {
+                    self.diagnostics.push(Diagnostic::new(expr.span, "expected a valid aggregate return expression"));
+                }
                 if !typed.ty.is_error() && !type_can_assign(&expected, &typed.ty) {
                     self.diagnostics.push(Diagnostic::new(
                         expr.span,
@@ -2196,6 +2266,11 @@ impl Analyzer {
         // Nominal element checks must not mistake an enum ARRAY's pointer
         // cell for an element. Reuse the existing compound-target facts;
         // leave legacy non-enum assignment permissiveness unchanged.
+        if matches!(target_place.kind, subject::SemPlaceKind::Symbol(id) if self.is_array_symbol(id))
+            && self.const_array_expr(scope, value_expr) {
+            self.diagnostics.push(Diagnostic::new(value_expr.span, "cannot rebind a writable array to a CONST array"));
+            return;
+        }
         let shaped_array = self.symbol_id_for_place_expr(scope, target)
             .is_some_and(|id| self.array_shapes.contains_key(&id));
         let enum_storage_type = (shaped_array || target_place.ty.as_enum().is_some())
@@ -2208,8 +2283,13 @@ impl Analyzer {
         if expected.is_error() {
             return;
         }
+        let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
+        self.validate_typed_assignment(scope, expected, value_expr, &value);
+    }
+
+    fn validate_typed_assignment(&mut self, scope: ScopeId, expected: &ValueType, value_expr: &Expr, value: &subject::SemExpr) {
+        if value.ty.is_error() { return; }
         if expected.is_record() {
-            let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
             if matches!(value_expr.kind, ExprKind::Check { .. })
                 || matches!(value.kind, subject::SemExprKind::VariantConstructor { .. })
                 || (self.options.algebraic_types.aggregate_calls && matches!(value.kind, subject::SemExprKind::Call { .. })) {
@@ -2234,11 +2314,7 @@ impl Analyzer {
             return;
         }
 
-        let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
         let actual = &value.ty;
-        if actual.is_error() {
-            return;
-        }
         if expected.as_callable_pointer().is_some_and(CallableType::has_aggregate_boundary) {
             if expected != actual {
                 self.diagnostics.push(Diagnostic::new(value.span, "aggregate callable assignment requires the exact nominal signature; raw addresses have no declared aggregate ABI"));
@@ -2552,7 +2628,7 @@ impl Analyzer {
     }
 
     fn classify_subject(&mut self, scope: ScopeId, expr: &Expr) -> subject::SemSubject {
-        self.classify_subject_in_context(scope, expr, false)
+        self.classify_subject_in_context(scope, expr, false, None)
     }
 
     fn classify_subject_in_context(
@@ -2560,16 +2636,35 @@ impl Analyzer {
         scope: ScopeId,
         expr: &Expr,
         condition: bool,
+        expected: Option<&ValueType>,
     ) -> subject::SemSubject {
-        if let ExprKind::Call{callee,args} = &expr.kind
-            && let Some((callee,args))=self.generic_call(scope,callee,args,expr.span) {
-            return subject::SemSubject::Expr(subject::SemExpr {
-                ty:self.call_value_type_or_error(&callee,expr.span),
-                kind:subject::SemExprKind::Call {callee:Box::new(callee),args},
-                span:expr.span,
-            });
+        if let Some((name, args, head)) = expr.contextual_member() {
+            if let Some(ty) = expected {
+                if let Some(owner) = self.variant_for_type(ty).and_then(|v| v.identity.symbol) {
+                    return self.variant_constructor_subject(scope, owner, name, args, expr.span);
+                }
+                if let Some(identity) = ty.as_enum().filter(|_| !ty.pointer && args.is_none()) {
+                    return self.resolved_enum_member(scope, identity.clone(), name, expr.span);
+                }
+            }
+            self.diagnostics.push(Diagnostic::new(head, format!(
+                "member `.{name}` requires a concrete variant or enum type; annotate the value or qualify the member")));
+            return self.subject_error(expr.span);
+        }
+        if let ExprKind::Call { callee, args } = &expr.kind {
+            if let Some(op) = self.trig_intrinsic(scope, callee) {
+                return self.classify_trig(scope, op, args, expr.span);
+            }
+            if let Some((callee, args)) = self.generic_call(scope, callee, args, expr.span) {
+                return subject::SemSubject::Expr(subject::SemExpr {
+                    ty: self.call_value_type_or_error(&callee, expr.span),
+                    kind: subject::SemExprKind::Call { callee: Box::new(callee), args },
+                    span: expr.span,
+                });
+            }
         }
         let subject = match &expr.kind {
+            ExprKind::ContextualMember(_) => unreachable!("handled with its expected type"),
             ExprKind::Check { .. } => self.analyze_check(scope, expr, false),
             ExprKind::Selection(selection) => self.classify_selection(scope, selection, expr.span),
             ExprKind::Prepared { .. } => { self.diagnostics.push(Diagnostic::new(expr.span, "compiler-only prepared expression is not source syntax")); self.subject_error(expr.span) }
@@ -2761,7 +2856,9 @@ impl Analyzer {
                 }
                 subject::SemSubject::Place(subject::SemPlace {
                     ty,
-                    access: if pointer.ty.is_cstring() { subject::PlaceAccess::ReadOnly } else if pointer_type.is_some() {
+                    access: if pointer.ty.is_cstring() || self.const_array_expr(scope, pointer_expr) {
+                        subject::PlaceAccess::ReadOnly
+                    } else if pointer_type.is_some() {
                         subject::PlaceAccess::Assignable
                     } else {
                         subject::PlaceAccess::Error
@@ -3050,6 +3147,70 @@ impl Analyzer {
         subject
     }
 
+    fn trig_intrinsic(&self, scope: ScopeId, callee: &Expr) -> Option<Trig256> {
+        let ExprKind::Name(name) = &callee.kind else { return None };
+        if !self.options.compile_time_generators {
+            return None;
+        }
+        let op = if name.eq_ignore_ascii_case("SIN256") {
+            Trig256::Sin
+        } else if name.eq_ignore_ascii_case("COS256") {
+            Trig256::Cos
+        } else {
+            return None;
+        };
+        self.lookup_symbol(scope, name).is_none().then_some(op)
+    }
+
+    fn classify_trig(
+        &mut self,
+        scope: ScopeId,
+        op: Trig256,
+        args: &[Expr],
+        span: Span,
+    ) -> subject::SemSubject {
+        let name = match op { Trig256::Sin => "SIN256", Trig256::Cos => "COS256" };
+        let [phase, amplitude] = args else {
+            self.diagnostics.push(Diagnostic::new(span,
+                format!("{name} expects exactly two BYTE arguments, phase and amplitude")));
+            return self.subject_error(span);
+        };
+        let phase = self.expect_expr(scope, phase, phase.span);
+        let amplitude = self.expect_expr(scope, amplitude, amplitude.span);
+        for (role, arg) in [("phase", &phase), ("amplitude", &amplitude)] {
+            if arg.ty.as_scalar() != Some(ScalarType::Byte) {
+                self.diagnostics.push(Diagnostic::new(arg.span,
+                    format!("{name} {role} must be a BYTE")));
+                return self.subject_error(span);
+            }
+        }
+        let expr = subject::SemExpr {
+            ty: ValueType::scalar(ScalarType::Int),
+            kind: subject::SemExprKind::Trig256 {
+                op,
+                phase: Box::new(phase),
+                amplitude: Box::new(amplitude),
+            },
+            span,
+        };
+        // Parameters and locals acquire values only when the generator runs.
+        // Keep both operands so the interpreter also charges their work.
+        if self.in_generator_expression {
+            return subject::SemSubject::Expr(expr);
+        }
+        match self.evaluate_const_expr(&expr) {
+            Ok(value) => {
+                self.intrinsic_values.insert(ExpressionSite::new(scope, span), value);
+                self.intrinsic_subject(value, span)
+            }
+            Err(reason) => {
+                self.diagnostics.push(Diagnostic::new(span,
+                    format!("{name} is compile-time only. {reason}")));
+                self.subject_error(span)
+            }
+        }
+    }
+
     fn layout_intrinsic_for_callee(
         &self,
         scope: ScopeId,
@@ -3080,8 +3241,8 @@ impl Analyzer {
         span: Span,
     ) -> subject::SemSubject {
         let key = ExpressionSite::new(scope, span);
-        if let Some(value) = self.layout_query_values.get(&key).copied() {
-            return self.layout_query_subject(value, span);
+        if let Some(value) = self.intrinsic_values.get(&key).copied() {
+            return self.intrinsic_subject(value, span);
         }
 
         let expected = match intrinsic {
@@ -3125,8 +3286,8 @@ impl Analyzer {
             ty: ScalarType::Size,
             bits: value,
         };
-        self.layout_query_values.insert(key, value);
-        self.layout_query_subject(value, span)
+        self.intrinsic_values.insert(key, value);
+        self.intrinsic_subject(value, span)
     }
 
     fn layout_intrinsic_name(&self, intrinsic: LayoutIntrinsic) -> &'static str {
@@ -3138,12 +3299,33 @@ impl Analyzer {
         }
     }
 
-    fn layout_query_subject(&self, value: ConstValue, span: Span) -> subject::SemSubject {
+    fn intrinsic_subject(&self, value: ConstValue, span: Span) -> subject::SemSubject {
         subject::SemSubject::Expr(subject::SemExpr {
             ty: value.value_type(),
             kind: subject::SemExprKind::Literal(subject::SemLiteral::Constant(value)),
             span,
         })
+    }
+
+    fn array_query_count(&mut self, symbol: SymbolId, span: Span, missing: &str) -> Option<u32> {
+        if self.inferring_array == Some(symbol) {
+            let name = &self.symbols.symbols[symbol.0].name;
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                format!("cyclic array length dependency: {name} -> {name}"),
+            ));
+            return None;
+        }
+        if self.resolve_inferred_array(symbol, span) == Some(false) {
+            return None;
+        }
+        self.array_lengths.get(&symbol)
+            .or_else(|| self.literal_array_counts.get(&symbol))
+            .copied()
+            .or_else(|| {
+                self.diagnostics.push(Diagnostic::new(span, missing));
+                None
+            })
     }
 
     fn layout_size_of(&mut self, scope: ScopeId, operand: &Expr) -> Option<u64> {
@@ -3161,13 +3343,11 @@ impl Analyzer {
                 if let subject::SemPlaceKind::Symbol(symbol) = place.kind
                     && self.array_symbols.contains(&symbol)
                 {
-                    let Some(length) = self.array_lengths.get(&symbol).copied() else {
-                        self.diagnostics.push(Diagnostic::new(
-                            operand.span,
-                            "SIZEOF requires a statically sized array object",
-                        ));
-                        return None;
-                    };
+                    let length = self.array_query_count(
+                        symbol,
+                        operand.span,
+                        "SIZEOF requires a statically sized array object",
+                    )?;
                     let width = self.complete_layout_width(&place.ty, operand.span)?;
                     return Some(u64::from(length) * u64::from(width));
                 }
@@ -3213,17 +3393,12 @@ impl Analyzer {
             ));
             return None;
         }
-        self.array_lengths
-            .get(&symbol)
-            .copied()
-            .map(u64::from)
-            .or_else(|| {
-                self.diagnostics.push(Diagnostic::new(
-                    operand.span,
-                    "ELEMENTS cannot determine the count of an unsized or pointer-backed array",
-                ));
-                None
-            })
+        self.array_query_count(
+            symbol,
+            operand.span,
+            "ELEMENTS cannot determine the count of an unsized or pointer-backed array",
+        )
+        .map(u64::from)
     }
 
     fn layout_align_of(&mut self, scope: ScopeId, operand: &Expr) -> Option<u64> {
@@ -3450,6 +3625,11 @@ impl Analyzer {
         let symbol = &self.symbols.symbols[symbol_id.0];
 
         match symbol.class {
+            SymbolClass::Generator => {
+                self.diagnostics.push(Diagnostic::new(span,
+                    "a GENERATOR can only be invoked in a bracketed array initializer"));
+                self.subject_error(span)
+            }
             SymbolClass::Data => {
                 self.diagnostics.push(Diagnostic::new(span, "DATA labels require @label; they are not values or callable routines"));
                 self.subject_error(span)
@@ -3554,7 +3734,7 @@ impl Analyzer {
         span: Span,
         condition: bool,
     ) -> subject::SemExpr {
-        match self.classify_subject_in_context(scope, expr, condition) {
+        match self.classify_subject_in_context(scope, expr, condition, None) {
             subject::SemSubject::Expr(expr) => expr,
             subject::SemSubject::Place(place) => self.place_value(place, expr.span, None),
             subject::SemSubject::Define(_) => subject::SemExpr {
@@ -3571,6 +3751,43 @@ impl Analyzer {
         }
     }
 
+    // A routine in a callback slot contributes its own signature, even before
+    // we know the concrete generic parameter types. Pointer variables and
+    // ordinary calls still use normal expression checking.
+    fn named_callback(&mut self, scope: ScopeId, arg: &Expr) -> Option<subject::SemExpr> {
+        let symbol = if let ExprKind::RoutineInstance { definition, arguments } = &arg.kind {
+            let Some(id) = self.select_explicit(scope, definition, arguments, arg.span) else {
+                return Some(self.error_expr(arg.span));
+            };
+            id
+        } else {
+            let name = enums::expression_name(arg)?;
+            let SemanticNameResolution::Symbol(id) =
+                resolve_semantic_name(&self.symbols, &self.modules, scope, &name)
+            else { return None };
+            if !matches!(self.symbols.symbols[id.0].class,
+                SymbolClass::Proc | SymbolClass::Func | SymbolClass::BuiltinProc | SymbolClass::BuiltinFunc)
+            {
+                return None;
+            }
+            id
+        };
+        if self.layout_intrinsics.contains_key(&symbol) {
+            self.diagnostics.push(Diagnostic::new(arg.span, "compile-time layout queries have no runtime address"));
+            return Some(self.error_expr(arg.span));
+        }
+        let subject::SemSubject::Callable(callable) = self.classify_symbol_subject(symbol, arg.span) else {
+            return Some(self.error_expr(arg.span));
+        };
+        let value = subject::SemExpr {
+            ty: ValueType::callable_pointer(callable.ty),
+            kind: subject::SemExprKind::AddressOfSymbol(symbol),
+            span: arg.span,
+        };
+        self.record_sem_expr(&value);
+        Some(value)
+    }
+
     fn expect_argument_expr(
         &mut self,
         scope: ScopeId,
@@ -3578,6 +3795,14 @@ impl Analyzer {
         span: Span,
         expected: Option<&ValueType>,
     ) -> subject::SemExpr {
+        if expr.contextual_member().is_some() {
+            return self.lower_expr_for_expected_type(scope, expr, expected);
+        }
+        if self.options.generic_parameters && expected.and_then(ValueType::as_callable_pointer).is_some()
+            && let Some(callback) = self.named_callback(scope, expr)
+        {
+            return callback;
+        }
         if self.is_builtin_null(scope, expr) {
             return self.lower_null(scope, expr.span, expected);
         }
@@ -3777,6 +4002,17 @@ impl Analyzer {
             return;
         };
 
+        if let ExprKind::Name(name) = &callee.kind
+            && name.eq_ignore_ascii_case("YIELD") && self.lookup_symbol(scope, name).is_none()
+        {
+            self.diagnostics.push(Diagnostic::new(span, "YIELD requires a GENERATOR body"));
+            return;
+        }
+        if self.trig_intrinsic(scope, callee).is_some() {
+            self.diagnostics.push(Diagnostic::new(span,
+                "SIN256 and COS256 are compile-time expressions and cannot be called as statements"));
+            return;
+        }
         self.validate_call(scope, callee, args, span);
     }
 
@@ -3809,12 +4045,16 @@ impl Analyzer {
         condition: bool,
         expected: Option<&ValueType>,
     ) -> subject::SemExpr {
+        if expected.is_some_and(|ty| ty.pointer) && self.const_array_expr(scope, expr) {
+            self.diagnostics.push(Diagnostic::new(expr.span, "cannot convert a CONST array to a writable pointer or array argument"));
+            return self.error_expr(expr.span);
+        }
         if self.is_builtin_null(scope, expr) {
             let value = self.lower_null(scope, expr.span, expected);
             self.record_sem_expr(&value);
             return value;
         }
-        let mut subject = self.classify_subject_in_context(scope, expr, condition);
+        let mut subject = self.classify_subject_in_context(scope, expr, condition, expected);
         if let subject::SemSubject::Callable(callable) = &subject
             && expected.and_then(ValueType::as_callable_pointer)
                 .is_some_and(|s| s.has_aggregate_boundary() || callable.ty.has_aggregate_boundary())
@@ -3929,7 +4169,8 @@ impl Analyzer {
             subject::SemExprKind::AddressOfSymbol(_) => {}
             subject::SemExprKind::Cast { expr, .. } => self.record_sem_expr(expr),
             subject::SemExprKind::Unary { expr, .. } => self.record_sem_expr(expr),
-            subject::SemExprKind::Binary { left, right, .. } => {
+            subject::SemExprKind::Trig256 { phase: left, amplitude: right, .. }
+            | subject::SemExprKind::Binary { left, right, .. } => {
                 self.record_sem_expr(left);
                 self.record_sem_expr(right);
             }
@@ -4078,25 +4319,7 @@ impl Analyzer {
             return;
         }
 
-        for (index, arg) in args.iter().enumerate() {
-            let Some(expected) = signature.params.get(index).or(signature.variadic.as_ref()) else {
-                continue;
-            };
-            let actual = self.lower_expr_for_expected_type(scope, arg, Some(expected));
-            if !actual.ty.is_error()
-                && !self.type_can_pass_arg_expr(scope, expected, arg, &actual.ty)
-            {
-                self.diagnostics.push(Diagnostic::new(
-                    diagnostic_span(arg.span, span),
-                    format!(
-                        "`{name}` argument {} expects {:?}, got {:?}",
-                        index + 1,
-                        expected,
-                        actual.ty
-                    ),
-                ));
-            }
-        }
+        self.validate_argument_types(scope, name, &signature.params, signature.variadic.as_ref(), args, span);
     }
 
     fn validate_signature_args(
@@ -4130,11 +4353,27 @@ impl Analyzer {
             return;
         }
 
+        self.validate_argument_types(scope, name, &signature.params, signature.variadic.as_ref(), args, span);
+    }
+
+    fn validate_argument_types(
+        &mut self,
+        scope: ScopeId,
+        name: &str,
+        params: &[ValueType],
+        variadic: Option<&ValueType>,
+        args: &[Expr],
+        span: Span,
+    ) {
         for (index, arg) in args.iter().enumerate() {
-            let Some(expected) = signature.params.get(index).or(signature.variadic.as_ref()) else {
+            let Some(expected) = params.get(index).or(variadic) else {
                 continue;
             };
-            let actual = self.lower_expr_for_expected_type(scope, arg, Some(expected));
+            let actual = if self.options.generic_parameters && expected.as_callable_pointer().is_some() {
+                self.expect_argument_expr(scope, arg, arg.span, Some(expected))
+            } else {
+                self.lower_expr_for_expected_type(scope, arg, Some(expected))
+            };
             if !actual.ty.is_error()
                 && !self.type_can_pass_arg_expr(scope, expected, arg, &actual.ty)
             {
@@ -4163,6 +4402,31 @@ impl Analyzer {
         }
 
         type_can_pass_arg(expected, actual)
+    }
+
+    fn is_const_array(&self, id: SymbolId) -> bool {
+        self.is_array_symbol(id) && self.symbols.symbols[id.0].is_immutable
+    }
+
+    fn const_array_expr(&self, scope: ScopeId, expr: &Expr) -> bool {
+        // Preserve read-only access through element addresses and offset
+        // arithmetic. An explicit conversion to a numeric address ends it.
+        let expr = match &expr.kind {
+            ExprKind::Binary { op: BinaryOp::Add | BinaryOp::Sub, left, right } => {
+                return self.const_array_expr(scope, left) || self.const_array_expr(scope, right);
+            }
+            ExprKind::Unary { op: UnaryOp::AddressOf, expr } => match &expr.kind {
+                ExprKind::Unary { op: UnaryOp::Deref, expr } => return self.const_array_expr(scope, expr),
+                ExprKind::Call { callee, .. } => callee.as_ref(),
+                ExprKind::Index { base, .. } => base.as_ref(),
+                _ => expr.as_ref(),
+            },
+            _ => expr,
+        };
+        enums::expression_name(expr).is_some_and(|name| matches!(
+            resolve_semantic_name(&self.symbols, &self.modules, scope, &name),
+            SemanticNameResolution::Symbol(id) if self.is_const_array(id)
+        ))
     }
 
     fn pointer_target_accepts_expr(
@@ -4312,6 +4576,10 @@ impl Analyzer {
             Decl::Var(var) => self.analyze_var_decl(scope, var, is_param),
             Decl::Const(constants) => self.analyze_const_decl(scope, constants),
             Decl::Type(type_decl) => {
+                if matches!(type_decl.definition, TypeDefinition::Alias(_)) {
+                    self.diagnostics.push(Diagnostic::new(type_decl.span, "type aliases require the modern profile"));
+                    return;
+                }
                 if let TypeDefinition::Union(fields) = &type_decl.definition {
                     if let Some(owner) = self.declare(scope, type_decl.name.clone(), SymbolClass::Type, None, type_decl.span) {
                         self.define_union(scope, owner, fields, type_decl.span);
@@ -4529,6 +4797,9 @@ impl Analyzer {
                     declaration.qualifiers.is_volatile || inherits_volatile;
                 self.record_fixed_array_backing_address(scope, symbol_id, declaration, entry);
                 self.record_declared_array_length(scope, symbol_id, declaration, entry);
+                if self.resolve_inferred_array(symbol_id, entry.span).is_some() {
+                    continue;
+                }
             }
             self.validate_initializer_elements(scope, declaration, entry, ty.clone());
         }
@@ -4627,7 +4898,7 @@ impl Analyzer {
             self.prepare_type_applications(scope, &field.ty, field.span);
             if let TypeBase::Named(name) = &field.ty.base
                 && let SemanticNameResolution::Symbol(id) = resolve_semantic_name(&self.symbols, &self.modules, scope, name)
-                && !self.ensure_named_enum_type(id, field.span)
+                && !self.ensure_named_type_identity(id, field.span)
             { continue; }
             let ty = self.value_type_from_type_ref(scope, &field.ty);
             if !ty.pointer && !self.ensure_named_record_layout(&ty, field.span) {
@@ -4810,6 +5081,9 @@ impl Analyzer {
     }
 
     fn validate_record_field_decl(&mut self, scope: ScopeId, field: &VarDecl) {
+        if field.qualifiers.is_const_array || field.entries.iter().any(|e| e.placement.is_some()) {
+            self.diagnostics.push(Diagnostic::new(field.span, "CONST and AT arrays require module scope"));
+        }
         if field.qualifiers.is_own {
             self.diagnostics.push(Diagnostic::new(
                 field.span,
@@ -4987,7 +5261,14 @@ impl Analyzer {
                 }
                 self.record_declared_array_length(scope, symbol_id, decl, entry);
             }
+            let previous = self.inferring_array;
+            if self.options.compile_time_generators && decl.storage == VarStorage::Array
+                && entry.has_unbounded_list()
+            {
+                self.inferring_array = self.symbols.lookup_exact(scope, &entry.name);
+            }
             self.validate_initializer_elements(scope, decl, entry, resolved_ty.clone());
+            self.inferring_array = previous;
         }
     }
 
@@ -5119,6 +5400,33 @@ impl Analyzer {
     }
 
     fn validate_initializer_elements(&mut self, scope: ScopeId, decl: &VarDecl, entry: &DeclEntry, element_type: ValueType) {
+        let errors_before = self.diagnostics.len();
+        let exact_array = decl.qualifiers.is_const_array || entry.placement.is_some();
+        let mut placement = None;
+        if exact_array {
+            if !self.options.compile_time_generators {
+                self.diagnostics.push(Diagnostic::new(entry.span, "CONST arrays and initialized AT arrays require the modern profile"));
+                return;
+            }
+            if !matches!(entry.initializer.as_ref().map(|e| &e.kind), Some(ExprKind::InitializerList(_))) {
+                self.diagnostics.push(Diagnostic::new(entry.span, "CONST and AT arrays require a bracketed initializer"));
+                return;
+            }
+            let Some(id) = self.symbols.lookup_exact(scope, &entry.name) else { return };
+            self.symbols.symbols[id.0].is_immutable = decl.qualifiers.is_const_array;
+            if let Some(address) = &entry.placement {
+                if self.options.target != TargetId::Atari6502 {
+                    self.diagnostics.push(Diagnostic::new(address.span, "initialized AT arrays require Atari XEX output"));
+                    return;
+                }
+                let expr = self.lower_expr(scope, address);
+                let Ok(base) = evaluate_fixed_array_backing_address(&expr) else {
+                    self.diagnostics.push(Diagnostic::new(address.span, "AT requires a constant 16-bit address"));
+                    return;
+                };
+                placement = Some((base, address.span));
+            }
+        }
         let Some(initializer) = &entry.initializer else {
             return;
         };
@@ -5128,6 +5436,10 @@ impl Analyzer {
         {
             self.diagnostics.push(Diagnostic::new(initializer.span,
                 "union-containing storage cannot use positional or string initializers; assign a member at runtime"));
+            return;
+        }
+        if (decl.ty.pointer || decl.storage == VarStorage::Array) && self.const_array_expr(scope, initializer) {
+            self.diagnostics.push(Diagnostic::new(initializer.span, "cannot expose a CONST array as writable storage"));
             return;
         }
         if decl.storage == VarStorage::Plain && !decl.ty.pointer
@@ -5141,6 +5453,13 @@ impl Analyzer {
         // A legal local such as `Holder holder` may now shadow that type name.
         match &initializer.kind {
             ExprKind::InitializerList(elements) => {
+                let expansion = if exact_array || elements.iter().any(|e| matches!(e.kind, InitializerElementKind::Invocation { .. })) {
+                    let Some(result) = self.expand_generator_list(scope, decl, entry, initializer.span, elements) else {
+                        return;
+                    };
+                    Some(result)
+                } else { None };
+                let elements = expansion.as_ref().map_or(elements, |(_, values)| values);
                 let aggregate_leaves = element_type
                     .is_record()
                     .then(|| self.static_initializer_leaf_types(&element_type))
@@ -5252,6 +5571,11 @@ impl Analyzer {
                             else {
                                 continue;
                             };
+                            if self.symbols.symbols[symbol_id.0].class == SymbolClass::Const
+                                && !self.ensure_named_constant(symbol_id, element.span)
+                            {
+                                return;
+                            }
                             let symbol = &self.symbols.symbols[symbol_id.0];
                             if symbol.class != SymbolClass::Const {
                                 self.diagnostics.push(Diagnostic::new(
@@ -5320,7 +5644,7 @@ impl Analyzer {
                                 ));
                                 continue;
                             }
-                            if self.resolve_subobject_initializer(scope, element) {
+                            if self.resolve_subobject_initializer(scope, element, &destination_type) {
                                 continue;
                             }
                             let InitializerElementKind::Address { target, .. } = &element.kind else {
@@ -5328,9 +5652,16 @@ impl Analyzer {
                             };
                             if let SemanticNameResolution::Symbol(id) =
                                 resolve_semantic_name(&self.symbols, &self.modules, scope, target)
-                                && self.reject_binding_address(id, element.span)
                             {
-                                continue;
+                                if self.reject_binding_address(id, element.span) {
+                                    continue;
+                                }
+                                if destination_type.is_pointer() && self.is_const_array(id)
+                                {
+                                    self.diagnostics.push(Diagnostic::new(element.span,
+                                        "cannot initialize a writable pointer from a CONST array"));
+                                    continue;
+                                }
                             }
                             let class = if module_for_scope(&self.symbols, scope).is_some() {
                                 self.resolve_qualified_symbol(scope, target, element.span)
@@ -5371,7 +5702,7 @@ impl Analyzer {
                                 ));
                             }
                         }
-                        InitializerElementKind::Invalid => {
+                        InitializerElementKind::Invocation { .. } | InitializerElementKind::Invalid => {
                             self.diagnostics.push(Diagnostic::new(
                                 element.span,
                                 format!(
@@ -5381,6 +5712,41 @@ impl Analyzer {
                             ));
                         }
                     }
+                }
+                if self.diagnostics.len() != errors_before {
+                    return;
+                }
+                if let Some((symbol, values)) = expansion {
+                    // The list now has its final size, including generated values
+                    // and address fragments. A last byte at $FFFF is legal.
+                    let count = values.len() as u32;
+                    if let Some((base, span)) = placement {
+                        let width = self.value_storage_width(&element_type)
+                            .expect("validated generator element type");
+                        if u64::from(base) + u64::from(count) * u64::from(width) > 65536 {
+                            self.diagnostics.push(Diagnostic::new(span,
+                                "initialized AT array crosses the end of the address space"));
+                            return;
+                        }
+                        self.fixed_array_backing_addresses.insert(symbol, base);
+                    }
+                    if entry.size.is_none() {
+                        self.array_lengths.insert(symbol, count);
+                    }
+                    self.expanded_initializers.insert(symbol, Expr {
+                        kind: ExprKind::InitializerList(values),
+                        span: initializer.span,
+                        text: initializer.text.clone(),
+                    });
+                } else if self.options.compile_time_generators
+                    && decl.storage == VarStorage::Array
+                    && entry.has_unbounded_list()
+                    && element_type.as_scalar().is_some()
+                    && let Some(id) = self.symbols.lookup_exact(scope, &entry.name)
+                    && self.symbols.symbols[id.0].class == SymbolClass::Array
+                {
+                    // The initializer byte extent was checked above.
+                    self.literal_array_counts.insert(id, elements.len() as u32);
                 }
             }
             ExprKind::CString(bytes) if decl.storage == VarStorage::Array => {
@@ -5463,7 +5829,10 @@ impl Analyzer {
 
     fn validate_type_ref(&mut self, scope: ScopeId, ty: &TypeRef, span: Span) {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
-            self.instantiate_generic(scope, definition, arguments, span);
+            let resolved = self.instantiate_generic(scope, definition, arguments, span);
+            if resolved.pointer && ty.pointer {
+                self.diagnostics.push(Diagnostic::new(span, "a POINTER-qualified alias cannot itself be a pointer"));
+            }
             return;
         }
         if let TypeBase::Callable(callable) = &ty.base {
@@ -5498,13 +5867,13 @@ impl Analyzer {
                     self.diagnostics.push(Diagnostic::new(span, format!("generic TYPE `{name}` requires explicit type arguments")));
                     return;
                 }
+                self.ensure_named_type_identity(symbol_id, span);
                 if let Some(bound) = self.generics.bindings.get(&symbol_id) {
                     if ty.pointer && bound.pointer {
                         self.diagnostics.push(Diagnostic::new(span, "a POINTER-qualified type parameter cannot itself be a pointer"));
                     }
                     return;
                 }
-                self.ensure_named_enum_type(symbol_id, span);
                 let symbol = &self.symbols.symbols[symbol_id.0];
                 if !matches!(
                     symbol.class,
@@ -5539,7 +5908,7 @@ impl Analyzer {
     fn value_type_from_type_ref(&self, scope: ScopeId, ty: &TypeRef) -> ValueType {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
             let mut value = self.generic_application_type(scope, definition, arguments);
-            value.pointer = ty.pointer;
+            value.pointer |= ty.pointer;
             return value;
         }
         if let TypeBase::Named(name) = &ty.base
@@ -6372,7 +6741,8 @@ fn evaluate_exact_fixed_address_expr(
         subject::SemExprKind::Load(_)
         | subject::SemExprKind::AddressOf(_)
         | subject::SemExprKind::AddressOfSymbol(_) => Err(FixedArrayAddressError::Relocatable),
-        subject::SemExprKind::Check(_) | subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
+        subject::SemExprKind::Trig256 { .. }
+        | subject::SemExprKind::Check(_) | subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
         subject::SemExprKind::Literal(subject::SemLiteral::Real { .. })
         | subject::SemExprKind::Literal(subject::SemLiteral::String(_))
         | subject::SemExprKind::Literal(subject::SemLiteral::CString(_))
@@ -6421,6 +6791,17 @@ impl Analyzer {
 }
 
 fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout) -> Result<ConstValue, String> {
+    evaluate_integer_expr(expr, layout, &mut |_| Ok(None))
+}
+
+/// Share conversions, signed comparisons, wrapping and fault behavior with
+/// CONST. A generator can charge each visit and supply a typed local load.
+fn evaluate_integer_expr(
+    expr: &subject::SemExpr,
+    layout: TargetLayout,
+    visit: &mut impl FnMut(&subject::SemExpr) -> Result<Option<ConstValue>, String>,
+) -> Result<ConstValue, String> {
+    if let Some(value) = visit(expr)? { return Ok(value); }
     let scalar = expr
         .ty
         .representation_scalar()
@@ -6442,9 +6823,14 @@ fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout)
         subject::SemExprKind::Literal(subject::SemLiteral::String(_) | subject::SemLiteral::CString(_)) => {
             return Err("strings are not supported in CONST expressions".to_string());
         }
-        subject::SemExprKind::Cast { expr: inner, .. } => evaluate_const_expr_for_layout(inner, layout)?.cast_for_layout(scalar, layout).bits,
+        subject::SemExprKind::Trig256 { op, phase, amplitude } => {
+            let phase = evaluate_integer_expr(phase, layout, visit)?;
+            let amplitude = evaluate_integer_expr(amplitude, layout, visit)?;
+            op.evaluate(phase.bits as u8, amplitude.bits as u8) as u64
+        }
+        subject::SemExprKind::Cast { expr: inner, .. } => evaluate_integer_expr(inner, layout, visit)?.cast_for_layout(scalar, layout).bits,
         subject::SemExprKind::Unary { op, expr: inner } => {
-            let value = evaluate_const_expr_for_layout(inner, layout)?.cast_for_layout(scalar, layout).bits;
+            let value = evaluate_integer_expr(inner, layout, visit)?.cast_for_layout(scalar, layout).bits;
             match op {
                 UnaryOp::Plus => value,
                 UnaryOp::Neg => 0u64.wrapping_sub(value),
@@ -6457,8 +6843,8 @@ fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout)
             }
         }
         subject::SemExprKind::Binary { op, left, right } => {
-            let left_value = evaluate_const_expr_for_layout(left, layout)?;
-            let right_value = evaluate_const_expr_for_layout(right, layout)?;
+            let left_value = evaluate_integer_expr(left, layout, visit)?;
+            let right_value = evaluate_integer_expr(right, layout, visit)?;
             let domain = if is_condition_op(*op) {
                 ScalarType::promote_binary(left_value.ty, right_value.ty)
             } else { scalar };
@@ -7315,6 +7701,79 @@ mod tests {
                 .iter()
                 .any(|diagnostic| diagnostic.message.contains("undefined symbol `Visible`"))
         );
+    }
+
+    #[test]
+    fn named_generators_resolve_public_calls_and_use_the_defining_scope() {
+        let library = "MODULE LIB.TABLES\nCONST BYTE Bias=7\n\
+            PUBLIC BYTE GENERATOR Item(BYTE x) YIELD(x+Bias) RETURN\n\
+            BYTE GENERATOR Hidden() RETURN\nENDMODULE\n";
+        let sources = |main| load_named_sources(&[("project/main.act", main), ("project/lib/tables.act", library)]);
+        let compilation = sources("MODULE APP\nUSE LIB.TABLES\nCONST BYTE Bias=2\n\
+            BYTE ARRAY values(2)=[Tables.Item(Bias) Later()]\n\
+            BYTE GENERATOR Later() YIELD(Bias) RETURN\nPROC Main() RETURN\nENDMODULE\n");
+        let model = analyze_compilation_with_options(&compilation, SemanticOptions::modern()).unwrap();
+        let semir = ir::lower_compilation(&compilation, &model);
+        let nir = crate::nir::lower_program(&semir);
+        crate::nir::verify_program(&nir).unwrap();
+        assert_eq!(nir.routines.len(), 1);
+        let Some(crate::nir::NirGlobalInit::Bytes { image, .. }) = &nir.globals[0].init else {
+            panic!("expected a byte array");
+        };
+        assert_eq!(image.bytes, [9, 2]);
+        let private = sources("MODULE APP\nUSE LIB.TABLES\nBYTE ARRAY values(1)=[Tables.Hidden() 1]\nENDMODULE\n");
+        let errors = analyze_compilation_with_options(&private, SemanticOptions::modern()).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("private")), "{errors:?}");
+    }
+
+    #[test]
+    fn named_inferred_lengths_share_one_expansion_across_queries_and_imports() {
+        let compilation = load_named_sources(&[
+            (
+                "project/lib/tables.act",
+                "MODULE LIB.TABLES
+                 PUBLIC CARD ARRAY goals=[250 600 900]
+                 PUBLIC BYTE GENERATOR Item(BYTE x) YIELD(x) RETURN
+                 ENDMODULE",
+            ),
+            (
+                "project/main.act",
+                "MODULE APP
+                 USE LIB.TABLES
+                 CONST BYTE ARRAY marks=[Later(ELEMENTS(Tables.goals)) <marks >marks]
+                 CONST Count=ELEMENTS(marks), Extent=SIZEOF(marks), GoalBytes=SIZEOF(Tables.goals)
+                 BYTE ARRAY slots(Count), copy=[Tables.Item(ELEMENTS(marks))]
+                 BYTE GENERATOR Later(BYTE n)
+                   BYTE i
+                   FOR i=1 TO n DO YIELD(i) OD
+                 RETURN
+                 PROC Main()
+                   BYTE ARRAY marks=[7 8]
+                   slots(0)=BYTE(ELEMENTS(marks))+copy(0)
+                 RETURN
+                 ENDMODULE",
+            ),
+        ]);
+        let mut analyzer = Analyzer::with_options(SemanticOptions::modern());
+        analyzer.seed_builtins();
+        analyzer.analyze_named_compilation(&compilation);
+        assert!(analyzer.diagnostics.is_empty(), "{:?}", analyzer.diagnostics);
+        assert_eq!(analyzer.generator_invocations, 2, "one per call site");
+        let model = analyzer.finish().unwrap();
+        let scope = named_module(&model, "APP").scope;
+        let symbol = |name| model.symbols.lookup_exact(scope, name).unwrap();
+        for (name, value) in [("Count", 5), ("Extent", 5), ("GoalBytes", 6)] {
+            assert_eq!(model.constants[&symbol(name)].bits, value, "{name}");
+        }
+        assert_eq!(model.array_lengths[&symbol("slots")], 5);
+        assert_eq!(model.array_lengths[&symbol("copy")], 1);
+        assert!(model.intrinsic_values.iter().any(|(site, value)| {
+            site.scope != scope && value.bits == 2
+        }), "the local marks array shadows the module array");
+        let semir = ir::lower_compilation(&compilation, &model);
+        let nir = crate::nir::lower_program(&semir);
+        crate::nir::verify_program(&nir).unwrap();
+        assert_eq!(nir.routines.len(), 1);
     }
 
     #[test]
