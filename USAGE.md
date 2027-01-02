@@ -9,8 +9,7 @@ cargo install --path . --bin actionc
 Compile an Action! source file with:
 
 ```sh
-actionc [--mode <mode>] [--runtime cart|standalone] [--wait-for-key] [options] \
-  [-o <file.xex>] [--listing <file.lst>] <file.act>
+actionc [options] <file.act>
 ```
 
 For the default Atari target, without `-o` or `--output`, `actionc` writes `<source-stem>.xex` in the current
@@ -308,7 +307,7 @@ exits directly to DOS bypasses the pause.
 - `--diagnostic-byte-ranges` includes byte ranges in diagnostics.
 - `--debug-diagnostic-spans` is accepted as an alias for
   `--diagnostic-byte-ranges`.
-- `-h` and `--help` print the short usage line.
+- `-h` and `--help` show examples, options and defaults for the command.
 
 ## Advanced Development Options
 

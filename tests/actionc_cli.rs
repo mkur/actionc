@@ -118,44 +118,75 @@ fn library_without_entry_is_rejected_without_creating_or_overwriting_output() {
 }
 
 #[test]
-fn help_describes_the_existing_listing_options_as_mads_assembly() {
-    for binary in [
-        env!("CARGO_BIN_EXE_actionc"),
-        env!("CARGO_BIN_EXE_actionc-emit"),
-    ] {
-        let output = Command::new(binary)
-            .arg("--help")
-            .output()
-            .unwrap_or_else(|error| panic!("run {binary} --help: {error}"));
+fn help_fits_an_80_column_terminal_and_covers_each_command() {
+    let commands = [
+        (
+            "actionc",
+            env!("CARGO_BIN_EXE_actionc"),
+            [
+                "--wait-for-key",
+                "--output",
+                "<source-stem>.xex",
+                "--listing",
+            ],
+        ),
+        (
+            "actionc-emit",
+            env!("CARGO_BIN_EXE_actionc-emit"),
+            [
+                "--emit-nir",
+                "--emit-listing",
+                "--emit-source-listing",
+                "--trace-mir6502",
+            ],
+        ),
+        (
+            "actionc-run",
+            env!("CARGO_BIN_EXE_actionc-run"),
+            ["--emulator", "--out-atr", "--no-run", "--wait-for-key"],
+        ),
+    ];
+    for (name, binary, options) in commands {
+        let output = Command::new(binary).arg("--help").output().unwrap();
         assert!(output.status.success());
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if binary == env!("CARGO_BIN_EXE_actionc") {
-            assert!(stderr.contains("[--wait-for-key]"));
-        }
-        assert!(
-            stderr.contains("re-originable"),
-            "unexpected help:\n{stderr}"
-        );
-        assert!(
-            stderr.contains("ACTIONC_ORIGIN"),
-            "unexpected help:\n{stderr}"
-        );
-        assert!(
-            stderr.contains("MADS assembly"),
-            "unexpected help:\n{stderr}"
-        );
-    }
+        assert!(output.stdout.is_empty());
+        let short = Command::new(binary).arg("-h").output().unwrap();
+        assert_eq!(short, output, "{name} -h differs from --help");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
-        .arg("--help")
-        .output()
-        .expect("run actionc --help");
-    let help = String::from_utf8_lossy(&output.stderr);
-    assert!(help.contains("<file.xex>"), "unexpected help:\n{help}");
-    assert!(
-        help.contains("<source-stem>.xex"),
-        "unexpected help:\n{help}"
-    );
+        let help = String::from_utf8(output.stderr).unwrap();
+        assert!(help.starts_with(&format!("Usage: {name} [options] <file.act>")));
+        for line in help.lines() {
+            assert!(line.len() <= 80, "{name} help wraps: {line}");
+        }
+        for option in ["--module-path", "--optimize-for", "-Os", "-O2", "-O3"]
+            .into_iter()
+            .chain(options)
+        {
+            assert!(help.contains(option), "{name} help omits {option}");
+        }
+        if name != "actionc-run" {
+            for term in ["re-originable", "ACTIONC_ORIGIN", "MADS assembly"] {
+                assert!(help.contains(term), "{name} help omits {term}");
+            }
+        }
+    }
+}
+
+#[test]
+fn argument_errors_point_to_help_without_printing_the_option_list() {
+    for (name, binary) in [
+        ("actionc", env!("CARGO_BIN_EXE_actionc")),
+        ("actionc-emit", env!("CARGO_BIN_EXE_actionc-emit")),
+    ] {
+        for arg in ["--unknown", "--origin"] {
+            let output = Command::new(binary).arg(arg).output().unwrap();
+            assert_eq!(output.status.code(), Some(2));
+            let error = String::from_utf8(output.stderr).unwrap();
+            assert!(error.lines().next().unwrap().contains(arg));
+            assert!(error.contains(&format!("{name} --help")));
+            assert!(!error.contains("--optimize-for"));
+        }
+    }
 }
 
 #[atari_test::case]

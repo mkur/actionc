@@ -1,3 +1,4 @@
+pub(crate) mod help;
 mod native;
 pub(crate) mod optimization;
 mod phase_trace;
@@ -180,8 +181,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "-o" | "--output" => {
                 let Some(value) = args.next() else {
                     eprintln!("{arg} requires a file path");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 output_path = Some(PathBuf::from(value));
             }
@@ -191,8 +191,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--listing" => {
                 let Some(value) = args.next() else {
                     eprintln!("--listing requires a file path");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 listing_path = Some(PathBuf::from(value));
             }
@@ -202,8 +201,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--module-path" => {
                 let Some(value) = args.next() else {
                     eprintln!("--module-path requires a directory path");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 module_paths.push(PathBuf::from(value));
             }
@@ -213,8 +211,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--mode" => {
                 let Some(value) = args.next() else {
                     eprintln!("--mode requires compatibility, optimized, or mir6502");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 compile_mode = Some(parse_compile_mode_or_exit(&value));
             }
@@ -224,8 +221,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--origin" => {
                 let Some(value) = args.next() else {
                     eprintln!("--origin requires an address");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 origin = parse_origin(&value);
                 origin_explicit = true;
@@ -237,8 +233,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--profile" => {
                 let Some(value) = args.next() else {
                     eprintln!("--profile requires legacy or modern");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 profile = parse_profile(&value);
                 profile_explicit = true;
@@ -250,8 +245,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--codegen-source" => {
                 let Some(value) = args.next() else {
                     eprintln!("--codegen-source requires ast or semir");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 codegen_source = parse_codegen_source_or_exit(&value);
             }
@@ -261,8 +255,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--backend" => {
                 let Some(value) = args.next() else {
                     eprintln!("--backend requires classic, mir6502 or mir68k");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 native_flags.backend = value == "mir68k";
                 if !native_flags.backend {
@@ -273,8 +266,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--runtime" => {
                 let Some(value) = args.next() else {
                     eprintln!("--runtime requires cart, standalone, bare or amiga");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 native_flags.bare = value == "bare";
                 native_flags.amiga = value == "amiga";
@@ -294,8 +286,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--target" => {
                 let Some(value) = args.next() else {
                     eprintln!("--target requires a target name");
-                    print_help_for(flavor);
-                    process::exit(2);
+                    help::usage_error(flavor);
                 };
                 target = parse_target_or_exit(&value);
                 target_explicit = true;
@@ -305,7 +296,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
                 target_explicit = true;
             }
             "-h" | "--help" => {
-                print_help_for(flavor);
+                help::print(flavor);
                 return;
             }
             "-V" | "--version" => {
@@ -317,14 +308,12 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             }
             _ if arg.starts_with('-') => {
                 eprintln!("unexpected argument: {arg}");
-                print_help_for(flavor);
-                process::exit(2);
+                help::usage_error(flavor);
             }
             _ if input_path.is_none() => input_path = Some(arg),
             _ => {
                 eprintln!("unexpected argument: {arg}");
-                print_help_for(flavor);
-                process::exit(2);
+                help::usage_error(flavor);
             }
         }
     }
@@ -338,8 +327,8 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
         process::exit(2);
     }
     let Some(input_path) = input_path else {
-        print_help_for(flavor);
-        process::exit(2);
+        eprintln!("missing Action source file");
+        help::usage_error(flavor);
     };
     match flavor {
         CliFlavor::Compile => {
@@ -1716,26 +1705,6 @@ fn source_excerpt(source_text: &str, span: crate::source::Span) -> Option<String
         .unwrap_or(source_text.len());
     let line = source_text[line_start..line_end].trim();
     (!line.is_empty()).then(|| line.to_string())
-}
-
-fn print_help_for(flavor: CliFlavor) {
-    match flavor {
-        CliFlavor::Compile => print_compile_help(),
-        CliFlavor::Emit => print_help(),
-    }
-    eprintln!("{}", optimization::HELP);
-}
-
-fn print_compile_help() {
-    eprintln!(
-        "usage: actionc [--mode compatibility|optimized|mir6502] [--target <name>] [--runtime cart|standalone|bare|amiga] [--wait-for-key] [--origin <addr>] [-o <file.xex>] [--listing <file.asm>] <file.act>\n       actionc --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nCompile Action! to Atari load format, a bare 68000 image or an Amiga executable.\nThe default target is atari-6502, mode mir6502, runtime standalone.\n--wait-for-key pauses after an Atari program returns until a new key is pressed.\n--target motorola-68000 selects modern semantics, MIR68K and runtime bare.\nNative defaults: origin 0x10000, output <source-stem>.native.json plus payloads.\n--runtime amiga writes one relocatable <source-stem>.amiga Shell executable;\nAmiga load addresses are assigned by the OS, so --origin is invalid.\nNative --listing writes physical MIR68K inspection text. --no-opt disables NIR\noptimization; --no-codegen-opt independently selects conservative materialization.\nRepeated --module-path options add module search directories. Advanced users may select --profile and --backend directly instead\nof --mode. For Atari, no -o writes <source-stem>.xex in the current directory.\nAtari --listing writes re-originable, source-annotated MADS assembly. Change only\nACTIONC_ORIGIN in the generated listing to move its main segment."
-    );
-}
-
-fn print_help() {
-    eprintln!(
-        "usage: actionc-emit [--emit-tokens] [--emit-semir|--emit-nir|--emit-optimized-nir|--emit-nir-stats|--emit-mir6502|--emit-materialized-mir6502|--emit-code|--emit-listing|--emit-source-listing|--emit-load|--emit-map|--emit-link-plan|--emit-proofs|--emit-proof-attempts] [--diagnostic-byte-ranges] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [--profile legacy|modern] [--backend classic|mir6502|mir68k] <file.act>\n       actionc-emit --trace-mir6502 <fresh-directory> [--trace-routine <name-or-rID>] [--trace-max-bytes <bytes>] [--trace-core-layout] --profile modern --backend mir6502 <file.act>\n       actionc-emit --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nAtari defaults to --profile modern --backend mir6502 --runtime standalone.\nTargets: atari-6502, wdc-65816-native, wdc-65816-small, motorola-68000. Motorola 68000\nsupports --emit-code (address-labelled segment hex), --emit-listing (physical\nMIR68K), --emit-map and shared frontend inspection. The 65816 targets support\nSemIR/NIR inspection only. Atari listings are re-originable MADS assembly. Change only ACTIONC_ORIGIN to move the main segment."
-    );
 }
 
 fn parse_profile(value: &str) -> CodegenProfile {

@@ -69,7 +69,7 @@ pub fn actionc_run_main() {
                 println!("Run directory: {}", directory.display());
             }
         }
-        Ok(RunCliOutcome::Help) => print_help(),
+        Ok(RunCliOutcome::Help) => crate::cli::help::print_run(),
         Ok(RunCliOutcome::Version) => {
             println!("{}", crate::build_info::version_line("actionc-run"))
         }
@@ -767,24 +767,6 @@ fn install_temporary_file(temporary: &Path, destination: &Path) -> io::Result<()
         );
     }
     Ok(())
-}
-
-fn print_help() {
-    eprintln!(
-        "usage: actionc-run [--mode compatibility|optimized|mir6502]\n\
-         \x20                  [--runtime cart|standalone] [--wait-for-key]\n\
-         \x20                  [--emulator auto|atari800|altirra]\n\
-         \x20                  [--emulator-path <path>]\n\
-         \x20                  [--cart <path>|--no-cart]\n\
-         \x20                  [--no-run] [--out-atr <file.atr>] [--keep]\n\
-         \x20                  <file.act>\n\
-         \x20     actionc-run --version\n\n\
-         Defaults: --mode mir6502 and --runtime standalone. --no-cart also selects standalone.\n\
-         Use --runtime cart for the bundled Action! cartridge or --cart <path>\n\
-         to supply a cartridge and select its runtime.\n\
-         --wait-for-key pauses after the program returns until a new key is pressed."
-    );
-    eprintln!("{}", crate::cli::optimization::HELP);
 }
 
 fn print_error(error: &RunnerError) {

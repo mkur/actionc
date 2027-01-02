@@ -1,8 +1,6 @@
 use crate::compiler::OptimizationGoal;
 use std::ffi::OsStr;
 
-pub(crate) const HELP: &str = "Modern Atari MIR6502 accepts --optimize-for size (-Os), balanced (-O2, default) or speed (-O3).";
-
 /// Consume a goal without converting paths or unrelated arguments in actionc-run.
 pub(crate) fn consume<T: AsRef<OsStr>>(
     goal: &mut Option<OptimizationGoal>,

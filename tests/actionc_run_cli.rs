@@ -73,9 +73,12 @@ fn help_documents_the_canonical_runtime_selector_and_no_cart_convenience() {
 
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stderr);
-    assert!(help.contains("[--runtime cart|standalone]"));
-    assert!(help.contains("[--wait-for-key]"));
-    assert!(help.contains("[--cart <path>|--no-cart]"));
+    assert!(help.lines().any(|line| line.contains("--runtime")
+        && line.contains("standalone (default)")
+        && line.contains("cart")));
+    assert!(help.contains("--wait-for-key"));
+    assert!(help.contains("--cart <path>"));
+    assert!(help.contains("--no-cart"));
 }
 
 #[atari_test::case]
