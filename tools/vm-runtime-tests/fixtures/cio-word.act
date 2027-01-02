@@ -1,0 +1,43 @@
+MODULE CIO_WORD
+USE ATARI.CIO
+USE RESULTS AS R
+
+BYTE ARRAY errors(4)=$0600,conversions(4)=$0610
+CARD ARRAY words(4)=$0620
+BYTE index
+PROC Finished=$07F0()
+
+CIO.Value<CARD> FUNC ReadWord(BYTE channel)
+  LET high=CIO.GetD(channel)?
+  LET low=CIO.GetD(channel)?
+RETURN(.OK((CARD(high) LSH 8)%low))
+
+CHAR FUNC Count(CHAR ch)
+  conversions(index)==+1
+RETURN(ch)
+
+CIO.Value<CHAR> FUNC Echo(CHAR ch)
+  CIO.PutD(3,ch)?
+RETURN(.OK(ch))
+
+PROC Read()
+  ON CIO.IOError(e)
+    BEGIN
+      errors(index)=BYTE(e)
+      RETURN
+    END
+  words(index)=ReadWord(2)?
+  LET result=CIO.GetD(2) |> R.Map(Count) |> R.AndThen(Echo)
+  LET ch=result?
+RETURN
+
+PROC Main()
+  FOR index=0 TO 3 DO
+    errors(index)=0
+    conversions(index)=0
+    words(index)=0
+    Read()
+  OD
+  Finished()
+RETURN
+ENDMODULE

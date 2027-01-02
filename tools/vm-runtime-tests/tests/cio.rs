@@ -319,7 +319,131 @@ fn checked_calls_require_the_right_context_and_error_type() {
                 "{body}: {error:?}"
             );
         } else {
-            result.unwrap();
+            // Reaching BGet must not pull either character ASM entry into the image.
+            let listing = result.unwrap().source_listing();
+            assert!(!listing.contains("; ===== PROC ATARI.CIO.DRIVER.INPUT."));
+            assert!(!listing.contains("; ===== PROC ATARI.CIO.DRIVER.OUTPUT."));
+        }
+    }
+}
+
+#[atari_test::case]
+fn character_transfers_use_a_for_data_and_y_for_status() {
+    for (_, _, options) in io_modes::cases(false)
+        .into_iter()
+        .chain(io_modes::cases(true))
+    {
+        let vm = controlled_device("cio-characters.act", &options, 515, |vm, n| {
+            let regs = vm.cpu().registers();
+            let ram = vm.bus().ram();
+            let write = n == 514 || (n < 512 && n % 2 == 1);
+            let x = if write { 0x70 } else { 0x10 };
+            assert_eq!(regs.x, x);
+            let addr = 0x340 + u16::from(x);
+            assert_eq!(ram.read_word(addr + 8), 0);
+            assert_eq!(
+                ram.read(addr + 2),
+                if write {
+                    CIO_COMMAND_PUTCHR
+                } else {
+                    CIO_COMMAND_GETCHR
+                }
+            );
+            match n {
+                512 => (42, 0x88),
+                513 => (42, 0xfe),
+                514 => {
+                    assert_eq!(regs.a, b'X');
+                    (0, 0x90)
+                }
+                _ if write => {
+                    assert_eq!(regs.a, (n / 2) as u8);
+                    (0, 1)
+                }
+                _ => ((n / 2) as u8, 1),
+            }
+        });
+        let ram = vm.bus().ram();
+        for (i, code) in [134, 134, 136, 254, 144].into_iter().enumerate() {
+            assert_eq!(ram.read(0x600 + i as u16), code);
+        }
+    }
+}
+
+#[atari_test::case]
+fn word_reads_stop_at_the_failed_byte_and_skip_callbacks() {
+    for (_, _, options) in io_modes::cases(true) {
+        // Fail high, low, then the third read. Only a complete fourth run echoes.
+        let reads = [
+            (0, 0x8a),
+            (1, 1),
+            (0, 0x88),
+            (2, 1),
+            (3, 1),
+            (0, 0x90),
+            (0x88, 1),
+            (0xff, 1),
+            (0x9b, 1),
+        ];
+        let vm = controlled_device("cio-word.act", &options, reads.len() + 1, |vm, n| {
+            let regs = vm.cpu().registers();
+            if n == reads.len() {
+                assert_eq!((regs.x, regs.a), (0x30, 0x9b));
+                assert_eq!(vm.bus().ram().read(0x372), CIO_COMMAND_PUTCHR);
+                (0, 1)
+            } else {
+                assert_eq!(regs.x, 0x20);
+                assert_eq!(vm.bus().ram().read(0x362), CIO_COMMAND_GETCHR);
+                reads[n]
+            }
+        });
+        for (i, (error, word)) in [(0x8a, 0), (0x88, 0), (0x90, 0x203), (0, 0x88ff)]
+            .into_iter()
+            .enumerate()
+        {
+            let ram = vm.bus().ram();
+            let i = i as u16;
+            assert_eq!(ram.read(0x600 + i), error);
+            assert_eq!(ram.read(0x610 + i), u8::from(i == 3));
+            assert_eq!(ram.read_word(0x620 + 2 * i), word);
+        }
+    }
+}
+
+#[atari_test::case]
+fn character_echo_preserves_binary_data_and_reports_closed_input() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cio-echo.act");
+    for (_, _, options) in io_modes::cases(true) {
+        let program = compile_file(&path, &options).unwrap();
+        let listing = program.source_listing();
+        for name in ["ATARI.CIO.Refill", "ATARI.CIO.ReadByte", "RESULTS.Map"] {
+            assert!(!listing.contains(&format!("; ===== PROC {name} ")));
+        }
+        for data in [&[][..], &[0, 0x88, 0x9b, 0xff][..]] {
+            let mut vm = CompilerVm::default();
+            vm.load_bundled_altirra_os().unwrap();
+            vm.load_atari_object_for_execution(
+                ExecutionProfile::StandaloneObject,
+                program.object_bytes(),
+            )
+            .unwrap();
+            vm.add_host_file_bytes("D:INPUT.BIN", data);
+            vm.add_host_output("D:COPY.BIN");
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(0x360, 0xff);
+            ram.write(0x370, 0xff);
+            ram.map(0x380, &[0x5a; 16]).unwrap();
+            let run = VmRunner::new(vm).run(RunRequest {
+                stop_after_pc: Some(0x7f0),
+                max_steps: 100_000,
+                ..Default::default()
+            });
+            assert_eq!(run.stop_reason(), StopReason::PcReached { pc: 0x7f0 });
+            assert_eq!(run.vm.host_file_bytes("D:COPY.BIN"), Some(data));
+            assert_eq!(run.memory().read(0x600), 133);
+            for offset in 0..16 {
+                assert_eq!(run.memory().read(0x380 + offset), 0x5a);
+            }
         }
     }
 }

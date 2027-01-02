@@ -255,3 +255,29 @@ RETURN ENDMODULE";
         "collision",
     );
 }
+
+#[atari_test::case]
+fn cio_character_results_share_callbacks_with_results() {
+    let source = "MODULE CLIENT
+USE ATARI.CIO
+USE RESULTS AS R
+CARD FUNC Code(CHAR ch) RETURN(CARD(ch))
+R.Result<CARD,CIO.IOError> FUNC Convert(CHAR ch) RETURN(.OK(CARD(ch)))
+PROC Main()
+  LET a=CIO.GetD(2)
+  LET R.Result<CHAR,CIO.IOError> b=a
+  LET first=R.Map(a,Code)
+  LET second=R.Map(b,Code)
+  LET CIO.Value<CARD> third=R.AndThen(a,Convert)
+  LET fourth=R.AndThen(b,Convert)
+RETURN ENDMODULE";
+    assert_eq!(checked_bodies(source).unwrap(), 2);
+    reject(
+        &source.replace("Code(CHAR", "Code(BYTE"),
+        "conflicting evidence",
+    );
+    reject(
+        &source.replace("CARD,CIO.IOError", "CARD,BYTE"),
+        "conflicting evidence",
+    );
+}

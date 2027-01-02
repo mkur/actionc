@@ -1,0 +1,28 @@
+MODULE CIO_ECHO
+USE ATARI.CIO
+STRING source="D:INPUT.BIN",target="D:COPY.BIN"
+BYTE status=$0600
+PROC Finished=$07F0()
+
+PROC Main()
+  ON CIO.IOError(e)
+    BEGIN
+      status=BYTE(e)
+      Finished()
+      RETURN
+    END
+  CIO.Open(2,source,CIO.READ_ONLY,0)?
+  CIO.Open(3,target,CIO.WRITE_ONLY,0)?
+  DO
+    CASE CIO.GetD(2) OF
+      WHEN .OK(ch) THEN CIO.PutD(3,ch)?
+      WHEN .ERROR(e) THEN
+        IF e=CIO.IOError.END_OF_FILE THEN EXIT FI
+        RETURN
+    ESAC
+  OD
+  CIO.Close(3)?
+  CIO.Close(2)?
+  LET closed=CIO.GetD(2)?
+RETURN
+ENDMODULE

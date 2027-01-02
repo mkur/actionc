@@ -2,6 +2,8 @@
 MODULE ATARI.CIO
 USE SYS
 USE ATARI.CIO.DRIVER
+USE ATARI.CIO.DRIVER.INPUT
+USE ATARI.CIO.DRIVER.OUTPUT
 USE RESULTS.TYPES AS RT
 
 ; Status bytes with bit 7 set are failures. Unnamed device codes keep their value.
@@ -77,6 +79,19 @@ PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
   block^.mode=mode
   block^.aux=aux
   LET status=DRIVER.Execute(channel,OPEN_FILE)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK)
+
+PUBLIC Value<CHAR> FUNC GetD(BYTE channel)
+  CHAR ch
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  LET status=INPUT.Receive(channel,@ch)
+  IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
+RETURN(.OK(ch))
+
+PUBLIC Result FUNC PutD(BYTE channel CHAR ch)
+  IF channel>7 THEN RETURN(.ERROR(.INVALID_CHANNEL)) FI
+  LET status=OUTPUT.Send(channel,ch)
   IF status>=128 THEN RETURN(.ERROR(IOError(status))) FI
 RETURN(.OK)
 

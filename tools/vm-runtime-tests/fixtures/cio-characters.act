@@ -1,0 +1,44 @@
+MODULE CIO_CHARACTERS
+USE ATARI.CIO
+
+BYTE ARRAY errors(5)=$0600
+BYTE index
+PROC Finished=$07F0()
+
+PROC Main()
+  index=0
+  DO
+    CASE CIO.GetD(1) OF
+      WHEN .OK(ch) THEN
+        CASE CIO.PutD(7,ch) OF
+          WHEN .ERROR(_) THEN RETURN
+          WHEN .OK THEN
+        ESAC
+      WHEN .ERROR(_) THEN RETURN
+    ESAC
+    index==+1
+  UNTIL index=0 OD
+
+  CASE CIO.GetD(8) OF
+    WHEN .ERROR(e) THEN errors(0)=BYTE(e)
+    WHEN .OK(_) THEN RETURN
+  ESAC
+  CASE CIO.PutD(255,'X) OF
+    WHEN .ERROR(e) THEN errors(1)=BYTE(e)
+    WHEN .OK THEN RETURN
+  ESAC
+  CASE CIO.GetD(1) OF
+    WHEN .ERROR(e) THEN errors(2)=BYTE(e)
+    WHEN .OK(_) THEN RETURN
+  ESAC
+  CASE CIO.GetD(1) OF
+    WHEN .ERROR(e) THEN errors(3)=BYTE(e)
+    WHEN .OK(_) THEN RETURN
+  ESAC
+  CASE CIO.PutD(7,'X) OF
+    WHEN .ERROR(e) THEN errors(4)=BYTE(e)
+    WHEN .OK THEN RETURN
+  ESAC
+  Finished()
+RETURN
+ENDMODULE
