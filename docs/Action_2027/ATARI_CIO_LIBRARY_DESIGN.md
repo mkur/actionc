@@ -106,9 +106,6 @@ stack unwinding or automatic channel cleanup.
 | `CIO.BGet(channel,dest,size)` | `CIO.BlockResult` | A byte count and an indication of whether CIO reported EOF. |
 | `CIO.BPut(channel,src,size)` | `CIO.Result` | The block write completed. |
 | `CIO.XIO(channel,command,aux1,aux2,spec)` | `CIO.Result` | The handler completed the special command. |
-| `CIO.NextByte(input)` | `CIO.Value<BYTE>` | One byte from a reader. |
-| `CIO.ReadExact(input,dest,count)` | `CIO.Result` | All requested bytes copied. |
-| `CIO.SkipExact(input,count)` | `CIO.Result` | All requested bytes skipped. |
 
 Channels, modes, commands and auxiliary values are `BYTE`. Both `GetD`
 and `PutD` use `CHAR`. Paths and specifications are counted `STRING`
@@ -228,6 +225,10 @@ meaningful. Defer `OPTIONS.TYPES` until a classic client needs the type
 independently of its operations.
 
 ## End of file depends on the request
+
+The table uses the [currently shipped reader names](#buffered-input).
+The [proposed buffer module](ATARI_CIO_BUFFER_DESIGN.md) preserves these
+EOF rules.
 
 | Operation | Device reports EOF | Other failure |
 | --- | --- | --- |
@@ -370,8 +371,13 @@ For a letter, `Points` returns `.NONE` and `Map` preserves it inside
 
 ## Buffered input
 
-Keep the existing `CIO.Reader` interface for repeated small reads such
-as decoding a [Koala picture](../../samples/graphics/koala/koala.act).
+The [proposed ATARI.CIO.BUFFER design](ATARI_CIO_BUFFER_DESIGN.md)
+supersedes the decision to keep buffering in this module. It moves the
+reader and its state together, with one checked interface and no re-exports.
+The following describes the shipped interface until that migration.
+
+Use `CIO.Reader` for repeated small reads such as decoding a
+[Koala picture](../../samples/graphics/koala/koala.act).
 A reader borrows an open channel and caller-owned storage. It never
 opens or closes the channel. Give each stream its own reader and buffer.
 
@@ -387,22 +393,17 @@ CIO.ReadExact(@input,dest,count)?
 
 The enclosing routine must handle or forward `CIO.IOError`.
 `NextByte` returns `CIO.Value<BYTE>`. The exact operations return
-`CIO.Result`. Keep the flag-returning `ReadByte`, `ReadBytes` and
-`SkipBytes` interfaces. A capacity of zero selects the reader's
-single-byte storage. An exact request for zero bytes succeeds without
-a refill. Store `Reader.error` as `IOError`. Inspect it only when a
-flag-returning operation fails. Snapshot the cause for a checked failure
-before reusing the reader.
+`CIO.Result`. The current library also exports the flag-returning
+`ReadByte`, `ReadBytes` and `SkipBytes`. A capacity of zero selects the
+reader's single-byte storage. An exact request for zero bytes succeeds
+without a refill. Inspect `Reader.error` only when a flag-returning
+operation fails. A checked failure carries its own copy of the cause.
 
 When refilling, expose all `part.count` bytes before reporting the EOF
 recorded in `part.atEnd`. Once a reader has prefetched bytes, a direct
 `GetD` or `BGet` on its channel would skip those bytes. Use one read path
 per stream. Reinitialize the reader after reopening or repositioning
 the channel.
-
-Defer `ATARI.CIO.BUFFER`. The existing routines already share one
-position and one error state. A separate module would add another set
-of names for the same operations.
 
 ## CIOV boundary
 
@@ -530,7 +531,8 @@ Preserve the distinction between an incomplete image and a device error.
 4. Exercise EOF with zero and nonzero counts, including the 261-byte
    copy. Verify that the reader drains the final block. Accept
    `LET part=CIO.BGet(...)?` with a `CIO.IOError` failure path. Reject
-   `SkipBytes(...)?` because it returns a flag. Reject a standalone
+   the shipped `CIO.SkipBytes(...)?` because it returns a flag. The
+   proposed `Buf.SkipBytes(...)?` is a valid statement. Reject a standalone
    `BGet(...)?` statement because it discards the block.
 5. Use a controlled handler for `XIO`. Check zero auxiliaries, empty and
    maximum-length specifications, preserved caller strings, a rejected
