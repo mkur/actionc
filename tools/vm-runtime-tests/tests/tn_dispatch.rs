@@ -23,6 +23,8 @@ mod machine;
 mod menus;
 #[path = "support/tn_panels.rs"]
 mod panels;
+#[path = "support/tn_ramdisk.rs"]
+mod ramdisk;
 
 const ENTRY: u16 = 0x0600;
 const RETURN: u16 = 0x0610;

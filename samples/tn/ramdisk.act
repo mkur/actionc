@@ -1,0 +1,75 @@
+; First autorun on the TN disk. MyDOS 4.53/3 already has an XE driver.
+; Keep the program and all its data below the bank window at $4000.
+MODULE RAMDISK
+USE ATARI.PIA
+USE ATARI.CIO.DRIVER
+
+ORG $3000
+CONST BYTE RAM_UNIT=8, NO_RAM=$FF, FORMAT=254, CHANNEL=2
+BYTE dos=$0700, version=$076F, ramDrive=$070A
+BYTE ARRAY banks(4)=$0BBA
+BYTE bankCount=$0C3A
+
+; Match the driver's PORTB calculation. On a 64 KB XL every selection
+; still sees main RAM. Save all bytes before writing any markers so even
+; partially mirrored banks are restored correctly.
+BYTE FUNC HasBanks()
+  VOLATILE BYTE probe=$4000
+  BYTE ARRAY saved(4)
+  BYTE i,valid
+  LET port=PIA.PORTB
+  LET mask=port % $7C
+  LET base=probe
+  FOR i=0 TO 3 DO
+    PIA.PORTB=mask & banks(i)
+    saved(i)=probe
+  OD
+  FOR i=0 TO 3 DO
+    PIA.PORTB=mask & banks(i)
+    probe=i
+  OD
+  PIA.PORTB=port
+  probe=$FF
+  valid=1
+  FOR i=0 TO 3 DO
+    PIA.PORTB=mask & banks(i)
+    IF probe#i THEN valid=0 FI
+    probe=saved(i)
+  OD
+  PIA.PORTB=port
+  probe=base
+RETURN(valid)
+
+; Sector 360 holds the volume table. With 128-byte sectors it is at
+; $7400 in bank 2. A formatted 64 KB disk has 499 usable sectors.
+BYTE FUNC HasVolume()
+  VOLATILE BYTE kind=$7400
+  VOLATILE CARD capacity=$7401
+  LET port=PIA.PORTB
+  PIA.PORTB=(port % $7C) & banks(2)
+  LET present=kind=2 AND capacity=499
+  PIA.PORTB=port
+RETURN(present)
+
+PROC Main()
+  BYTE ARRAY device=['D '8 ': $9B]
+  ; Only issue FORMAT for the bundled MyDOS RAM drive, never a physical D8.
+  IF dos#'M OR version#$A9 OR ramDrive#RAM_UNIT THEN RETURN FI
+  IF bankCount#4 OR banks(0)#$E3 OR banks(1)#$E7 OR
+     banks(2)#$EB OR banks(3)#$EF OR (PIA.PORTB & $11)#$11 THEN RETURN FI
+  IF HasBanks()=0 THEN
+    ramDrive=NO_RAM
+    RETURN
+  FI
+  IF HasVolume() THEN RETURN FI
+  ; Pass the fixed, EOL-terminated name directly to CIO on a free channel.
+  IF DRIVER.iocb(CHANNEL).handler=$FF THEN
+    DRIVER.iocb(CHANNEL).buffer=CARD(@device)
+    DRIVER.iocb(CHANNEL).length=0
+    DRIVER.iocb(CHANNEL).mode=0
+    DRIVER.iocb(CHANNEL).aux=0
+    IF DRIVER.Execute(CHANNEL,FORMAT)<128 THEN RETURN FI
+  FI
+  ramDrive=NO_RAM
+RETURN
+ENDMODULE

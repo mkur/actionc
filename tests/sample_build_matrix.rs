@@ -733,6 +733,15 @@ fn sample_catalog() -> Vec<SampleSpec> {
             "samples/tn/modern/TNDBG.ACT",
             vec![release(Optimized, ActionCart), experimental(ActionCart)],
         ),
+        SampleSpec {
+            path: "samples/tn/ramdisk.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone).fitting_in(0x3000, 0x3FFF)],
+                mir6502_only_reason: Some(
+                    "The TN disk boots this standalone MIR6502 utility below the XE bank window.",
+                ),
+            },
+        },
         source_only(
             "samples/toolkit/modern/.PMG_trace_default_no_appmhi.DM1",
             "retained compiler trace input, not a user-facing Toolkit program",
