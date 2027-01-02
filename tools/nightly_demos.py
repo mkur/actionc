@@ -28,6 +28,7 @@ class Demo:
     alt: str = ""
     guide: str | None = None
     disk: str | None = None
+    startup: str | None = None
 
     @property
     def atr(self) -> str | None:
@@ -37,6 +38,10 @@ class Demo:
     def downloads(self) -> tuple[str, ...]:
         disk = self.atr
         return (disk, self.output) if disk else (self.output,)
+
+    @property
+    def startup_member(self) -> str:
+        return f"atr/{Path(self.output).stem}/startup.xex"
 
 
 def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
@@ -72,13 +77,19 @@ def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
             raise ValueError(f"unknown demo preparation: {demo.prepare}")
         if demo.disk not in {None, "mydos"}:
             raise ValueError(f"unknown demo disk: {demo.disk}")
-        for value in (demo.source, demo.module_path, demo.guide):
+        for value in (demo.source, demo.module_path, demo.guide, demo.startup):
             if value and (
                 Path(value).is_absolute() or not (base / value).resolve().is_relative_to(base)
             ):
                 raise ValueError(f"demo path outside samples: {value}")
         if not (base / demo.source).is_file():
             raise ValueError(f"missing demo source: {demo.source}")
+        if demo.startup:
+            if not demo.disk or not (base / demo.startup).is_file():
+                raise ValueError(f"demo startup needs a disk and source file: {demo.startup}")
+            for source in (demo.startup, demo.source):
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,7}", Path(source).stem):
+                    raise ValueError(f"invalid MyDOS autorun name: {source}")
         if demo.guide and not (base / demo.guide).is_file():
             raise ValueError(f"missing demo guide: {demo.guide}")
         if demo.module_path and not (base / demo.module_path).is_dir():
@@ -98,18 +109,28 @@ def load_manifest(manifest: Path = SAMPLES / "demos.toml") -> list[Demo]:
     return demos
 
 
-def mydos_image(program: bytes) -> bytes:
-    """Use the same MyDOS template, writer and startup name as standalone actionc-run."""
+def mydos_image(demo: Demo, members: dict[str, bytes]) -> bytes:
+    """MyDOS loads consecutive .AR0, .AR1, ... files in order."""
     with tempfile.TemporaryDirectory() as temp:
-        source = Path(temp) / "PROGRAM.AR0"
+        sources = []
+        if demo.startup:
+            helper = Path(temp) / (Path(demo.startup).stem.upper() + ".AR0")
+            data = members[demo.startup_member]
+            validate_xex(demo.startup_member, data)
+            helper.write_bytes(data)
+            sources.append(helper)
+            source = Path(temp) / (Path(demo.source).stem.upper() + ".AR1")
+        else:
+            source = Path(temp) / "PROGRAM.AR0"
+        source.write_bytes(members[demo.output])
+        sources.append(source)
         image = Path(temp) / "boot.atr"
-        source.write_bytes(program)
         subprocess.check_call(
             [
                 "cargo", "run", "--quiet", "--locked", "--offline",
                 "--manifest-path", "crates/atrcopy-rs/Cargo.toml",
                 "--bin", "atrcopy-rs", "--",
-                "atr/mydos.atr", "add", "-o", image, source,
+                "atr/mydos.atr", "add", "-o", image, *sources,
             ],
             cwd=ROOT,
             stdout=subprocess.DEVNULL,
@@ -140,6 +161,8 @@ def archive_readme(demos: list[Demo], commit: str) -> bytes:
         if demo.atr:
             lines.append("  MyDOS is included on the ATR. Use the XEX if you already have MyDOS.")
             lines.append("  See atr/MYDOS-NOTICE.md and atr/source/MYDOS453.ARC for MyDOS.")
+        if demo.startup:
+            lines.append(f"  The disk runs samples/{demo.startup} before the main program.")
         lines.append(f"  samples/{demo.source}")
     lines += [
         "",

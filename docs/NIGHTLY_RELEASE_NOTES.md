@@ -21,7 +21,9 @@ Disable BASIC before loading them.
   right to choose a room and press fire or START.
 - **[TOMS Navigator](https://github.com/mkur/actionc/blob/nightly/samples/tn/README.md)**
   starts automatically when you boot its [MyDOS disk](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr)
-  as drive `D1:`. Use the separate XEX if you already run MyDOS.
+  as drive `D1:`. On a 130XE, the disk sets up a 64 KB RAM disk on `D8:`
+  before starting TN. On a 64 KB XL, both panels open on `D1:`.
+  Use the separate XEX if you already run MyDOS.
   The demo ZIP includes the [MyDOS notice](https://github.com/mkur/actionc/blob/nightly/atr/MYDOS-NOTICE.md)
   and [source archive](https://github.com/mkur/actionc/tree/nightly/atr/source).
 - **Spheres** and **Unlimited Bobs for VBXE** require VBXE FX 1.2x.

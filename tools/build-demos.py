@@ -115,7 +115,16 @@ def build(demos: list[Demo], compiler: Path, output: Path, commit: str) -> None:
                 members[demo.output] = data
                 print(f"{demo.output} ({len(data):,} bytes)")
                 if demo.atr:
-                    image = mydos_image(data)
+                    if demo.startup:
+                        helper = stage / demo.startup_member
+                        helper.parent.mkdir(parents=True, exist_ok=True)
+                        subprocess.run(
+                            [compiler, "--mode", "mir6502", "--runtime", "standalone",
+                             "-Os", "-o", helper, SAMPLES / demo.startup],
+                            check=True,
+                        )
+                        members[demo.startup_member] = helper.read_bytes()
+                    image = mydos_image(demo, members)
                     (stage / demo.atr).write_bytes(image)
                     members[demo.atr] = image
                     print(f"{demo.atr} ({len(image):,} bytes)")

@@ -27,9 +27,10 @@ source = "tn/modern/TN.ACT"
 guide = "tn/README.md"
 output = "toms-navigator.xex"
 disk = "mydos"
-description = "A two-panel file manager. Boot the ATR to start TN automatically."
+startup = "tn/ramdisk.act"
+description = "A two-panel file manager. The bootable ATR sets up a RAM disk on a 130XE."
 screenshot = "toms-navigator.png"
-alt = "Two file panels showing a MyDOS disk"
+alt = "TOMS Navigator showing the MyDOS boot disk and a RAM disk with 499 free sectors"
 
 [[demo]]
 name = "Plasma"

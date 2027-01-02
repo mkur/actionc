@@ -202,22 +202,23 @@ def validate_demos(path: Path, commit: str) -> dict[str, bytes]:
     try:
         demos = load_manifest()
         names = [name for demo in demos for name in demo.downloads]
+        helpers = [demo.startup_member for demo in demos if demo.startup]
         licenses = demo_licenses(demos)
         with zipfile.ZipFile(path) as archive:
-            if sorted(archive.namelist()) != sorted([*names, "README.txt", *licenses]):
+            if sorted(archive.namelist()) != sorted([*names, *helpers, "README.txt", *licenses]):
                 raise ReleaseError(f"{path.name} inventory mismatch")
             if archive.read("README.txt") != archive_readme(demos, commit):
                 raise ReleaseError(f"{path.name} has inconsistent commit or demo descriptions")
             for name, data in licenses.items():
                 if archive.read(name) != data:
                     raise ReleaseError(f"{path.name} has inconsistent {name}")
-            files = {name: archive.read(name) for name in names}
+            files = {name: archive.read(name) for name in [*names, *helpers]}
             for demo in demos:
                 program = files[demo.output]
                 validate_xex(demo.output, program)
-                if demo.atr and files[demo.atr] != mydos_image(program):
+                if demo.atr and files[demo.atr] != mydos_image(demo, files):
                     raise ReleaseError(f"{demo.atr} does not match MyDOS and {demo.output}")
-            return files
+            return {name: files[name] for name in names}
     except (ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         raise ReleaseError(f"invalid demo archive {path}: {error}") from error
 

@@ -8,7 +8,7 @@ a real Atari or in an emulator. **No Action! cartridge required.**
 
 <!-- showcase:start -->
 
-| [![Platforms and ladders in the first room](docs/images/mr-robot.png)<br>Mr. Robot](samples/mr-robot/README.md) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) | [![Purple and white bars folding into a wave](docs/images/kefrens.png)<br>Kefrens Bars](samples/demoscene/kefrens.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) | [![Two file panels showing a MyDOS disk](docs/images/toms-navigator.png)<br>TOMS Navigator](samples/tn/README.md) · [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
+| [![Platforms and ladders in the first room](docs/images/mr-robot.png)<br>Mr. Robot](samples/mr-robot/README.md) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) | [![Purple and white bars folding into a wave](docs/images/kefrens.png)<br>Kefrens Bars](samples/demoscene/kefrens.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) | [![TOMS Navigator showing the MyDOS boot disk and a RAM disk with 499 free sectors](docs/images/toms-navigator.png)<br>TOMS Navigator](samples/tn/README.md) · [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
 |:---:|:---:|:---:|
 | **[![Interference patterns in rainbow bands](docs/images/plasma.png)<br>Plasma](samples/demoscene/plasma.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex)** | **[![Yellow and pink balls tracing butterfly wings](docs/images/bobs-vbxe.png)<br>Unlimited Bobs for VBXE](samples/demoscene/unlimited-bobs-vbxe.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/unlimited-bobs-vbxe.xex)** | **[![Two spheres reflecting a checkerboard floor](docs/images/spheres.png)<br>Spheres Ray Tracer](samples/vbxe/raytracer/spheres/spheres_raytracer.act) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/spheres_raytracer.xex)** |
 
@@ -52,7 +52,7 @@ POKEY at `$D210` for sound in Unlimited Bobs for VBXE.
 |---|---|---|
 | [Mr. Robot](samples/mr-robot/README.md) | All 22 original rooms on a 64 KB PAL XL/XE. Pick a room with the joystick and press fire. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) |
 | [Kefrens Bars](samples/demoscene/kefrens.act) | Waving bars built from one row of pixels | [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
-| [TOMS Navigator](samples/tn/README.md) | A two-panel file manager. Boot the ATR to start TN automatically. | [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
+| [TOMS Navigator](samples/tn/README.md) | A two-panel file manager. The bootable ATR sets up a RAM disk on a 130XE. | [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
 | [Plasma](samples/demoscene/plasma.act) | Waves of color in GTIA mode 9 | [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
 
 ### VBXE FX 1.2x

@@ -151,7 +151,7 @@ arbitrary contents from `target/`.
 
 [The demo manifest](../samples/demos.toml) sets the publication order,
 source files, gallery and hardware requirements. The Linux job uses its newly
-built compiler once per demo with standalone MIR6502 at `-O2` by default.
+built compiler with standalone MIR6502 at `-O2` by default.
 It uploads `actionc-demos.zip` as a single workflow artifact. The publisher
 checks the exact inventory, source commit, license and XEX load records.
 It takes the individual XEX and ATR downloads from that ZIP so both distribution
@@ -176,10 +176,20 @@ screenshots still ship in the ZIP and as individual downloads.
 Set `disk = "mydos"` to offer a bootable ATR alongside the XEX, as for
 [TOMS Navigator](../samples/tn/README.md). The disk uses the XEX basename.
 The builder runs the repository's [atrcopy-rs](../crates/atrcopy-rs/README.md)
-with Cargo to add the compiled XEX to a copy of `atr/mydos.atr` as
-`PROGRAM.AR0`, matching standalone `actionc-run`. The publisher uses
-the same tool to recreate the disk from the archived XEX and compares
-every byte before release. Both steps need Cargo. The ZIP also carries
+with Cargo to add the compiled XEX to a copy of `atr/mydos.atr`. The
+default filename is `PROGRAM.AR0`, matching standalone `actionc-run`.
+
+For a disk with a startup program, set `startup` to its source path under
+`samples/`. Both source basenames must start with a letter and contain
+up to eight letters or digits before the extension. The builder compiles
+the helper with `-Os`. MyDOS runs it as `.AR0` before the main program
+as `.AR1`. For TN these files are [RAMDISK.AR0](../samples/tn/ramdisk.act)
+and [TN.AR1](../samples/tn/modern/TN.ACT).
+
+The ZIP includes the helper as `atr/toms-navigator/startup.xex` for TN.
+The publisher uses Cargo and the archived executables to reconstruct the
+disk and compare every byte before release. Only the main XEX and the ATR
+get individual download links for the demo. The ZIP also carries
 the [MyDOS notice](../atr/MYDOS-NOTICE.md) and [source archive](../atr/source/README.md).
 
 Mr. Robot uses `prepare = "mr-robot"`. The builder runs the

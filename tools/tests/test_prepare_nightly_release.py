@@ -147,6 +147,25 @@ class DemoManifestTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unknown demo disk"):
                 BUILDER["load_manifest"](manifest)
 
+    def test_startup_needs_a_disk_and_an_atari_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("app.act", "setup.act", "toolongname.act"):
+                (root / name).touch()
+            manifest = root / "demos.toml"
+            for startup, disk, error in (
+                ("setup.act", "", "needs a disk"),
+                ("missing.act", 'disk="mydos"', "source file"),
+                ("toolongname.act", 'disk="mydos"', "invalid MyDOS autorun name"),
+            ):
+                with self.subTest(startup=startup):
+                    manifest.write_text(
+                        f'[[demo]]\nname="App"\nsource="app.act"\nstartup="{startup}"\n{disk}\n',
+                        encoding="utf-8",
+                    )
+                    with self.assertRaisesRegex(ValueError, error):
+                        BUILDER["load_manifest"](manifest)
+
 
 class NightlyReleasePreparationTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -176,6 +195,10 @@ class NightlyReleasePreparationTests(unittest.TestCase):
             self.assertIn("mir6502", command)
             self.assertIn("standalone", command)
             path = command[command.index("-o") + 1]
+            if command[-1] == REPO_ROOT / "samples/tn/ramdisk.act":
+                self.assertIn("-Os", command)
+                path.write_bytes(bytes.fromhex("ff ff 00 31 00 31 60 e2 02 e3 02 00 31"))
+                return
             if path.name == "mr-robot.xex":
                 self.assertIn("-O3", command)
                 paths = [command[i + 1] for i, arg in enumerate(command) if arg == "--module-path"]
@@ -268,8 +291,23 @@ class NightlyReleasePreparationTests(unittest.TestCase):
             disk = archive.read("toms-navigator.atr")
             self.assertEqual(disk, (self.output_dir / "toms-navigator.atr").read_bytes())
             self.assertEqual(disk, (self.root / "demos/toms-navigator.atr").read_bytes())
-            self.assertIn(b"PROGRAM AR0", disk)
-            self.assertIn(archive.read("toms-navigator.xex"), disk)
+            extracted = self.root / "disk"
+            subprocess.run(
+                ["cargo", "run", "--quiet", "--offline", "--locked",
+                 "--manifest-path", "crates/atrcopy-rs/Cargo.toml", "--bin", "atrcopy-rs",
+                 "--", self.output_dir / "toms-navigator.atr", "extract", "--all",
+                 "--raw-only", "-o", extracted],
+                cwd=REPO_ROOT, check=True, stdout=subprocess.DEVNULL,
+            )
+            self.assertEqual(
+                {p.name for p in extracted.iterdir()},
+                {"DOS.SYS", "DUP.SYS", "RAMDISK.AR0", "TN.AR1"},
+            )
+            self.assertEqual(
+                (extracted / "RAMDISK.AR0").read_bytes(),
+                archive.read("atr/toms-navigator/startup.xex"),
+            )
+            self.assertEqual((extracted / "TN.AR1").read_bytes(), archive.read("toms-navigator.xex"))
             self.assertIn(b"toms-navigator.atr", archive.read("README.txt"))
             for name in ("atr/MYDOS-NOTICE.md", "atr/source/README.md", "atr/source/MYDOS453.ARC"):
                 self.assertEqual(archive.read(name), (REPO_ROOT / name).read_bytes())
@@ -336,6 +374,7 @@ class NightlyReleasePreparationTests(unittest.TestCase):
             members = {name: archive.read(name) for name in archive.namelist()}
         for name, replacement, error in (
             ("toms-navigator.atr", (REPO_ROOT / "atr/mydos.atr").read_bytes(), "does not match MyDOS"),
+            ("atr/toms-navigator/startup.xex", members["toms-navigator.xex"], "does not match MyDOS"),
             # A different valid XEX must fail even though both files are well formed.
             (
                 "toms-navigator.xex",

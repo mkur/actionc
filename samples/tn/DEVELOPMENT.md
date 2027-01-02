@@ -2,6 +2,27 @@
 
 [Running TN and using the keyboard](README.md) · [Main program](modern/TN.ACT) · [Debug version](modern/TNDBG.ACT)
 
+## RAM disk startup
+
+On the [bootable disk](README.md#build-from-source), MyDOS loads
+[RAMDISK.AR0](ramdisk.act) before TN. The helper uses the RAM disk driver
+in the [bundled MyDOS 4.53/3](../../atr/MYDOS-NOTICE.md). It checks the
+DOS signature, drive number and four XE bank selectors before touching
+extended memory. See `MDOS1.M65` and `MDOS2.M65` in the
+[MyDOS source archive](../../atr/source/README.md) for the driver.
+
+The helper runs at `$3000`, below the `$4000`–`$7FFF` bank window. It saves
+the first byte of every bank before testing that the four banks are distinct
+from one another and from main RAM. It restores those bytes and `PORTB`.
+Larger expansions still use just the four 16 KB banks configured by MyDOS.
+
+Sector 360 contains the volume table. A type of 2 and a capacity of 499
+sectors identify the expected disk, even when it is full. Otherwise the
+helper asks MyDOS to format `D8:` using CIO command 254. If the banks are
+missing or mirrored, the CIO channel is busy or formatting fails, it sets
+the live RAM drive number at `$070A` to `$FF`. TN then opens both panels
+on `D1:`. The boot disk itself stays unchanged.
+
 ## Source history
 
 The measurements below record earlier stages of the Action! port.

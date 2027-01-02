@@ -6,7 +6,7 @@ and copy them to the other.
 
 **[Download ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr)** · [Source code](modern/TN.ACT) · [Build and run](#build-from-source)
 
-![TN 1.25 showing the files on drive D1 on the left and an empty D8 on the right](../../docs/images/toms-navigator.png)
+![TN showing the boot disk on D1 and a RAM disk with 499 free sectors on D8](../../docs/images/toms-navigator.png)
 
 ## Start TN
 
@@ -15,21 +15,26 @@ and copy them to the other.
    use **Cold Start** after mounting the disk.
 3. MyDOS starts TN automatically. When the two panels appear, you’re ready.
 
-The disk includes MyDOS 4.53/3 and TN. The file named `PROGRAM.AR0`
-in the left panel is TN itself. MyDOS runs it each time you boot the disk.
+Choose **130XE (128 KB)** in your emulator to try the RAM disk. MyDOS 4.53/3
+runs [RAMDISK.AR0](ramdisk.act) first, then [TN.AR1](modern/TN.ACT).
+The left panel shows the boot disk on `D1:`. The right panel shows `D8:`
+with 499 free sectors on a fresh RAM disk. On a **64 KB XL**, both
+panels open on `D1:`.
+
+The RAM disk uses 64 KB of extended memory. Setup keeps an existing
+MyDOS volume of this size and formats the banks otherwise. **Copy anything
+you want to keep to a real disk or disk image before powering off.**
 
 **Already running MyDOS?** [Download the XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex)
 and save it as `TN.XEX` on your own disk. At the MyDOS menu, press **L**
-(Load Memory), type `TN.XEX` and press **Return**.
+(Load Memory), type `TN.XEX` and press **Return**. The XEX uses your
+existing drive setup. It skips RAM disk initialization.
 
 ## Try the two panels
 
 Press `=` to move down one file. Press **Tab** to switch panels, then
 **Tab** again. Your selection is still there. Press `-` to move back up.
 The top left of the screen shows the active drive.
-
-In the screenshot, `D8:` is a RAM disk with zero free sectors. **Avoid
-copying to that drive.** On a 64 KB XL this can crash TN.
 
 | Atari key | Action |
 |---|---|
@@ -45,35 +50,39 @@ copying to that drive.** On a 64 KB XL this can crash TN.
 
 ### Copy your first file
 
-Use a spare, writable disk in `D2:` with enough free space and no file
-of the same name. Start with no files marked. **Copy starts immediately**
-and can overwrite files.
+On a 130XE, use the empty `D8:` in the right panel. If both panels show
+`D1:`, mount a spare, writable disk in `D2:`. Press **Tab**, **2**, then
+**Tab** again to set the right panel to `D2:` and return to the left.
 
-1. From the left panel, press **Tab**, then **2**. Check that the right
-   panel now shows `D2:`.
-2. Press **Tab** to return to `D1:`. Use `=` to highlight `PROGRAM.AR0`
-   (or `TN.XEX` if you used your own disk).
-3. Press **C**. When the copy finishes, the file appears on both sides.
+1. In the left panel, press `=` until `TN.AR1` is highlighted.
+2. Check that the right panel shows a different drive with free space
+   and no file named `TN.AR1`. **Copy starts immediately.**
+3. Press **C**. You should see `TN.AR1` on both sides and fewer free
+   sectors on the right.
 
 ## Build from source
 
-Get the [actionc sources](https://github.com/mkur/actionc) with **Code → Download ZIP**
-and extract them. Install [actionc-run](../../docs/ACTIONC_RUN.md) and
-Atari800 or Altirra. With `actionc-run` on your path, run this command
-in the folder that contains `samples`.
+Download the [source tree](https://github.com/mkur/actionc) with **Code → Download ZIP**
+and extract it. With [actionc](../../README.md#download) on your path,
+run this command from the folder containing `samples` to build TN for
+your own MyDOS disk.
 
 ```sh
-actionc-run samples/tn/modern/TN.ACT
+actionc -o TN.XEX samples/tn/modern/TN.ACT
 ```
 
-The runner builds TN and boots a temporary MyDOS disk. To save the
-same kind of bootable disk as the nightly download, run
+To build the bootable disk with RAM disk setup, you also need Cargo
+from the Rust toolchain. Run these commands from the same directory.
 
 ```sh
-actionc-run --no-run --out-atr toms-navigator.atr samples/tn/modern/TN.ACT
+mkdir -p build/tn
+actionc -Os -o build/tn/RAMDISK.AR0 samples/tn/ramdisk.act
+actionc -o build/tn/TN.AR1 samples/tn/modern/TN.ACT
+cargo run --locked --manifest-path crates/atrcopy-rs/Cargo.toml --bin atrcopy-rs -- \
+  atr/mydos.atr add -o build/tn/toms-navigator.atr build/tn/RAMDISK.AR0 build/tn/TN.AR1
 ```
 
-To build just the executable, use `actionc -o TN.XEX samples/tn/modern/TN.ACT`.
+Mount `build/tn/toms-navigator.atr` as `D1:` and [boot it](#start-tn).
 
 The [MyDOS notice](../../atr/MYDOS-NOTICE.md) describes the disk and its
 [source archive](../../atr/source/README.md). Both are in the
