@@ -485,6 +485,9 @@ focused on behavior and report size changes separately.
 
 ## Migration decisions
 
+The [implementation plan](ATARI_CIO_LIBRARY_IMPLEMENTATION_PLAN.md)
+groups the source changes with their callers and verification steps.
+
 Use `BGet` as the sole block read. Remove `ReadBlock` and the three-way
 `ReadResult` when `BGet` adopts `BlockResult`. The only in-tree call to
 `ReadBlock` is in the [channel fixture](../../tools/vm-runtime-tests/fixtures/cio.act).
