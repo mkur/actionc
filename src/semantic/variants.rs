@@ -345,10 +345,13 @@ impl Analyzer {
             _ => (expression, None),
         };
         if let Some(variant) = self.variant_for_type(ty).cloned() {
-            let constructor = self
-                .variant_constructor_head(scope, head)
-                .filter(|(owner, _)| Some(*owner) == variant.identity.symbol)
-                .and_then(|(_, name)| {
+            let selected = match &head.kind {
+                ExprKind::ContextualMember(name) => Some(name.clone()),
+                _ => self.variant_constructor_head(scope, head)
+                    .filter(|(owner, _)| Some(*owner) == variant.identity.symbol)
+                    .map(|(_, name)| name),
+            };
+            let constructor = selected.and_then(|name| {
                     variant
                         .constructors
                         .iter()
@@ -357,8 +360,12 @@ impl Analyzer {
                 });
             let Some(constructor) = constructor else {
                 self.diagnostics.push(Diagnostic::new(
-                    expression.span,
-                    "variant pattern must name a constructor of the exact selector type",
+                    head.span,
+                    match &head.kind {
+                        ExprKind::ContextualMember(name) =>
+                            format!("unknown constructor `.{name}` for {}", variant.identity.name),
+                        _ => "variant pattern must name a constructor of the exact selector type".into(),
+                    },
                 ));
                 return Pattern::Wild;
             };
@@ -391,7 +398,7 @@ impl Analyzer {
         // arbitrary source computations. Bare names are always fresh binders.
         fn literal(expr: &Expr) -> bool {
             match &expr.kind {
-                ExprKind::Number(_) | ExprKind::Char(_) | ExprKind::Field { .. } => true,
+                ExprKind::Number(_) | ExprKind::Char(_) | ExprKind::Field { .. } | ExprKind::ContextualMember(_) => true,
                 ExprKind::Unary {
                     op: UnaryOp::Neg | UnaryOp::Plus,
                     expr,

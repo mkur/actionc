@@ -186,7 +186,7 @@ impl Analyzer {
         selector_type: &ValueType,
         scalar: ScalarType,
     ) -> Option<i64> {
-        let value = self.lower_expr(scope, expr);
+        let value = self.lower_expr_for_expected_type(scope, expr, Some(selector_type));
         if selector_type.as_enum().is_some() || value.ty.as_enum().is_some() {
             if &value.ty != selector_type {
                 self.diagnostics.push(Diagnostic::new(

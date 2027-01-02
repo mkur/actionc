@@ -170,3 +170,47 @@ fn dotted_values_require_precise_context_at_every_level() {
         assert!(errors.contains(needle), "{errors}");
     }
 }
+
+#[atari_test::case]
+fn dotted_patterns_keep_binders_guards_and_enum_coverage() {
+    let source = MEMBERS
+        .replace(
+            "  Outcome result",
+            "  TYPE Counter=[BYTE field]\n  Counter When\n  Outcome result",
+        )
+        .replace(
+            "  Take(.OK(.SOME(.Running)))",
+            "  CASE current OF
+    WHEN .Idle, Mode.Running THEN When.field=1
+    ELSE When.field=0
+  ESAC
+  CASE Read() OF
+    WHEN .OK(.SOME(.Idle)) THEN When.field=2
+    WHEN .OK(.SOME(n)) IF When.field>0 THEN current=n
+    WHEN .OK(.NONE) THEN When.field=3
+    WHEN .OK(item) THEN
+      CASE item OF WHEN .SOME(x) THEN current=x WHEN .NONE THEN When.field=4 ESAC
+    WHEN .ERROR(_) THEN When.field=5
+  ESAC
+  LET output=CASE saved OF
+    WHEN .OK(.NONE) THEN 1
+    WHEN .OK(_) THEN 2
+    WHEN .ERROR(code) THEN code
+  ESAC",
+        );
+    check(&source, "").unwrap();
+    for (from, to, needle) in [
+        ("Mode.Running", "Mode.Idle", "duplicate"),
+        ("Mode.Running", "State.Running", "exact selector enum"),
+        (".OK(.NONE) THEN", ".OK(.NNOE) THEN", "NNOE"),
+        (
+            "WHEN .OK(item) THEN",
+            "WHEN .OK(item) THEN item=.NONE",
+            "immutable",
+        ),
+        ("WHEN .OK(_) THEN 2", "", "non-exhaustive"),
+    ] {
+        let errors = check(&source.replace(from, to), "").unwrap_err();
+        assert!(errors.contains(needle), "{errors}");
+    }
+}
