@@ -218,6 +218,7 @@ impl Analyzer {
                     | ExprKind::CString(_)
                     | ExprKind::InitializerList(_)
             ) || matches!(&arg.kind, ExprKind::Unary {op: UnaryOp::Plus | UnaryOp::Neg,expr} if matches!(expr.kind,ExprKind::Number(_)))
+                || arg.contextual_member().is_some()
                 || self.is_builtin_null(scope, arg)
                 || formal.storage == VarStorage::Array
             {

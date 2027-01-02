@@ -2279,8 +2279,13 @@ impl Analyzer {
         if expected.is_error() {
             return;
         }
+        let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
+        self.validate_typed_assignment(scope, expected, value_expr, &value);
+    }
+
+    fn validate_typed_assignment(&mut self, scope: ScopeId, expected: &ValueType, value_expr: &Expr, value: &subject::SemExpr) {
+        if value.ty.is_error() { return; }
         if expected.is_record() {
-            let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
             if matches!(value_expr.kind, ExprKind::Check { .. })
                 || matches!(value.kind, subject::SemExprKind::VariantConstructor { .. })
                 || (self.options.algebraic_types.aggregate_calls && matches!(value.kind, subject::SemExprKind::Call { .. })) {
@@ -2305,11 +2310,7 @@ impl Analyzer {
             return;
         }
 
-        let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
         let actual = &value.ty;
-        if actual.is_error() {
-            return;
-        }
         if expected.as_callable_pointer().is_some_and(CallableType::has_aggregate_boundary) {
             if expected != actual {
                 self.diagnostics.push(Diagnostic::new(value.span, "aggregate callable assignment requires the exact nominal signature; raw addresses have no declared aggregate ABI"));
@@ -2623,7 +2624,7 @@ impl Analyzer {
     }
 
     fn classify_subject(&mut self, scope: ScopeId, expr: &Expr) -> subject::SemSubject {
-        self.classify_subject_in_context(scope, expr, false)
+        self.classify_subject_in_context(scope, expr, false, None)
     }
 
     fn classify_subject_in_context(
@@ -2631,7 +2632,21 @@ impl Analyzer {
         scope: ScopeId,
         expr: &Expr,
         condition: bool,
+        expected: Option<&ValueType>,
     ) -> subject::SemSubject {
+        if let Some((name, args, head)) = expr.contextual_member() {
+            if let Some(ty) = expected {
+                if let Some(owner) = self.variant_for_type(ty).and_then(|v| v.identity.symbol) {
+                    return self.variant_constructor_subject(scope, owner, name, args, expr.span);
+                }
+                if let Some(identity) = ty.as_enum().filter(|_| !ty.pointer && args.is_none()) {
+                    return self.resolved_enum_member(scope, identity.clone(), name, expr.span);
+                }
+            }
+            self.diagnostics.push(Diagnostic::new(head, format!(
+                "member `.{name}` requires a concrete variant or enum type; annotate the value or qualify the member")));
+            return self.subject_error(expr.span);
+        }
         if let ExprKind::Call { callee, args } = &expr.kind {
             if let Some(op) = self.trig_intrinsic(scope, callee) {
                 return self.classify_trig(scope, op, args, expr.span);
@@ -2645,6 +2660,7 @@ impl Analyzer {
             }
         }
         let subject = match &expr.kind {
+            ExprKind::ContextualMember(_) => unreachable!("handled with its expected type"),
             ExprKind::Check { .. } => self.analyze_check(scope, expr, false),
             ExprKind::Selection(selection) => self.classify_selection(scope, selection, expr.span),
             ExprKind::Prepared { .. } => { self.diagnostics.push(Diagnostic::new(expr.span, "compiler-only prepared expression is not source syntax")); self.subject_error(expr.span) }
@@ -3714,7 +3730,7 @@ impl Analyzer {
         span: Span,
         condition: bool,
     ) -> subject::SemExpr {
-        match self.classify_subject_in_context(scope, expr, condition) {
+        match self.classify_subject_in_context(scope, expr, condition, None) {
             subject::SemSubject::Expr(expr) => expr,
             subject::SemSubject::Place(place) => self.place_value(place, expr.span, None),
             subject::SemSubject::Define(_) => subject::SemExpr {
@@ -3775,6 +3791,9 @@ impl Analyzer {
         span: Span,
         expected: Option<&ValueType>,
     ) -> subject::SemExpr {
+        if expr.contextual_member().is_some() {
+            return self.lower_expr_for_expected_type(scope, expr, expected);
+        }
         if self.options.generic_parameters && expected.and_then(ValueType::as_callable_pointer).is_some()
             && let Some(callback) = self.named_callback(scope, expr)
         {
@@ -4031,7 +4050,7 @@ impl Analyzer {
             self.record_sem_expr(&value);
             return value;
         }
-        let mut subject = self.classify_subject_in_context(scope, expr, condition);
+        let mut subject = self.classify_subject_in_context(scope, expr, condition, expected);
         if let subject::SemSubject::Callable(callable) = &subject
             && expected.and_then(ValueType::as_callable_pointer)
                 .is_some_and(|s| s.has_aggregate_boundary() || callable.ty.has_aggregate_boundary())

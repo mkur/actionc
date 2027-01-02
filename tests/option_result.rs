@@ -140,7 +140,9 @@ fn aggregate_call_diagnostics_are_reported_before_lowering() {
     );
     assert_eq!(checked_bodies(&generic).unwrap(), 2);
     reject(&generic.replace("Widen::<BYTE>", "Widen"), "specialization");
-    reject(&score_client(".OK(1)"), "expected");
+    checked_bodies(&score_client(".OK(1)")).unwrap();
+    reject(&score_client(".MISSING(1)"), "unknown constructor");
+    reject(&score_client("R.Map(.OK(1),Points)"), "cannot infer E");
 }
 
 #[atari_test::case]

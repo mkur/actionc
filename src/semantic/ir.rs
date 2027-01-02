@@ -4021,6 +4021,7 @@ impl<'a> IrBuilder<'a> {
             ExprKind::String(value) => SemExprKind::Literal(SemLiteral::String(value.clone())),
             ExprKind::CString(value) => SemExprKind::Literal(SemLiteral::CString(value.clone())),
             ExprKind::Char(value) => SemExprKind::Literal(SemLiteral::Char(*value)),
+            ExprKind::ContextualMember(_) => unreachable!("member requires a checked enum value or variant destination"),
             ExprKind::TypeRef(_) => SemExprKind::Raw(expr.text.clone()),
             ExprKind::RoutineInstance { .. } => {
                 let symbol = self.direct_symbol_ref_for_expr(scope, expr)
@@ -4916,7 +4917,7 @@ impl<'a> IrBuilder<'a> {
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
             | ExprKind::CurrentLocation
-            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)

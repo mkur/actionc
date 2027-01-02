@@ -359,7 +359,7 @@ TypeBase::NativeReal | TypeBase::Named(_) | TypeBase::Applied { .. } => None,
             ExprKind::Missing
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
-            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_) => None,
+            | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_) => None,
         }
     }
 

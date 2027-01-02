@@ -3476,6 +3476,13 @@ impl<'a> ExprParser<'a> {
             TokenKind::String(value) => ExprKind::String(value.clone()),
             TokenKind::CString(value) => ExprKind::CString(value.clone()),
             TokenKind::Char(value) => ExprKind::Char(*value),
+            TokenKind::Dot => {
+                let Some(Token { kind: TokenKind::Ident(name), .. }) = self.bump() else {
+                    self.diagnostics.push(Diagnostic::new(token.span, "expected a member name after ."));
+                    return None;
+                };
+                ExprKind::ContextualMember(name.clone())
+            }
             TokenKind::Ident(name) => {
                 if let Some(end) = generics::routine_head_end(self.tokens, start) {
                     let mut head = self.tokens[start..end].to_vec();
@@ -3753,7 +3760,7 @@ fn normalize_expr_spans(expr: &mut Expr, fallback: Span) {
         | ExprKind::Raw
         | ExprKind::InitializerList(_)
         | ExprKind::CurrentLocation
-        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
+        | ExprKind::ContextualMember(_) | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)

@@ -754,8 +754,23 @@ pub struct Expr {
     pub span: Span,
 }
 
+impl Expr {
+    /// Only a leading dot depends on the surrounding expected type.
+    pub(crate) fn contextual_member(&self) -> Option<(&str, Option<&[Expr]>, Span)> {
+        let (head, args) = match &self.kind {
+            ExprKind::Call { callee, args } => (callee.as_ref(), Some(args.as_slice())),
+            _ => (self, None),
+        };
+        match &head.kind {
+            ExprKind::ContextualMember(name) => Some((name, args, head.span)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    ContextualMember(String),
     Check { expr: Box<Expr>, operator: Span },
     Selection(Box<SelectionExpr>),
     /// Compiler-only classic projection: ordered runtime preparation belonging

@@ -134,3 +134,39 @@ fn expanding_alias_cycles_are_diagnosed_even_when_unused() {
         );
     }
 }
+
+const MEMBERS: &str = "MODULE App
+TYPE Mode=ENUM [Idle Running]
+TYPE State=ENUM [Running Idle]
+TYPE Option<T>=VARIANT [NONE SOME [T value]]
+TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E reason]]
+TYPE Checked<T>=Result<T,BYTE>
+TYPE Outcome=Checked<Option<Mode>>
+Mode current
+State other
+Outcome FUNC Read() RETURN(.OK(.SOME(.Idle)))
+PROC Take(Outcome outcome) RETURN
+PROC Main()
+  Outcome result
+  current=.Idle other=.Idle
+  LET Outcome saved=.OK(.NONE)
+  result=.ERROR(8)
+  Take(.OK(.SOME(.Running)))
+  IF current=Mode.Running THEN Error(6) FI
+RETURN ENDMODULE";
+
+#[atari_test::case]
+fn dotted_values_require_precise_context_at_every_level() {
+    check(MEMBERS, "").unwrap();
+    for (from, to, needle) in [
+        ("LET Outcome saved", "LET saved", "annotate"),
+        (".SOME(.Running)", ".SOME(.Bad)", "Bad"),
+        (".SOME(.Running)", ".SOME(State.Idle)", "exact enum"),
+        (".SOME(.Running)", ".SOME()", "payload"),
+        (".ERROR(8)", ".ERROR(.Idle)", "concrete"),
+        ("current=.Idle", "current=.Idle()", "concrete"),
+    ] {
+        let errors = check(&MEMBERS.replace(from, to), "").unwrap_err();
+        assert!(errors.contains(needle), "{errors}");
+    }
+}

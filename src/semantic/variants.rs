@@ -638,8 +638,9 @@ impl Analyzer {
         let mut values = Vec::new();
         for (arg, field) in args.unwrap_or(&[]).iter().zip(&constructor.fields) {
             let expected = self.fields[field.0].ty.clone();
-            self.validate_assignment_value_type(scope, &expected, arg);
-            values.push(self.lower_expr_for_expected_type(scope, arg, Some(&expected)));
+            let value = self.lower_expr_for_expected_type(scope, arg, Some(&expected));
+            self.validate_typed_assignment(scope, &expected, arg, &value);
+            values.push(value);
         }
         self.variants
             .expressions

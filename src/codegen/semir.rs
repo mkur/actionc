@@ -2139,6 +2139,7 @@ fn expr_text(kind: &ExprKind) -> String {
                 .join(" ")
         ),
         ExprKind::CurrentLocation => "*".to_string(),
+        ExprKind::ContextualMember(_) => unreachable!("member resolved in semantic analysis"),
         ExprKind::RoutineInstance { .. } => unreachable!("routine instances resolve before projection"),
         ExprKind::TypeRef(ty) => type_ref_text(ty),
         ExprKind::Number(NumberLiteral { text, .. }) => text.clone(),
