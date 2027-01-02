@@ -5511,9 +5511,8 @@ impl<'a> IrBuilder<'a> {
     fn resolved_type_ref(&self, scope: ScopeId, ty: &TypeRef) -> ValueType {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
             let Some(definition) = self.qualified_symbol_ref(scope, definition, Span::new(0, 0)) else { return ValueType::error(); };
-            let Some(owner) = self.model.generics.resolved_instance(&self.model.symbols, scope, definition.id, arguments, |arg| self.resolved_type_ref(scope, arg)) else { return ValueType::error(); };
-            let mut value = ValueType::aggregate(self.model.symbols.symbols[owner.0].aggregate_identity(owner));
-            value.pointer = ty.pointer;
+            let Some(mut value) = self.model.generics.resolved_application(&self.model.symbols, scope, definition.id, arguments, |arg| self.resolved_type_ref(scope, arg)) else { return ValueType::error(); };
+            value.pointer |= ty.pointer;
             return value;
         }
         if let TypeBase::Named(name) = &ty.base

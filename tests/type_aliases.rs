@@ -75,3 +75,62 @@ fn alias_cycles_and_distinct_nominal_types_fail() {
         assert!(errors.contains(needle), "{errors}");
     }
 }
+
+#[atari_test::case]
+fn generic_aliases_expand_in_the_defining_scope_and_infer_at_the_call() {
+    let lib = "MODULE Lib
+PUBLIC TYPE Pair<A,B>=[A first B second]
+PUBLIC TYPE Swapped<X,Y>=Pair<Y,X>
+PUBLIC TYPE Stack<T,CONST BYTE N>=[T ARRAY items(N)]
+PUBLIC TYPE ByteStack<CONST BYTE N>=Stack<BYTE,N>
+ENDMODULE";
+    let app = "MODULE App USE Lib AS L
+TYPE Pair=[BYTE item]
+TYPE Id<T>=T
+TYPE Small=Id<Id<BYTE>>
+TYPE Local<T>=L.Swapped<BYTE,T>
+TYPE DataStack=L.ByteStack<16>
+T FUNC Head<T>(Local<T> p) RETURN(p.first)
+BYTE FUNC Count<CONST BYTE Size>(L.ByteStack<Size> s) RETURN(Size)
+PROC Main()
+  L.Pair<CARD,BYTE> p
+  Local<CARD> other
+  DataStack stack
+  L.Stack<Small,16> same
+  LET a=Head(p)
+  LET b=Head(other)
+  LET c=Count(stack)
+  LET d=Count(same)
+RETURN ENDMODULE";
+    let model = check(app, lib).unwrap();
+    assert_eq!(model.generics.instances.len(), 2);
+    assert_eq!(model.generics.checked_bodies, 2);
+    for arg in ["BYTE", "256", "1,2"] {
+        assert!(
+            check(
+                &app.replace("ByteStack<16>", &format!("ByteStack<{arg}>")),
+                lib
+            )
+            .is_err()
+        );
+    }
+}
+
+#[atari_test::case]
+fn expanding_alias_cycles_are_diagnosed_even_when_unused() {
+    for decl in [
+        "TYPE Loop<T>=Loop<T>",
+        "TYPE Box<T>=[T n] TYPE Loop<T>=Loop<Box<T>>",
+        "TYPE Loop<T>=B<T> TYPE B<T>=Loop<T>",
+    ] {
+        let error = check(
+            &format!("MODULE App {decl} PROC Main() RETURN ENDMODULE"),
+            "",
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("type alias") && error.contains("Loop"),
+            "{error}"
+        );
+    }
+}

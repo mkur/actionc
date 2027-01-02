@@ -5808,7 +5808,10 @@ impl Analyzer {
 
     fn validate_type_ref(&mut self, scope: ScopeId, ty: &TypeRef, span: Span) {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
-            self.instantiate_generic(scope, definition, arguments, span);
+            let resolved = self.instantiate_generic(scope, definition, arguments, span);
+            if resolved.pointer && ty.pointer {
+                self.diagnostics.push(Diagnostic::new(span, "a POINTER-qualified alias cannot itself be a pointer"));
+            }
             return;
         }
         if let TypeBase::Callable(callable) = &ty.base {
@@ -5884,7 +5887,7 @@ impl Analyzer {
     fn value_type_from_type_ref(&self, scope: ScopeId, ty: &TypeRef) -> ValueType {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
             let mut value = self.generic_application_type(scope, definition, arguments);
-            value.pointer = ty.pointer;
+            value.pointer |= ty.pointer;
             return value;
         }
         if let TypeBase::Named(name) = &ty.base
