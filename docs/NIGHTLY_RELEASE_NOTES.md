@@ -21,8 +21,11 @@ The release provides separate archives for:
 - macOS Apple Silicon;
 - macOS Intel.
 
-Each package contains `actionc`, `actionc-run`, `actionc-emit`, build identity,
-documentation, and notices/source material for embedded third-party assets.
+Each package includes `actionc`, `actionc-run`, `actionc-emit` and the
+experimental WDC 65816 compiler, `actionc-65816`. Run `actionc-65816 --help`
+for examples.
+
+Packages also include build information, documentation and third-party notices.
 The package's `licenses/runtime-source` directory contains the exact GPL Action
 runtime sources embedded in the compiler. The separate Action! source archive
 contains corresponding source for the bundled cartridge. Use `SHA256SUMS` to

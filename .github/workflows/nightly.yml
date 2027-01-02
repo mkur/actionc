@@ -67,7 +67,7 @@ jobs:
         run: cargo test --locked --target ${{ matrix.target }}
 
       - name: Build public executables
-        run: cargo build --release --locked --target ${{ matrix.target }} --bin actionc --bin actionc-run --bin actionc-emit
+        run: cargo build --release --locked --target ${{ matrix.target }} --bin actionc --bin actionc-run --bin actionc-emit --bin actionc-65816
 
       - name: Smoke-test public executables
         if: matrix.all_modes == false

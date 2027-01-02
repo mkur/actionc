@@ -97,7 +97,7 @@ def expected_package_members(target: str) -> set[str]:
     relative = set(COMMON_PACKAGE_FILES)
     relative.update(
         f"{executable}{suffix}"
-        for executable in ("actionc", "actionc-run", "actionc-emit")
+        for executable in ("actionc", "actionc-run", "actionc-emit", "actionc-65816")
     )
     return {f"{root}/{name}" for name in relative}
 

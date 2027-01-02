@@ -14,6 +14,7 @@ import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PACKAGER = REPO_ROOT / "tools/package-nightly.py"
+EXECUTABLES = ("actionc", "actionc-run", "actionc-emit", "actionc-65816")
 ACTION_RUNTIME_SOURCE_FILES = {
     "BIGST.ACT",
     "CATCH.ACT",
@@ -67,7 +68,7 @@ class NightlyPackageTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def write_executables(self, suffix: str) -> None:
-        for name in ("actionc", "actionc-run", "actionc-emit"):
+        for name in EXECUTABLES:
             path = self.bin_dir / f"{name}{suffix}"
             path.write_bytes(f"fake {name}\n".encode())
 
@@ -123,10 +124,7 @@ class NightlyPackageTests(unittest.TestCase):
         with tarfile.open(archive, "r:gz") as package:
             files = {member.name: member for member in package if member.isfile()}
             expected = {f"{root}/{name}" for name in COMMON_FILES}
-            expected.update(
-                f"{root}/{name}"
-                for name in ("actionc", "actionc-run", "actionc-emit")
-            )
+            expected.update(f"{root}/{name}" for name in EXECUTABLES)
             self.assertEqual(set(files), expected)
             self.assertEqual(stat.S_IMODE(files[f"{root}/actionc"].mode), 0o755)
             self.assertEqual(stat.S_IMODE(files[f"{root}/README.md"].mode), 0o644)
@@ -168,9 +166,7 @@ class NightlyPackageTests(unittest.TestCase):
         with zipfile.ZipFile(archive) as package:
             files = set(package.namelist())
             expected = {f"{root}/{name}" for name in COMMON_FILES}
-            expected.update(
-                f"{root}/{name}.exe" for name in ("actionc", "actionc-run", "actionc-emit")
-            )
+            expected.update(f"{root}/{name}.exe" for name in EXECUTABLES)
             self.assertEqual(files, expected)
             mode = package.getinfo(f"{root}/actionc.exe").external_attr >> 16
             self.assertEqual(stat.S_IMODE(mode), 0o755)

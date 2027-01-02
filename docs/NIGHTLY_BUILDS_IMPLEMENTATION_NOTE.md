@@ -93,7 +93,7 @@ The repository pins a stable Rust version in `rust-toolchain.toml`. Toolchain
 updates are deliberate changes tested by regular CI before they affect the
 nightly channel.
 
-The three public executables support `--version` and `-V`. The version output
+All packaged executables support `--version` and `-V`. The version output
 contains:
 
 - Cargo package version;
@@ -122,7 +122,8 @@ actionc-nightly-x86_64-apple-darwin.tar.gz
 
 Every compiler archive has one root directory and contains:
 
-- `actionc`, `actionc-run`, and `actionc-emit` with the host executable suffix;
+- `actionc`, `actionc-run`, `actionc-emit` and the experimental `actionc-65816`
+  with the host executable suffix;
 - `README.md`, `USAGE.md`, and `LICENSE`;
 - `docs/ACTIONC_RUN.md`;
 - `BUILD-INFO.txt`;

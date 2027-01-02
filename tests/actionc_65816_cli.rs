@@ -35,6 +35,24 @@ impl Drop for Directory {
 }
 
 #[test]
+fn native_cli_help_lists_the_experimental_output_modes() {
+    let binary = env!("CARGO_BIN_EXE_actionc-65816");
+    let output = Command::new(binary).arg("--help").output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output, Command::new(binary).arg("-h").output().unwrap());
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.lines().all(|line| line.len() <= 80));
+    for term in [
+        "(experimental)",
+        "--layout",
+        "--o65-options",
+        "--emit-interfaces",
+    ] {
+        assert!(help.contains(term), "missing {term} in {help}");
+    }
+}
+
+#[test]
 fn native_cli_stack_checks_default_on_and_explicit_off() {
     let dir = Directory::new(
         "CARD result CARD FUNC Work(CARD n) RETURN(n+1) PROC Main() result=Work(41) RETURN",

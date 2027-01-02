@@ -22,6 +22,9 @@ Install the developer output tool separately when needed:
 cargo install --path . --bin actionc-emit
 ```
 
+For experimental WDC 65816 builds, use the separate `actionc-65816` compiler.
+Run `actionc-65816 --help` for native image and relocatable object options.
+
 ## Build Modes
 
 For native MC68000 output, select `--target motorola-68000` instead of an Atari

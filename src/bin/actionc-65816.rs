@@ -31,9 +31,11 @@ fn run() -> Result<(), String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                println!(
-                    "usage: actionc-65816 --layout <layout.json> [-o <image.a816.json>] [--no-opt] [--entry <name>] [--module-path <dir>] <source.act>\n       actionc-65816 --format o65-experimental --o65-options <options.json> [-o <program.o65>] [--o65-report <host.json>] [--no-opt] [--entry <name>] <source.act>\n       actionc-65816 --emit-interfaces [--entry <name>] <source.act>\n\nEmits a freestanding action65816.native.v2 scalar image. The platform supplies\nABI entry state, stack/direct-page domains and a raw stack-overflow adapter.\nLayout specifies code_origin, data_origin, stack_overflow, nmi_extra_stack and imports."
-                );
+                print_help();
+                return Ok(());
+            }
+            "--version" | "-V" => {
+                println!("{}", actionc::build_info::version_line("actionc-65816"));
                 return Ok(());
             }
             "--format" => {
@@ -134,4 +136,41 @@ fn run() -> Result<(), String> {
         program.image.routines.len()
     );
     Ok(())
+}
+
+fn print_help() {
+    println!(
+        "Usage: actionc-65816 [options] <file.act>
+
+Compile Action! for the WDC 65816 in native mode (experimental).
+
+Examples
+  actionc-65816 --layout layout.json main.act
+  actionc-65816 --format o65-experimental --o65-options options.json main.act
+  actionc-65816 --emit-interfaces main.act
+
+Output
+  --format <name>           json (default) or o65-experimental.
+  -o <file>                 Set the output path. By default, write .a816.json
+                            or .o65 beside the source file.
+  --emit-interfaces         Print external routine interfaces as JSON to stdout.
+                            Omit layout, output and o65 options.
+
+Native image (JSON)
+  --layout <file>           Required. Supply code_origin, data_origin,
+                            stack_overflow, nmi_extra_stack and imports.
+  The platform provides the action65816.native.v2 entry state, stack,
+  direct page and stack overflow handler.
+
+Relocatable object (o65-experimental)
+  --o65-options <file>      Required. Read object settings from JSON.
+  --o65-report <file>       Also write a JSON report.
+
+Options
+  --entry <name>            Select the entry routine.
+  --module-path <dir>       Add a module search directory. Repeat as needed.
+  --no-opt                  Disable NIR optimization.
+  -h, --help                Show this help.
+  -V, --version             Show the compiler version."
+    );
 }

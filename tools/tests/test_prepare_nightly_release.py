@@ -103,7 +103,7 @@ class NightlyReleasePreparationTests(unittest.TestCase):
             suffix = ".exe" if target.endswith("windows-msvc") else ""
             bin_dir = self.root / f"bin-{target}"
             bin_dir.mkdir(exist_ok=True)
-            for executable in ("actionc", "actionc-run", "actionc-emit"):
+            for executable in ("actionc", "actionc-run", "actionc-emit", "actionc-65816"):
                 (bin_dir / f"{executable}{suffix}").write_bytes(
                     f"fake {target} {executable}\n".encode()
                 )

@@ -22,7 +22,7 @@ TARGET_ARCHIVES = {
     "aarch64-apple-darwin": "tar.gz",
     "x86_64-apple-darwin": "tar.gz",
 }
-EXECUTABLES = ("actionc", "actionc-run", "actionc-emit")
+EXECUTABLES = ("actionc", "actionc-run", "actionc-emit", "actionc-65816")
 ARCHIVE_EXECUTABLE_NAMES = frozenset(
     (*EXECUTABLES, *(f"{executable}.exe" for executable in EXECUTABLES))
 )

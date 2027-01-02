@@ -49,6 +49,7 @@ fn print_compile() {
 
 Compile Action! for Atari 8-bit, Motorola 68000 or Amiga.
 The default build uses Atari MIR6502 (-O2) and the standalone runtime.
+For experimental WDC 65816 builds, see actionc-65816 --help.
 
 Examples
   actionc hello.act
