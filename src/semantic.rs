@@ -4315,25 +4315,7 @@ impl Analyzer {
             return;
         }
 
-        for (index, arg) in args.iter().enumerate() {
-            let Some(expected) = signature.params.get(index).or(signature.variadic.as_ref()) else {
-                continue;
-            };
-            let actual = self.lower_expr_for_expected_type(scope, arg, Some(expected));
-            if !actual.ty.is_error()
-                && !self.type_can_pass_arg_expr(scope, expected, arg, &actual.ty)
-            {
-                self.diagnostics.push(Diagnostic::new(
-                    diagnostic_span(arg.span, span),
-                    format!(
-                        "`{name}` argument {} expects {:?}, got {:?}",
-                        index + 1,
-                        expected,
-                        actual.ty
-                    ),
-                ));
-            }
-        }
+        self.validate_argument_types(scope, name, &signature.params, signature.variadic.as_ref(), args, span);
     }
 
     fn validate_signature_args(
@@ -4367,11 +4349,27 @@ impl Analyzer {
             return;
         }
 
+        self.validate_argument_types(scope, name, &signature.params, signature.variadic.as_ref(), args, span);
+    }
+
+    fn validate_argument_types(
+        &mut self,
+        scope: ScopeId,
+        name: &str,
+        params: &[ValueType],
+        variadic: Option<&ValueType>,
+        args: &[Expr],
+        span: Span,
+    ) {
         for (index, arg) in args.iter().enumerate() {
-            let Some(expected) = signature.params.get(index).or(signature.variadic.as_ref()) else {
+            let Some(expected) = params.get(index).or(variadic) else {
                 continue;
             };
-            let actual = self.lower_expr_for_expected_type(scope, arg, Some(expected));
+            let actual = if self.options.generic_parameters && expected.as_callable_pointer().is_some() {
+                self.expect_argument_expr(scope, arg, arg.span, Some(expected))
+            } else {
+                self.lower_expr_for_expected_type(scope, arg, Some(expected))
+            };
             if !actual.ty.is_error()
                 && !self.type_can_pass_arg_expr(scope, expected, arg, &actual.ty)
             {

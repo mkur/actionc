@@ -141,8 +141,24 @@ fn aggregate_call_diagnostics_are_reported_before_lowering() {
     assert_eq!(checked_bodies(&generic).unwrap(), 2);
     reject(&generic.replace("Widen::<BYTE>", "Widen"), "specialization");
     checked_bodies(&score_client(".OK(1)")).unwrap();
+    reject(&score_client(".OK(Points)"), "expected a value for the payload");
     reject(&score_client(".MISSING(1)"), "unknown constructor");
     reject(&score_client("R.Map(.OK(1),Points)"), "cannot infer E");
+}
+
+#[atari_test::case]
+fn ordinary_calls_check_bare_and_specialized_callback_signatures() {
+    let source = "MODULE TEST
+T FUNC Id<T>(T n) RETURN(n)
+CARD FUNC Wrong(CARD n) RETURN(n)
+PROC Apply(BYTE FUNC POINTER f(BYTE x))
+  LET a=f(1)
+RETURN
+PROC Main() Apply(Id::<BYTE>) RETURN ENDMODULE";
+    assert_eq!(checked_bodies(source).unwrap(), 1);
+    for other in ["Wrong", "@Wrong", "Id::<CARD>"] {
+        reject(&source.replace("Id::<BYTE>", other), "argument 1 expects");
+    }
 }
 
 #[atari_test::case]

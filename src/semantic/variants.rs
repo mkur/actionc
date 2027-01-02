@@ -645,7 +645,14 @@ impl Analyzer {
         let mut values = Vec::new();
         for (arg, field) in args.unwrap_or(&[]).iter().zip(&constructor.fields) {
             let expected = self.fields[field.0].ty.clone();
+            let before = self.diagnostics.len();
             let value = self.lower_expr_for_expected_type(scope, arg, Some(&expected));
+            if value.ty.is_error() && self.diagnostics.len() == before {
+                self.diagnostics.push(Diagnostic::new(
+                    arg.span,
+                    format!("expected a value for the payload of `{name}`"),
+                ));
+            }
             self.validate_typed_assignment(scope, &expected, arg, &value);
             values.push(value);
         }
