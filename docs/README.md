@@ -504,6 +504,8 @@ crowding the active reference set.
   - [MIR6502 implementation plan](Action_2027/TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
   - [Standalone CIO and Koala measurements](Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md)
   - [Faster checked results on Atari MIR6502](Action_2027/TYPED_RESULT_OPTIMIZATION_DESIGN.md) - proposed inlining and result elimination
+- [Checked Atari CIO](Action_2027/ATARI_CIO_LIBRARY_DESIGN.md) - adopted
+  design for a byte-sized `IOError`, local handling, block reads and cleanup.
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
   unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,
