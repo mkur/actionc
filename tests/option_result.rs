@@ -54,6 +54,20 @@ fn option_callbacks_and_checked_operands_are_typed() {
 }
 
 #[atari_test::case]
+fn result_alias_and_type_only_module_share_one_specialization() {
+    let source = "MODULE CLIENT
+USE RESULTS AS R
+USE RESULTS.TYPES AS RT
+PROC Main()
+  LET RT.Result<BYTE,CARD> a=.OK(7)
+  LET R.Result<BYTE,CARD> b=.ERROR(300)
+  LET first=R.IsOk(a)
+  LET second=R.IsOk(b)
+RETURN ENDMODULE";
+    assert_eq!(checked_bodies(source).unwrap(), 1);
+}
+
+#[atari_test::case]
 fn result_errors_require_explicit_conversion() {
     let client = |expr: &str| {
         format!(

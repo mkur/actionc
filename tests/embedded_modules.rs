@@ -1393,7 +1393,7 @@ fn option_result_copied_compiler_builds_independent_and_combined_clients() {
     let original = Path::new(env!("CARGO_BIN_EXE_actionc"));
     let compiler = dir.path().join(original.file_name().unwrap());
     fs::copy(original, &compiler).unwrap();
-    let build = |uses: &str, body: &str| {
+    let build_mode = |mode: &str, uses: &str, body: &str| {
         dir.source(
             "main.act",
             &format!("MODULE CLIENT\nUSE SYS\n{uses}\nPROC Main()\n{body}\nRETURN\nENDMODULE"),
@@ -1402,7 +1402,7 @@ fn option_result_copied_compiler_builds_independent_and_combined_clients() {
             .current_dir(dir.path())
             .args([
                 "--mode",
-                "mir6502",
+                mode,
                 "--runtime",
                 "standalone",
                 "-o",
@@ -1420,8 +1420,24 @@ fn option_result_copied_compiler_builds_independent_and_combined_clients() {
         assert!(!image.is_empty());
         image
     };
+    let build = |uses, body| build_mode("mir6502", uses, body);
     let both = "USE OPTIONS AS O\nUSE RESULTS AS R";
     let baseline = build("", "SYS.PrintBE(1)");
+    assert_eq!(build("USE RESULTS.TYPES AS RT", "SYS.PrintBE(1)"), baseline);
+    build_mode(
+        "optimized",
+        "USE RESULTS.TYPES AS RT",
+        "LET RT.Status<BYTE> status=.OK
+        LET RT.Result<CARD,BYTE> item=.OK(512)
+        CASE status OF
+          WHEN .ERROR(e) THEN SYS.PrintBE(e)
+          WHEN .OK THEN
+            CASE item OF
+              WHEN .ERROR(e) THEN SYS.PrintBE(e)
+              WHEN .OK(n) THEN SYS.PrintCE(n)
+            ESAC
+        ESAC",
+    );
     assert_eq!(
         build(both, "SYS.PrintBE(1)"),
         baseline,
@@ -1449,6 +1465,8 @@ fn option_result_embedded_origins_precede_host_files() {
     let dir = TestDir::new();
     dir.source("options.act", "MODULE OPTIONS\nENDMODULE");
     dir.source("results.act", "MODULE RESULTS\nENDMODULE");
+    fs::create_dir(dir.path().join("results")).unwrap();
+    dir.source("results/types.act", "MODULE RESULTS.TYPES\nENDMODULE");
     let source = dir.source(
         "main.act",
         "MODULE CLIENT
@@ -1460,7 +1478,7 @@ fn option_result_embedded_origins_precede_host_files() {
         ENDMODULE",
     );
     let loaded = load_compilation(&source, &ModuleLoadOptions::default()).unwrap();
-    for name in ["OPTIONS", "RESULTS"] {
+    for name in ["OPTIONS", "RESULTS", "RESULTS.TYPES"] {
         assert!(
             loaded
                 .modules
