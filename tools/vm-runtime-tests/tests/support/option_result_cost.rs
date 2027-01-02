@@ -119,6 +119,16 @@ fn fixture(name: &str) -> String {
         .replace("\r\n", "\n")
 }
 
+fn specializations(source: &str) -> (usize, usize) {
+    let file = support::Source::new(source);
+    let loaded = load_compilation(&file.0, &ModuleLoadOptions::default()).unwrap();
+    let model = analyze_compilation_with_options(&loaded, SemanticOptions::modern()).unwrap();
+    (
+        model.generics.instances.len(),
+        model.generics.checked_bodies,
+    )
+}
+
 fn reuse(goal: OptimizationGoal) {
     let wide = fixture("reuse");
     let two = wide
@@ -131,10 +141,7 @@ fn reuse(goal: OptimizationGoal) {
         ("two widths", wide, 2, [2, 1]),
     ] {
         // This driver only instantiates Map. Count instances before inlining.
-        let file = support::Source::new(&source);
-        let loaded = load_compilation(&file.0, &ModuleLoadOptions::default()).unwrap();
-        let model = analyze_compilation_with_options(&loaded, SemanticOptions::modern()).unwrap();
-        assert_eq!(model.generics.checked_bodies, bodies);
+        assert_eq!(specializations(&source).1, bodies);
         run_pair(&source, goal, name, &[(7, [8, 8, 8], counts)]);
     }
 }
@@ -184,29 +191,41 @@ fn comparisons() {
 
 #[atari_test::case]
 fn score_and_reader_syntax() {
+    for name in ["score", "reader"] {
+        let baseline = specializations(&fixture(&format!("{name}-explicit")));
+        assert_eq!(
+            specializations(&fixture(&format!("{name}-modern"))),
+            baseline
+        );
+        eprintln!("{name}: types={} routine bodies={}", baseline.0, baseline.1);
+    }
     for goal in GOALS {
-        run_pair(
-            &fixture("score-explicit"),
-            goal,
-            "score-explicit",
-            &[
-                (7, [1, 188, 2], [1, 1]),
-                (0, [1, 0, 0], [1, 1]),
-                (10, [2, 0, 0], [1, 1]),
-                (42, [3, 42, 0], [1, 0]),
-            ],
-        );
-        run_pair(
-            &fixture("reader-explicit"),
-            goal,
-            "reader-explicit",
-            &[
-                (b'7', [1, 188, 2], [1, 1]),
-                (b'0', [1, 0, 0], [1, 1]),
-                (b'A', [2, 0, 0], [1, 1]),
-                (0, [3, 0, 0], [1, 0]),
-                (134, [4, 134, 0], [1, 0]),
-            ],
-        );
+        for suffix in ["explicit", "modern"] {
+            let score = format!("score-{suffix}");
+            let reader = format!("reader-{suffix}");
+            run_pair(
+                &fixture(&score),
+                goal,
+                &score,
+                &[
+                    (7, [1, 188, 2], [1, 1]),
+                    (0, [1, 0, 0], [1, 1]),
+                    (10, [2, 0, 0], [1, 1]),
+                    (42, [3, 42, 0], [1, 0]),
+                ],
+            );
+            run_pair(
+                &fixture(&reader),
+                goal,
+                &reader,
+                &[
+                    (b'7', [1, 188, 2], [1, 1]),
+                    (b'0', [1, 0, 0], [1, 1]),
+                    (b'A', [2, 0, 0], [1, 1]),
+                    (0, [3, 0, 0], [1, 0]),
+                    (134, [4, 134, 0], [1, 0]),
+                ],
+            );
+        }
     }
 }

@@ -59,7 +59,7 @@ arguments, including `O.Option<CARD>.NONE` and
 `R.Result<CARD,BYTE>.ERROR(8)`. Qualifying the constructors also avoids
 a collision between `ERROR` and the built-in `Error` routine.
 
-The proposed [contextual member syntax](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#contextual-member-syntax)
+The [contextual member syntax](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#contextual-member-syntax)
 uses a leading dot at each level in both `RETURN(.OK(.SOME(7)))` and
 `WHEN .OK(.SOME(n)) THEN`. The qualified forms remain valid.
 
@@ -120,11 +120,12 @@ callback or a fallback can still have effects.
 
 ## Calls and control flow
 
-Pass a named routine by address. For `src` of type `R.Result<BYTE,BYTE>`
-and `CARD FUNC Score(BYTE digit)`, `R.Map(src,@Score)` and
+In a typed callback position a routine name supplies its address. For
+`src` of type `R.Result<BYTE,BYTE>` and `CARD FUNC Score(BYTE digit)`,
+`src |> R.Map(Score)`, `R.Map(src,@Score)` and
 `R.Map::<BYTE,BYTE,CARD>(src,@Score)` request the same specialization.
-Another callback with that signature reuses it. A generic callback itself
-requires an explicit address such as `@Convert::<BYTE,CARD>`.
+Another callback with that signature reuses it. A generic callback
+requires explicit type arguments, as in `Convert::<BYTE,CARD>`.
 
 Arguments are evaluated once, left to right. The selected callback runs
 exactly once on the indicated branch and zero times on the other branch.
@@ -152,8 +153,10 @@ RETURN(next(x))
 
 The `?` inside `AndThen` returns from `AndThen` alone. A caller that wants
 early return must apply its own `?`. An exact `ON E(reason)` handler takes
-precedence over forwarding. `Option` continues to use `CASE`. When a
-routine owns a resource, save the outcome, perform cleanup, then decide
+precedence over forwarding. In an option-returning function,
+[checking an option](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#propagating-absence)
+yields the value or returns the function's own `.NONE` without a handler.
+When a routine owns a resource, save the outcome, perform cleanup, then decide
 whether to propagate it. [`FirstDigit`](../../samples/option-result/main.act)
 shows this pattern for an open CIO channel.
 

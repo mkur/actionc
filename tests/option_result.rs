@@ -141,9 +141,16 @@ fn aggregate_call_diagnostics_are_reported_before_lowering() {
     assert_eq!(checked_bodies(&generic).unwrap(), 2);
     reject(&generic.replace("Widen::<BYTE>", "Widen"), "specialization");
     checked_bodies(&score_client(".OK(1)")).unwrap();
-    reject(&score_client(".OK(Points)"), "expected a value for the payload");
+    reject(
+        &score_client(".OK(Points)"),
+        "expected a value for the payload",
+    );
     reject(&score_client(".MISSING(1)"), "unknown constructor");
     reject(&score_client("R.Map(.OK(1),Points)"), "cannot infer E");
+    assert_eq!(
+        checked_bodies(&score_client("R.Map::<BYTE,BYTE,CARD>(.OK(1),Points)")).unwrap(),
+        1
+    );
 }
 
 #[atari_test::case]

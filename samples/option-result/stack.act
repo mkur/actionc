@@ -4,7 +4,8 @@ USE OPTIONS AS O
 USE SYS
 
 TYPE Stack<T,CONST BYTE N>=[BYTE count T ARRAY items(N)]
-Stack<BYTE,2> digits
+TYPE ByteStack<CONST BYTE N>=Stack<BYTE,N>
+ByteStack<2> digits
 
 BYTE FUNC Push<T,CONST BYTE N>(Stack<T,N> POINTER s T item)
   IF s^.count=N THEN RETURN(0) FI
@@ -13,21 +14,22 @@ BYTE FUNC Push<T,CONST BYTE N>(Stack<T,N> POINTER s T item)
 RETURN(1)
 
 O.Option<T> FUNC Pop<T,CONST BYTE N>(Stack<T,N> POINTER s)
-  IF s^.count=0 THEN RETURN(O.Option<T>.NONE) FI
+  IF s^.count=0 THEN RETURN(.NONE) FI
   s^.count==-1
-RETURN(O.Option<T>.SOME(s^.items(s^.count)))
+RETURN(.SOME(s^.items(s^.count)))
 
 CARD FUNC Score(BYTE digit)
 RETURN(CARD(digit)*100)
 
 PROC Main()
+  USE ALL FROM O
   digits.count=0
   IF Push(@digits,0)=0 THEN RETURN FI
   IF Push(@digits,7)=0 THEN RETURN FI
   DO
-    CASE O.Map(Pop(@digits),@Score) OF
-      WHEN O.Option<CARD>.SOME(n) THEN SYS.PrintCE(n)
-      WHEN O.Option<CARD>.NONE THEN EXIT
+    CASE Pop(@digits) |> Map(Score) OF
+      WHEN .SOME(n) THEN SYS.PrintCE(n)
+      WHEN .NONE THEN EXIT
     ESAC
   OD
   SYS.PrintE("Empty stack")

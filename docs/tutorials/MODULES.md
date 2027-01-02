@@ -279,7 +279,20 @@ USE DEMO.COLOR AS PALETTE
 PALETTE.Advance()
 ```
 
-`USE ALL FROM` makes every public member available without a qualifier:
+To import just one public type or template in the module header, write
+`USE Result FROM RESULTS`. You can write `Result<CARD,BYTE>` directly.
+Other names, including `Map` and the bare constructor `OK`, stay out
+of scope. You may also import the same module as `USE RESULTS AS R`.
+Both spellings of the type refer to the same declaration.
+
+Inside a routine or `BEGIN` block, `USE ALL FROM R` opens that existing
+alias from the statement to the end of the scope. It loads no new module.
+The [score example](../../samples/option-result/score.act) opens `R`
+only where it calls `Map`. Opening both `RESULTS` and `OPTIONS` together
+would introduce two different routines named `Map`.
+
+In a module header, `USE ALL FROM` makes every public member available
+without a qualifier.
 
 ```action
 USE ALL FROM SYS

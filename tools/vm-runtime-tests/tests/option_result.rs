@@ -57,6 +57,34 @@ fn option_values_callbacks_and_eager_defaults() {
 }
 
 #[atari_test::case]
+fn transparent_aliases_share_the_same_own_storage() {
+    let source = support::Source::new(
+        "MODULE COUNTS
+        TYPE Stack<T,CONST BYTE N>=[T ARRAY items(N)]
+        TYPE ByteStack<CONST BYTE N>=Stack<BYTE,N>
+        TYPE Small=ByteStack<16>
+        BYTE a=$600,b=$601,c=$602,d=$603
+        PROC Done=$7F0()
+        BYTE FUNC Next<T>()
+          OWN BYTE count=[0]
+          count==+1
+        RETURN(count)
+        PROC Main()
+          a=Next::<Small>()
+          b=Next::<Stack<BYTE,16>>()
+          c=Next::<ByteStack<8>>()
+          d=Next::<ByteStack<16>>()
+          Done()
+        RETURN
+        ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 0, 4).0, [1, 2, 1, 3], "{goal:?}");
+    }
+}
+
+#[atari_test::case]
 fn shared_map_preserves_each_callback_and_its_effects() {
     let source = support::Source::new(
         "MODULE SHARED
@@ -237,10 +265,10 @@ fn load_sample(program: &CompiledProgram) -> CompilerVm {
     vm
 }
 
-#[atari_test::case]
-fn sample_stack_counts_zero_as_an_item() {
+fn check_sample(name: &str, expected: &[u8]) {
+    let path = Path::new("../../samples/option-result").join(name);
     for goal in GOALS {
-        let program = build(Path::new("../../samples/option-result/stack.act"), goal);
+        let program = build(&path, goal);
         let run = VmRunner::new(load_sample(&program)).run(RunRequest {
             stop_after_pc: Some(0x603),
             max_steps: 100_000,
@@ -249,9 +277,20 @@ fn sample_stack_counts_zero_as_an_item() {
         assert_eq!(run.stop_reason(), StopReason::PcReached { pc: 0x603 });
         assert_eq!(
             run.vm.bus().cio_channel0_output(),
-            b"700\x9b0\x9bEmpty stack\x9b"
+            expected,
+            "{name} {goal:?}"
         );
     }
+}
+
+#[atari_test::case]
+fn sample_stack_counts_zero_as_an_item() {
+    check_sample("stack.act", b"700\x9b0\x9bEmpty stack\x9b");
+}
+
+#[atari_test::case]
+fn sample_score_distinguishes_zero_absence_and_error() {
+    check_sample("score.act", b"700\x9b0\x9bNo digit\x9b42\x9b");
 }
 
 #[atari_test::case]

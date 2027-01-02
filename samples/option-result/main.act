@@ -2,23 +2,26 @@
 MODULE DIGITS
 USE OPTIONS AS O
 USE RESULTS AS R
+USE Result FROM RESULTS
 USE ATARI.CIO
 USE SYS
 
 CONST BYTE CHANNEL=2
+TYPE Checked<T>=Result<T,CIO.ReadError>
+TYPE DigitRead=Checked<O.Option<BYTE>>
 
 O.Option<BYTE> FUNC Digit(BYTE ch)
-  IF ch<'0 OR ch>'9 THEN RETURN(O.Option<BYTE>.NONE) FI
-RETURN(O.Option<BYTE>.SOME(ch-'0))
+  IF ch<'0 OR ch>'9 THEN RETURN(.NONE) FI
+RETURN(.SOME(ch-'0))
 
-R.Result<O.Option<BYTE>,CIO.ReadError> FUNC ReadDigit(CIO.Reader POINTER input)
+DigitRead FUNC ReadDigit(CIO.Reader POINTER input)
   LET ch=CIO.NextByte(input)?
-RETURN(R.Result<O.Option<BYTE>,CIO.ReadError>.OK(Digit(ch)))
+RETURN(.OK(Digit(ch)))
 
-R.Result<O.Option<BYTE>,CIO.ReadError> FUNC FirstDigit(STRING path)
+DigitRead FUNC FirstDigit(STRING path)
   CIO.Reader input
   ON BYTE(status)
-    RETURN(R.Result<O.Option<BYTE>,CIO.ReadError>.ERROR(CIO.ReadError.ERROR(status)))
+    RETURN(.ERROR(.ERROR(status)))
 
   CIO.Open(CHANNEL,path,CIO.READ_ONLY,0)?
   CIO.InitReader(@input,CHANNEL,NULL,0)
@@ -32,17 +35,17 @@ RETURN(outcome)
 PROC Main()
   ON CIO.ReadError(reason)
     CASE reason OF
-      WHEN CIO.ReadError.END_OF_FILE THEN
+      WHEN .END_OF_FILE THEN
         SYS.PrintE("Empty file")
         RETURN
-      WHEN CIO.ReadError.ERROR(status) THEN
+      WHEN .ERROR(status) THEN
         SYS.Print("CIO error ")
         SYS.PrintBE(status)
         RETURN
     ESAC
   CASE FirstDigit("D:DIGIT.TXT")? OF
-    WHEN O.Option<BYTE>.SOME(n) THEN SYS.PrintBE(n)
-    WHEN O.Option<BYTE>.NONE THEN SYS.PrintE("No digit")
+    WHEN .SOME(n) THEN SYS.PrintBE(n)
+    WHEN .NONE THEN SYS.PrintE("No digit")
   ESAC
 RETURN
 ENDMODULE

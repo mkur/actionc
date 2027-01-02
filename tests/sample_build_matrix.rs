@@ -575,6 +575,15 @@ fn sample_catalog() -> Vec<SampleSpec> {
             },
         },
         SampleSpec {
+            path: "samples/option-result/score.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "Option propagation and generic callbacks require modern Atari MIR6502.",
+                ),
+            },
+        },
+        SampleSpec {
             path: "samples/option-result/stack.act",
             role: SampleRole::Executable {
                 builds: vec![experimental(Standalone)],

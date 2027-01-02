@@ -362,6 +362,52 @@ the final bytes. Use `CASE` on `CIO.BGet`. Both `DATA(n)` and
 `END_OF_FILE(n)` supply a count of usable bytes. Process those
 `n` bytes before stopping at the end of the file.
 
+## Returning an absent value
+
+A missing digit may be an ordinary answer. If the function also
+returns an option, a single `?` can pass that answer back.
+
+### **Listing 18–5.** Score an optional digit
+
+```action mir6502
+MODULE DIGITS
+USE SYS
+USE Option FROM OPTIONS
+
+Option<CARD> FUNC Points(Option<BYTE> digit)
+  LET n=digit?
+RETURN(.SOME(CARD(n)*100))
+
+PROC Show(Option<BYTE> digit)
+  CASE Points(digit) OF
+    WHEN .SOME(n) THEN SYS.PrintCE(n)
+    WHEN .NONE THEN SYS.PrintE("NO DIGIT")
+  ESAC
+RETURN
+
+PROC Main()
+  Show(.SOME(7))
+  Show(.SOME(0))
+  Show(.NONE)
+RETURN
+ENDMODULE
+```
+
+```output
+700
+0
+NO DIGIT
+```
+
+On the second call, `n` is zero and the multiplication runs. On
+the third, `Points` returns the `NONE` of `Option<CARD>` immediately.
+There is no error to pass to an `ON` handler.
+
+You can define your own option with exactly two alternatives,
+`SOME` with one field and `NONE` with no fields. The input and result
+can hold different types. In a procedure or a function that returns
+another kind of value, use `CASE` to decide what absence means.
+
 ## Syntax and rules
 
 On Atari the MIR6502 backend supports checked results. A checked
@@ -383,6 +429,8 @@ are up to you. Older programs can also use `FAILED` in place of
 | [`ON E(err) CASE err OF … ESAC`](#reading-a-score-with-cio) | Match an error variant. A function must return a value of its declared result type on every path. |
 
 ### Where a failed check goes
+
+For a result carrying an error, use the following rules.
 
 | What the routine declares | What happens on failure |
 | --- | --- |

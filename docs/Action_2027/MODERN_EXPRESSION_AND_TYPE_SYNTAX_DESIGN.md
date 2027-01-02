@@ -1,9 +1,10 @@
 # Type aliases and expression syntax for modern Action!
 
-**Proposed language design.** The leading dot is the agreed spelling for
-contextual members. The examples describe planned syntax. The
-[implementation plan](OPTION_RESULT_SYNTAX_IMPLEMENTATION_ORDER.md)
-tracks delivery and the explicit forms used for comparison.
+**Implemented in modern Action!** The [score example](../../samples/option-result/score.act)
+uses all nine features on Atari MIR6502. See the
+[implementation plan](OPTION_RESULT_SYNTAX_IMPLEMENTATION_ORDER.md) and
+[standalone measurements](OPTION_RESULT_LIBRARY_RESULTS.md#type-aliases-and-expression-syntax)
+for comparisons with the explicit forms.
 
 A programmer should be able to name a type once, use its members where the
 type is known and read a sequence of calls in execution order. Keep early
@@ -12,10 +13,9 @@ compilation so the Atari pays for the same operations as the explicit program.
 
 ## A digit read from CIO
 
-The [existing example](../../samples/option-result/main.act) spells the
-result of a read as `R.Result<O.Option<BYTE>,CIO.ReadError>` in both the
-signature and the return expression. Here is a proposed version that also
-scores the digit. The caller supplies an initialized reader.
+The [file reader](../../samples/option-result/main.act) gives a short
+name to `R.Result<O.Option<BYTE>,CIO.ReadError>`. Here the caller supplies
+an initialized reader and the program also scores the digit.
 
 ```text
 MODULE DIGITS

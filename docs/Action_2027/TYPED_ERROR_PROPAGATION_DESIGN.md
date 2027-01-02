@@ -96,8 +96,14 @@ and EOF immediately after `03`, the result is
 
 ## Which values accept `?`
 
-Use the following convention on ordinary
-[variants](../tutorials/VARIANTS.md). The operand's concrete type must
+Modern Atari MIR6502 supports two conventions on ordinary
+[variants](../tutorials/VARIANTS.md). For an
+[option](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#propagating-absence)
+with exactly `SOME [T value]` and `NONE`, a check yields the value or
+returns the enclosing function's own `NONE`. The function must return
+an option. No handler runs on absence.
+
+For a result, the operand's concrete type must
 have exactly two alternatives. Use `OK` for success and `ERROR` for failure.
 For compatibility, `?` also accepts an existing variant declared with
 `OK` and `FAILED`. Resolve names case-insensitively within each type.
@@ -111,7 +117,7 @@ do not matter. Constructors and `CASE` patterns use the declared spelling.
 
 A value-producing check needs a value context. A check with a nullary
 `OK` stands alone. To disregard a successful value deliberately, use an
-explicit `CASE`. A failure always carries exactly one value. A record or
+explicit `CASE`. A result failure always carries exactly one value. A record or
 variant can group several fields into that value.
 
 This convention gives existing types such as `CIO.Result` and
@@ -402,7 +408,7 @@ flag API available while evaluating the generated code for the loop.
 
 | Rejected source | Diagnostic at the relevant use |
 | --- | --- |
-| `CIO.SkipBytes(@input,extra)?` | Operand is `BYTE`. A check requires an `OK` / `ERROR` variant. |
+| `CIO.SkipBytes(@input,extra)?` | Operand is `BYTE`. A check requires a result or option variant. |
 | `CIO.BGet(channel,dest,n)?` | `CIO.ReadResult` has three alternatives. Match them with `CASE`. |
 | `LET n=CIO.Close(channel)?` | `OK` carries no value. Use a statement. |
 | `CIO.NextByte(@input)?` as a statement | `OK` carries a value. Bind it or match explicitly. |

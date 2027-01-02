@@ -117,6 +117,27 @@ RETURN ENDMODULE";
 }
 
 #[atari_test::case]
+fn aliases_preserve_handler_and_locally_opened_constructor_identity() {
+    check(
+        "MODULE App
+        TYPE Problem=VARIANT [BadInput]
+        TYPE Reason=Problem
+        TYPE Status=VARIANT [OK ERROR [Problem reason]]
+        TYPE Option<T>=VARIANT [NONE SOME [T value]]
+        TYPE Maybe=Option<BYTE>
+        Status FUNC Read() RETURN(.ERROR(.BadInput))
+        PROC Main()
+          USE ALL FROM Maybe
+          ON Reason(why) RETURN
+          LET item=SOME(3)
+          CASE item OF WHEN .SOME(x) THEN Read()? WHEN NONE THEN RETURN ESAC
+        RETURN ENDMODULE",
+        "",
+    )
+    .unwrap();
+}
+
+#[atari_test::case]
 fn expanding_alias_cycles_are_diagnosed_even_when_unused() {
     for decl in [
         "TYPE Loop<T>=Loop<T>",

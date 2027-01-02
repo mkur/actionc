@@ -423,9 +423,17 @@ that type. The programmer chooses names such as `NONE` and `KEY`.
 | `USE ALL FROM T` | Use short constructor names from here to the end of the routine or `BEGIN` block. |
 | [`Digit FUNC Decode(CHAR key)`](#returning-a-variant-from-a-function) | Return a complete variant. A caller can match the result directly with `CASE`. |
 
-**Short names.** Put local declarations before `USE ALL FROM T`. This form
-requires a named, non-generic variant. If a constructor name clashes
-with another visible name, omit the `USE` and keep the prefix, as in `T.KEY`.
+**Leading dots.** When a parameter, assignment, annotated `LET` or
+function result supplies the type, write `.KEY(k)` for `T.KEY(k)`.
+In `WHEN .KEY(k) THEN`, the selector supplies the type and `k` binds
+the key code. The same rule works for enum values and labels such
+as `mode=.Idle` and `WHEN .Idle THEN`. See
+[the nested search](17-generics.md#reading-a-nested-type).
+
+**Short names.** Put local declarations before `USE ALL FROM T`.
+Use a variant name or a [type alias](17-generics.md#giving-a-type-a-shorter-name)
+for a particular variant. If a constructor clashes with another visible
+name, omit the `USE` and keep the prefix, as in `T.KEY`.
 
 **Changing a value.** Assign a complete new variant. You cannot write
 its tag or change one payload field directly. Copies include nested

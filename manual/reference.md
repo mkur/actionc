@@ -131,7 +131,7 @@ types, literal values and layout queries such as `SIZEOF`.
 | `ESAC` | End a `CASE`. | [7](chapters/07-control.md#selecting-with-case) |
 | `EXTERNAL` | Declare a public routine supplied by the runtime. | [20](chapters/20-interfaces.md#reading-a-library-interface) |
 | `FALSE` | Supply zero in an initializer list. | [9](chapters/09-arrays.md#indexing-and-measuring) |
-| `FROM` | Specify which module or type to open in `USE ALL FROM`. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
+| `FROM` | Select a public type with `USE T FROM M` or open names with `USE ALL FROM`. | [19](chapters/19-modules.md#choosing-a-name-for-an-import) |
 | `INLINE` | Request expansion of a routine at its call site. | [8](chapters/08-routines.md#a-note-on-inline) |
 | `LET` | Give a result an immutable local name. | [5](chapters/05-variables.md#three-kinds-of-name) |
 | `LONGCARD` | Unsigned 32-bit integer. | [5](chapters/05-variables.md#integer-types) |
@@ -182,8 +182,8 @@ text you supply. See [Appendix B](#b-operator-precedence) for precedence.
 | `<name` `>name` | Emit the low or high address byte in a machine block. | [27](chapters/27-machine-code.md#reading-a-code-block) |
 | `@` | Take the address of an object or routine. | [10](chapters/10-pointers.md#following-an-address) |
 | `^` | Follow a pointer to its object. | [10](chapters/10-pointers.md#following-an-address) |
-| `?` | Continue on `OK`. On `ERROR`, run a handler or forward the error. | [18](chapters/18-errors.md#checking-a-result) |
-| `.` | Select a field or qualify a name, as in `SYS.Print`. | [4](chapters/04-structure.md#names-and-punctuation) |
+| `?` | Extract a success value, handle or forward an error, or [return absence](chapters/18-errors.md#returning-an-absent-value). | [18](chapters/18-errors.md#checking-a-result) |
+| `.` | Select a field, qualify a name or [use the expected type](chapters/17-generics.md#reading-a-nested-type) in `.SOME(n)`. | [4](chapters/04-structure.md#names-and-punctuation) |
 | `,` | Separate names, arguments, subscripts or labels. | [4](chapters/04-structure.md#names-and-punctuation) |
 | `( )` | Group, call, convert a value or select an array element. | [4](chapters/04-structure.md#names-and-punctuation) |
 | `[ ]` | Enclose fields, initial data or machine bytes. | [4](chapters/04-structure.md#names-and-punctuation) |
@@ -212,6 +212,7 @@ for examples.
 | `AND` or `&` | Keep bits set in both operands |
 | `OR` or `%` | Keep bits set in either operand |
 | `XOR` or `!` | Keep bits set in exactly one operand |
+| `\|>` | [Pass a value as the first argument of a call](chapters/17-generics.md#passing-a-value-to-the-next-call) |
 
 ## C. Sizes, ranges and conversions
 

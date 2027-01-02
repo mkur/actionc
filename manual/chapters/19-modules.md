@@ -124,6 +124,17 @@ would give `Show` two meanings. The compiler rejects that collision.
 > **Try it.** Replace `LIVES.Show(3)` with `SCORE.Show(3)`.
 > The two lines now read SCORE 950 and SCORE 3.
 
+For one public type, write `USE Result FROM RESULTS` in the header.
+You can then use `Result<BYTE,CARD>` in a signature. Other names,
+including `Map`, stay outside the scope of this import.
+
+You can also open a module inside a routine. First put
+`USE RESULTS AS R` in the header. Then put `USE ALL FROM R` after
+the local declarations. You can write `Map` from there to the end of
+the routine or the enclosing `BEGIN` block. In another routine you
+can open `OPTIONS` and use its own `Map`. If you need both in one
+scope, qualify the calls.
+
 ## Finding a module on disk
 
 Now let two games share the printer from Listing 19–1. Put a copy

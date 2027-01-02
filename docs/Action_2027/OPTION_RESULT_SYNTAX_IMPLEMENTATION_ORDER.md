@@ -1,7 +1,9 @@
 # Implementation plan for type aliases and expression syntax
 
-**Planned for modern Action!** Follow the
-[language design](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md).
+**Completed for modern Action!** See the
+[language design](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md) and
+[standalone measurements](OPTION_RESULT_LIBRARY_RESULTS.md#type-aliases-and-expression-syntax).
+The steps below give the acceptance criteria for each slice.
 Use the bundled `OPTIONS` and `RESULTS` modules as examples. Implement each
 feature for user-defined types and routines too. Keep each slice usable
 with the existing explicit spellings and commit it with its focused tests.
@@ -54,7 +56,7 @@ Keep explicit programs as controls throughout the work. Use `@F` and
 `@G` in a chain of `R.AndThen` and `R.Map`. For the score example below
 use fully qualified types, `R.Map(input,@Points)` and an exhaustive `CASE`
 in `Points`. For the [CIO example](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#a-digit-read-from-cio)
-start from the [existing reader](../../samples/option-result/main.act)
+start from the [explicit reader](../../fixtures/runtime/option-result/reader-explicit.act)
 and call `R.Map(ReadDigit(input),@Points)`. Record output and call counts
 before adding shorter spellings.
 
@@ -181,7 +183,8 @@ invalid use of `?`.
 
 ## 10. Qualify the combined syntax
 
-This proposed program exercises all nine features. The two imports from
+The [score example](../../samples/option-result/score.act) exercises all
+nine features. The two imports from
 `RESULTS` deliberately test that the same public type can be reached twice.
 
 ```text
@@ -242,8 +245,8 @@ Select focused compiler and standalone VM cases from the affected targets.
 | Slices | Starting test targets |
 | --- | --- |
 | 0–3 | `option_result`, `local_variant_use`, `generic_routines`, `if_case_expressions` |
-| 4–6 | `embedded_modules`, `generic_types`, `generic_parameters`, `generic_routines` |
-| 7–8 | `variants`, `enum_types`, `case_statements`, `if_case_expressions`, `nested_patterns`, `case_guards`, `variant_case_validation` |
+| 4–6 | `type_aliases`, `embedded_modules`, `generic_types`, `generic_parameters`, `generic_routines` |
+| 7–8 | `type_aliases`, `variants`, `enum_types`, `case_statements`, `if_case_expressions`, `nested_patterns`, `case_guards`, `variant_case_validation` |
 | 9–10 | `typed_error_propagation`, `option_result`, `variant_case_validation`, VM `cio` |
 
 For example, run `python3 tools/test-standalone.py --test option_result`

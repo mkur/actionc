@@ -1,0 +1,32 @@
+MODULE SCORES
+USE RESULTS AS R
+USE Result FROM RESULTS
+USE Option FROM OPTIONS
+USE SYS
+
+TYPE MaybeDigit=Option<BYTE>
+TYPE Checked<T>=Result<T,BYTE>
+
+Option<CARD> FUNC Points(MaybeDigit digit)
+  LET n=digit?
+RETURN(.SOME(CARD(n)*100))
+
+Checked<Option<CARD>> FUNC Score(Checked<MaybeDigit> input)
+  USE ALL FROM R
+RETURN(input |> Map(Points))
+
+PROC Show(Checked<MaybeDigit> item)
+  CASE Score(item) OF
+    WHEN .OK(.SOME(n)) THEN SYS.PrintCE(n)
+    WHEN .OK(.NONE) THEN SYS.PrintE("No digit")
+    WHEN .ERROR(code) THEN SYS.PrintBE(code)
+  ESAC
+RETURN
+
+PROC Main()
+  Show(.OK(.SOME(7)))
+  Show(.OK(.SOME(0)))
+  Show(.OK(.NONE))
+  Show(.ERROR(42))
+RETURN
+ENDMODULE

@@ -135,6 +135,48 @@ as `GAME.OPTIONS`, move its source to `game/options.act` and update its
 imports to `USE GAME.OPTIONS AS O`. An alias alone cannot select a host
 file with the same module name.
 
+## Type aliases and expression syntax
+
+The [score](../../fixtures/runtime/option-result/score-modern.act) and
+[CIO reader](../../fixtures/runtime/option-result/reader-modern.act)
+use transparent aliases, local openings, dotted members, a pipeline and
+a bare callback. Each checks an option with `?`. The corresponding
+[explicit score](../../fixtures/runtime/option-result/score-explicit.act)
+and [explicit reader](../../fixtures/runtime/option-result/reader-explicit.act)
+use qualified names, a call with `@Points` and an exhaustive `CASE`.
+
+Both spellings gave the same sizes and specialization counts with
+compiler `e9229753`. Each driver has one indirect jump and one specialized
+routine body. The score driver uses four generic type instances and the
+reader uses five. Equivalent aliases also shared one `OWN` counter in
+a separate [VM check](../../tools/vm-runtime-tests/tests/option_result.rs).
+
+| Driver | Goal | XEX | Code | Private | Cycles with explicit names and CASE | Cycles with aliases and `?` |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| Score | -O2 | 1355 | 1043 | 51 | 1438 / 1246 / 1106 / 1035 | 1439 / 1247 / 1105 / 1035 |
+| Score | -Os | 1189 | 989 | 51 | 1267 / 1267 / 1063 / 1014 | 1268 / 1268 / 1062 / 1014 |
+| Reader | -O2 | 3135 | 2702 | 105 | 2492 / 2300 / 2153 / 1834 / 1917 | 2493 / 2301 / 2152 / 1834 / 1917 |
+| Reader | -Os | 2919 | 2596 | 105 | 2313 / 2313 / 2105 / 1826 / 1909 | 2314 / 2314 / 2104 / 1826 / 1909 |
+
+Read the cycle columns from left to right. The score inputs are seven,
+zero, absence and error 42. The reader inputs are `7`, `0`, `A`, EOF
+and error 134. Its driver prepares a one-byte buffer or a terminal
+reader state so the timing includes `CIO.NextByte` without device latency.
+Each read runs once. `Points` runs once even on absence and skips
+both read errors.
+
+The option check reverses the conditional branch in `Points`. Taking
+the branch on a present value costs one extra cycle. Falling through on
+absence saves one cycle. Failure paths are unchanged. The counters are
+absent from both timed programs.
+
+Run the paired syntax comparison from the repository root.
+
+```sh
+cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml \
+  --test option_result score_and_reader_syntax -- --nocapture
+```
+
 ## Reproduce
 
 The initial run used the compiler and sample modules at `5e37ca57`

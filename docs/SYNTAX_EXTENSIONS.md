@@ -217,7 +217,8 @@ ResultCode FUNC TryStart(BYTE busy)
 RETURN(ResultCode.OK)
 ```
 
-Members are qualified and case-insensitive. Commas are optional. The first
+Member names are case-insensitive. Write `ResultCode.OK` or, where the
+type is known, `.OK` in a value or `WHEN` label. Commas are optional. The first
 implicit value is zero; each next implicit value is the preceding value plus
 one. Here RETRY is 11. `OK=0 FAILED=11 BUSY=10 RETRY` is an error because RETRY
 duplicates 11; numbering does not skip occupied values. Duplicate names/values
@@ -329,15 +330,27 @@ TYPE Buffer<T>=[T ARRAY values(8)]
 TYPE TreeOf<T>=VARIANT [EMPTY NODE [T value TreeOf<T> POINTER left,right]]
 ```
 
-Use explicit applications such as `Option<BYTE>` and qualified constructors such
-as `Option<BYTE>.SOME(7)`. For a named, non-generic variant, local
-`USE ALL FROM MaybeByte` makes `NONE` and `SOME(n)` available in expressions and
-CASE patterns from that statement to the end of its routine or BEGIN block.
-Nested scopes inherit the opening; conflicting visible names are errors, and
-qualified constructors remain available. Local USE does not open enums or modules
-and does not accept AS or explicit generic arguments. Nullary constructors omit
-parentheses. Each instance is nominal; equal layouts do not make types compatible.
-Recursive data requires
+Write `Option<BYTE>.SOME(7)` or `LET Option<BYTE> digit=.SOME(7)`.
+A leading dot uses the expected type in a return, assignment, annotated
+`LET`, typed argument or `CASE` label. Each nested payload supplies its
+own type. In `WHEN .OK(.NONE) THEN` the inner dot tests a constructor.
+In `WHEN .OK(item) THEN` the name binds the whole payload.
+
+`TYPE MaybeByte=Option<BYTE>` gives the same type another name.
+An alias can also take parameters, as in `TYPE Checked<T>=Result<T,BYTE>`.
+Aliases share the original layout, type identity and specializations.
+A separately declared variant has its own identity.
+
+Local `USE ALL FROM MaybeByte` opens the constructors `NONE` and `SOME`.
+[Local module openings](tutorials/MODULES.md#control-the-imported-names)
+open the public names of an existing module alias. Either opening lasts
+from that statement to the end of its routine or `BEGIN` block. Use a
+named type or alias here. Explicit generic arguments, enum openings
+and local `AS` clauses are invalid. Nullary constructors omit parentheses.
+
+On modern Atari MIR6502 a check on a `SOME` / `NONE` option extracts a
+present value or [returns absence](Action_2027/MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#propagating-absence)
+from an option-returning function. Recursive data requires
 explicit pointers and storage management; there is no hidden allocation or GC.
 Variant tag zero is invalid, and a value read validates active inline variants
 before exposing payloads. Malformed tags invoke Error(105) on Atari, including
@@ -382,6 +395,14 @@ type-only applications keep their target coverage. The
   be specialized. Changing arguments around a recursive cycle is an error.
   The compiler limits active expansion to 64 levels and allows 1,024
   type instances and 1,024 routine instances per compilation.
+
+A routine name in a typed callback slot supplies its address. Generic
+callbacks require explicit specialization. In the [score example](../samples/option-result/score.act),
+`input |> Map(Points)` means `Map(input,@Points)`. The pipeline operator
+has the lowest binary precedence and groups left to right. Each stage
+is a named call, including `F()` when only the input is passed. Evaluate
+the input once before any other arguments. Use `x? |> F()` to check the
+input and `(x |> F())?` to check the result.
 
 See the [standalone measurements](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_RESULTS.md)
 for the costs of shared and distinct specializations.
