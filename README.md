@@ -52,9 +52,9 @@ for sound in Unlimited Bobs for VBXE.
 | Demo | Description | Download |
 |---|---|---|
 | [Mr. Robot](samples/mr-robot/README.md) | A remake of Mr. Robot’s game engine in Action! with all 22 original rooms. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/mr-robot.xex) |
-| [Kefrens Bars](samples/demoscene/kefrens.act) | A raster demo that animates a wave of bars by reusing a single row of pixels. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
+| [Kefrens Bars](samples/demoscene/kefrens.act) | A raster demo in pure Action! that updates a single row of pixels every two scanlines. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/kefrens.xex) |
 | [TOMS Navigator](samples/tn/README.md) | A two-panel file manager for MyDOS with RAM disk support on the 130XE. | [ATR](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.atr) · [XEX](https://github.com/mkur/actionc/releases/download/nightly/toms-navigator.xex) |
-| [Plasma](samples/demoscene/plasma.act) | A GTIA mode 9 demo that combines two sine waves to create a plasma effect. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
+| [Plasma](samples/demoscene/plasma.act) | A GTIA mode 9 plasma demo that uses inline ASM to set the color of each scanline. | [XEX](https://github.com/mkur/actionc/releases/download/nightly/plasma.xex) |
 
 ### VBXE FX 1.2x
 

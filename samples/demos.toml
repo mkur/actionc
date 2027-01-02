@@ -17,7 +17,7 @@ alt = "Platforms and ladders in the first room"
 [[demo]]
 name = "Kefrens Bars"
 source = "demoscene/kefrens.act"
-description = "A raster demo that animates a wave of bars by reusing a single row of pixels."
+description = "A raster demo in pure Action! that updates a single row of pixels every two scanlines."
 screenshot = "kefrens.png"
 alt = "Purple and white bars folding into a wave"
 
@@ -35,7 +35,7 @@ alt = "TOMS Navigator showing the MyDOS boot disk and a RAM disk with 499 free s
 [[demo]]
 name = "Plasma"
 source = "demoscene/plasma.act"
-description = "A GTIA mode 9 demo that combines two sine waves to create a plasma effect."
+description = "A GTIA mode 9 plasma demo that uses inline ASM to set the color of each scanline."
 screenshot = "plasma.png"
 alt = "Interference patterns in rainbow bands"
 
