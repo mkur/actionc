@@ -104,7 +104,9 @@ fn reversed_and_generic_shapes_preserve_exact_error_identity() {
         "OK ERROR",
         "OK ERROR [BYTE x,y]",
         "OK ERROR [BYTE code] FAILED [BYTE e]",
-        "NONE SOME [BYTE value]",
+        "NONE SOME [BYTE value] EXTRA",
+        "NONE [BYTE reason] SOME [BYTE value]",
+        "NONE SOME",
         "OK [BYTE x,y] FAILED [BYTE e]",
         "OK FAILED",
         "OK FAILED [BYTE code] END_OF_FILE",
@@ -223,5 +225,27 @@ fn a_handler_can_leave_its_own_loop_but_cannot_escape_the_routine() {
     rejected(
         "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] R item CONST BYTE n=item? PROC Main() RETURN",
         "evaluated expression",
+    );
+}
+
+#[atari_test::case]
+fn option_checks_return_the_destination_none_without_an_error_payload() {
+    let types = "TYPE Item=VARIANT [none some [BYTE value]] TYPE Score=VARIANT [SOME [CARD points] NONE] TYPE R=VARIANT [OK [BYTE n] ERROR [BYTE reason]]";
+    verified(&format!(
+        "{types} Score FUNC Points(Item input) LET n=input? RETURN(.SOME(CARD(n)*100)) PROC Main() LET v=Points(.NONE) RETURN"
+    ));
+    rejected(
+        &format!("{types} PROC Main() Item input input? RETURN"),
+        "SOME carries a value",
+    );
+    rejected(
+        &format!("{types} R FUNC Test(Item input) LET n=input? RETURN(.OK(n)) PROC Main() RETURN"),
+        "option-returning function",
+    );
+    rejected(
+        &format!(
+            "{types} Score FUNC Test(R input) LET n=input? RETURN(.SOME(n)) PROC Main() RETURN"
+        ),
+        "cannot forward",
     );
 }

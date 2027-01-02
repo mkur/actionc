@@ -389,3 +389,53 @@ RETURN ENDMODULE",
         assert_eq!(execute(&program, 1, 3).0, [6, 210, 3]); // 1234 modulo 256
     }
 }
+
+#[atari_test::case]
+fn option_absence_uses_the_callee_result_tag_and_skips_later_effects() {
+    let source = support::Source::new(
+        "MODULE ABSENCE
+TYPE Input=VARIANT [none some [BYTE value]]
+TYPE Score=VARIANT [SOME [CARD points] NONE]
+BYTE seed=$6FF,reads=$600,effects=$601,kind=$602
+CARD amount=$603
+PROC Done=$7F0()
+Input FUNC Read()
+  reads==+1
+  IF seed=255 THEN RETURN(.NONE) FI
+RETURN(.SOME(seed))
+BYTE FUNC Scale()
+  effects==+1
+RETURN(100)
+Score FUNC Convert()
+RETURN(.SOME(CARD(Read()?)*Scale()))
+PROC Main()
+  reads=0 effects=0 amount=0
+  CASE Convert() OF
+    WHEN .NONE THEN kind=1
+    WHEN .SOME(n) THEN kind=2 amount=n
+  ESAC
+  Done()
+RETURN ENDMODULE",
+    );
+    for goal in GOALS {
+        let program = build(&source.0, goal);
+        assert_eq!(execute(&program, 255, 5).0, [1, 0, 1, 0, 0]);
+        assert_eq!(execute(&program, 0, 5).0, [1, 1, 2, 0, 0]);
+        assert_eq!(execute(&program, 7, 5).0, [1, 1, 2, 188, 2]);
+    }
+    check_invalid_tag(
+        "MODULE BAD
+        TYPE Item=VARIANT [NONE SOME [BYTE n]]
+        Item itemValue
+        BYTE marker=$600
+        Item FUNC Read()
+          LET n=itemValue?
+          marker=99
+        RETURN(.SOME(n))
+        PROC Main()
+          marker=41
+          LET answer=Read()
+          DO OD
+        RETURN ENDMODULE",
+    );
+}

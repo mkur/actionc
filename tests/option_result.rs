@@ -50,7 +50,7 @@ fn option_callbacks_and_checked_operands_are_typed() {
         assert_eq!(checked_bodies(&src.replace('\n', newline)).unwrap(), 1);
     }
     reject(&client("O.Map(key,@Wrong)"), "conflicting evidence");
-    reject(&client("key?"), "? requires exactly");
+    reject(&client("key?"), "option-returning function");
 }
 
 #[atari_test::case]

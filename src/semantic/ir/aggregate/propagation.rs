@@ -1,6 +1,6 @@
 //! The continuation is reached only from the successful alternative.
 use super::*;
-use crate::semantic::{ExpressionSite, propagation::ResultShape};
+use crate::semantic::{ExpressionSite, FieldId, VariantConstructorId, propagation::Destination};
 
 impl IrBuilder<'_> {
     fn snapshot_field(&self, target: SemLValue, source: SemLValue, span: Span) -> SemStmt {
@@ -15,30 +15,30 @@ impl IrBuilder<'_> {
         }
     }
 
-    fn forward_error(
+    fn return_failure(
         &mut self,
         scope: ScopeId,
-        destination: ResultShape,
-        error: SemLValue,
+        destination: VariantConstructorId,
+        payload: Option<(FieldId, SemLValue)>,
         span: Span,
     ) -> Vec<SemStmt> {
-        let variant = &self.model.variants.types[&destination.failed.owner];
+        let variant = &self.model.variants.types[&destination.owner];
         let ty = ValueType::aggregate(variant.identity.clone());
         let tag = variant.tag_field;
         let result = self.private_value_place(scope, ty, span);
-        let field = self.canonical_field_place(&result, destination.error);
-        let mut body = vec![self.snapshot_field(field, error, span)];
-        for range in self.constructor_transfer_gaps(
-            &result,
-            tag,
-            &[destination.error],
-            Construction::Transfer,
-        ) {
+        let mut body = Vec::new();
+        let field = payload.map(|(field, error)| {
+            body.push(self.snapshot_field(self.canonical_field_place(&result, field), error, span));
+            field
+        });
+        for range in
+            self.constructor_transfer_gaps(&result, tag, field.as_slice(), Construction::Transfer)
+        {
             body.extend(self.zero_byte_range(scope, &result, range));
         }
         body.push(SemStmt::Assign {
             target: self.canonical_field_place(&result, tag),
-            value: Self::integer_expr(ScalarType::Byte, u64::from(destination.failed.tag), span),
+            value: Self::integer_expr(ScalarType::Byte, u64::from(destination.tag), span),
             span,
         });
         body.push(SemStmt::Return {
@@ -57,8 +57,7 @@ impl IrBuilder<'_> {
             unreachable!()
         };
         let span = *operator;
-        let facts = self.model.variants.checks[&ExpressionSite::new(scope, check.span)];
-        let shape = facts.source;
+        let shape = self.model.variants.checks[&ExpressionSite::new(scope, check.span)];
         let variant = &self.model.variants.types[&shape.ok.owner];
         let ty = ValueType::aggregate(variant.identity.clone());
         let tag = variant.tag_field;
@@ -75,20 +74,26 @@ impl IrBuilder<'_> {
         // payload must be valid before a binding, return or handler runs.
         let success = shape.value.map(|id| self.canonical_field_place(&place, id));
         let validate_success = self.validate_active_fields(scope, &place, shape.value.as_slice());
-        let error = self.canonical_field_place(&place, shape.error);
-        let mut validate_failure = self.validate_active_fields(scope, &place, &[shape.error]);
-        let failure = match facts.destination {
-            crate::semantic::propagation::Destination::Forward(destination) => {
-                self.forward_error(scope, destination, error, span)
-            }
-            crate::semantic::propagation::Destination::Handler(scope) => {
-                let (binding, body) = &self.handlers[&scope];
-                let mut steps = vec![self.snapshot_field(binding.clone(), error, span)];
-                steps.extend_from_slice(body);
-                steps
-            }
+        let mut failure = Vec::new();
+        let mut read_error = |id| {
+            failure.extend(self.validate_active_fields(scope, &place, &[id]));
+            self.canonical_field_place(&place, id)
         };
-        validate_failure.extend(failure);
+        match shape.destination {
+            Destination::Return {
+                constructor,
+                transfer,
+            } => {
+                let payload = transfer.map(|(src, dst)| (dst, read_error(src)));
+                failure.extend(self.return_failure(scope, constructor, payload, span));
+            }
+            Destination::Handler { scope, error } => {
+                let error = read_error(error);
+                let (binding, body) = &self.handlers[&scope];
+                failure.push(self.snapshot_field(binding.clone(), error, span));
+                failure.extend_from_slice(body);
+            }
+        }
         let arm = |tag: u8, body| SemCaseArm {
             labels: Some(vec![crate::semantic::CaseRange {
                 low: tag.into(),
@@ -104,7 +109,7 @@ impl IrBuilder<'_> {
             selector: Self::value_expr(&self.canonical_field_place(&place, tag)),
             arms: vec![
                 arm(shape.ok.tag, validate_success),
-                arm(shape.failed.tag, validate_failure),
+                arm(shape.failed.tag, failure),
                 SemCaseArm {
                     labels: None,
                     guard: None,

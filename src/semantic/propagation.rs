@@ -11,11 +11,35 @@ pub(super) struct ResultShape {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Check {
-    pub source: ResultShape,
+    pub ok: VariantConstructorId,
+    pub value: Option<FieldId>,
+    pub failed: VariantConstructorId,
     pub destination: Destination,
 }
 
 impl Analyzer {
+    fn option_shape(
+        &self,
+        ty: &ValueType,
+    ) -> Option<(VariantConstructorId, FieldId, VariantConstructorId)> {
+        let v = self.variant_for_type(ty)?;
+        if v.constructors.len() != 2 {
+            return None;
+        }
+        let some = v
+            .constructors
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case("SOME"))?;
+        let none = v
+            .constructors
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case("NONE"))?;
+        let [field] = some.fields.as_slice() else {
+            return None;
+        };
+        none.fields.is_empty().then_some((some.id, *field, none.id))
+    }
+
     fn result_shape(&self, ty: &ValueType) -> Option<ResultShape> {
         let v = self.variant_for_type(ty)?;
         if v.constructors.len() != 2 {
@@ -80,11 +104,43 @@ impl Analyzer {
         if operand.ty.is_error() {
             return self.subject_error(check.span);
         }
+        let result = self
+            .active_routine_symbol
+            .and_then(|id| self.routines_by_symbol.get(&id))
+            .and_then(|signature| signature.return_type.as_ref());
+        if let Some((ok, field, failed)) = self.option_shape(&operand.ty) {
+            if statement {
+                return reject(self, "SOME carries a value. Bind it or use CASE".into());
+            }
+            let Some((_, _, none)) = result.and_then(|ty| self.option_shape(ty)) else {
+                return reject(
+                    self,
+                    "option ? requires an option-returning function. Use CASE".into(),
+                );
+            };
+            self.variants.checks.insert(
+                site,
+                Check {
+                    ok,
+                    value: Some(field),
+                    failed,
+                    destination: Destination::Return {
+                        constructor: none,
+                        transfer: None,
+                    },
+                },
+            );
+            return subject::SemSubject::Expr(subject::SemExpr {
+                ty: self.fields[field.0].ty.clone(),
+                kind: subject::SemExprKind::Check(Box::new(operand)),
+                span: check.span,
+            });
+        }
         let Some(source) = self.result_shape(&operand.ty) else {
             return reject(
                 self,
                 format!(
-                    "? requires exactly two alternatives: OK (zero or one value) and ERROR or FAILED (one error), found {}. Use CASE",
+                    "? requires exactly two alternatives: OK (zero or one value) and ERROR or FAILED (one error), or SOME (one value) and NONE, found {}. Use CASE",
                     ir::type_summary(&operand.ty)
                 ),
             );
@@ -100,10 +156,6 @@ impl Analyzer {
                 .into(),
             );
         }
-        let result = self
-            .active_routine_symbol
-            .and_then(|id| self.routines_by_symbol.get(&id))
-            .and_then(|signature| signature.return_type.as_ref());
         let error = &self.fields[source.error.0].ty;
         let destination = if let Some(flow) = &self.handler_flow
             && let Some(handler) = flow.handlers.iter().find(|h| h.ty == *error)
@@ -121,12 +173,18 @@ impl Analyzer {
                     ));
                 }
             }
-            Destination::Handler(handler.scope)
+            Destination::Handler {
+                scope: handler.scope,
+                error: source.error,
+            }
         } else if let Some(target) = result
             .and_then(|ty| self.result_shape(ty))
             .filter(|target| self.fields[target.error.0].ty == *error)
         {
-            Destination::Forward(target)
+            Destination::Return {
+                constructor: target.failed,
+                transfer: Some((source.error, target.error)),
+            }
         } else {
             return reject(
                 self,
@@ -142,7 +200,9 @@ impl Analyzer {
         self.variants.checks.insert(
             site,
             Check {
-                source,
+                ok: source.ok,
+                value: source.value,
+                failed: source.failed,
                 destination,
             },
         );
@@ -159,8 +219,15 @@ impl Analyzer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Destination {
-    Forward(ResultShape),
-    Handler(ScopeId),
+    /// Only error forwarding transfers a field. Absence returns a tag alone.
+    Return {
+        constructor: VariantConstructorId,
+        transfer: Option<(FieldId, FieldId)>,
+    },
+    Handler {
+        scope: ScopeId,
+        error: FieldId,
+    },
 }
 
 struct Handler {
