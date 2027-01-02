@@ -1,24 +1,28 @@
 # Checked Atari CIO with familiar Action! calls
 
-**Design proposal for Modern Action!** The baseline is `93fb2c9d` on
-`main`, with the bundled `RESULTS` and `OPTIONS` libraries and the
-`OK` / `ERROR` convention. The examples below assume the
-[Option and Result syntax plan](OPTION_RESULT_SYNTAX_IMPLEMENTATION_ORDER.md).
-They describe the proposed interface.
+**Proposed library revision for modern Action!** The compiler at
+`3c1f956d` already implements the [type aliases, dotted members, pipelines
+and option checks](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md) used below.
+The proposed API builds on the [current CIO module](../../embedded/modules/atari/cio.act).
+It requires no compiler changes.
+
+Use a channel for a single character or block. Add a caller-owned reader
+when read-ahead helps. A caller can handle each result with `CASE` on
+either modern Atari backend. On MIR6502 the caller can also use `?`
+and the [generic library operations](OPTION_RESULT_LIBRARY_DESIGN.md#operations).
 
 ## Start with a channel
 
-A programmer who has already opened channel 2 should be able to read a
-big-endian word with two calls to `GetD`. The caller owns the channel.
-The function below borrows it and returns immediately if either read fails.
+The caller opens the channel and remains responsible for closing it.
+`ReadWord` borrows the channel, reads a big-endian word with two calls
+to `CIO.GetD` and returns immediately if either read fails.
 
 ```text
 USE ATARI.CIO
 
 CIO.ReadValue<CARD> FUNC ReadWord(BYTE channel)
-  USE ALL FROM CIO
-  LET high=GetD(channel)?
-  LET low=GetD(channel)?
+  LET high=CIO.GetD(channel)?
+  LET low=CIO.GetD(channel)?
 RETURN(.OK((CARD(high) LSH 8)%low))
 ```
 
@@ -29,85 +33,108 @@ adds `BGet` and `BPut` for blocks. Keep these names and put the channel
 first. A reader object becomes useful when the application wants read-ahead.
 
 Keep [`SYS`](../../embedded/modules/sys.act) and its existing runtime and
-error-vector behavior intact. [`ATARI.CIO`](../../embedded/modules/atari/cio.act)
-returns checked values for local handling. A program can qualify both
-interfaces as `SYS.GetD` and `CIO.GetD`. Open only one set of overlapping
-names in a scope. In particular, keep `RESULTS` qualified as `R` when
-opening `CIO` because both export a type named `Result`.
+error-vector behavior intact. Write `SYS.GetD` for the system routine
+and `CIO.GetD` for the checked call. Keep the `CIO.` qualifier even inside
+a routine. With the default Atari bindings, `USE ALL FROM CIO` collides
+with the resident names `Open` and `Close` even before adding `GetD`.
+Ordinary [import rules](../tutorials/MODULES.md#control-the-imported-names)
+apply. Use `USE RESULTS AS R` when calling `R.Map` alongside `CIO.Result`.
 
 ## Channel operations
 
 | Proposed call | Result | Meaning of success |
 | --- | --- | --- |
-| `Open(channel,path,mode,aux)` | `CIO.Result` | The caller owns the open channel. |
-| `Close(channel)` | `CIO.Result` | The close completed. |
-| `GetD(channel)` | `CIO.ReadValue<CHAR>` | One character, including any of the 256 byte values. |
-| `PutD(channel,ch)` | `CIO.Result` | One character written. |
-| `BGet(channel,dest,size)` | `CIO.BlockResult` | A byte count and an indication of whether CIO reported EOF. |
-| `BPut(channel,src,size)` | `CIO.Result` | The block write completed. |
-| `XIO(channel,command,aux1,aux2,spec)` | `CIO.Result` | The handler completed the special command. |
+| `CIO.Open(channel,path,mode,aux)` | `CIO.Result` | The caller owns the open channel. |
+| `CIO.Close(channel)` | `CIO.Result` | The close completed. |
+| `CIO.GetD(channel)` | `CIO.ReadValue<CHAR>` | One character, including any of the 256 byte values. |
+| `CIO.PutD(channel,ch)` | `CIO.Result` | One character written. |
+| `CIO.BGet(channel,dest,size)` | `CIO.BlockResult` | A byte count and an indication of whether CIO reported EOF. |
+| `CIO.ReadBlock(channel,dest,size)` | `CIO.ReadResult` | Preserve the three-way match for existing callers. |
+| `CIO.BPut(channel,src,size)` | `CIO.Result` | The block write completed. |
+| `CIO.XIO(channel,command,aux1,aux2,spec)` | `CIO.Result` | The handler completed the special command. |
 
-Channels, modes, commands and auxiliary values are `BYTE`. Paths and
-specifications are counted `STRING` values. Block transfers use a
-`BYTE POINTER` and a `CARD` byte count. Preserve `READ_ONLY` and
-`WRITE_ONLY`. Callers supply valid storage for the requested extent.
+Channels, modes, commands and auxiliary values are `BYTE`. Both `GetD`
+and `PutD` use `CHAR`. Paths and specifications are counted `STRING`
+values. Block transfers use a `BYTE POINTER` and a `CARD` byte count.
+Preserve `READ_ONLY` and `WRITE_ONLY`. Callers supply valid storage for
+the requested extent.
 Keep `Note`, `Point` and `Status` for a follow-up covering device position
 and status data. Existing `SYS.Note` and `SYS.Point` remain available.
 
-## Share the type, keep the operations optional
+## Share the types, keep the operations optional
 
-Today `CIO.NextByte(input)?` works, while
-`R.Map(CIO.NextByte(input),@Digit)` fails with `expected an instance of Result`
-even for a matching byte callback. Checked propagation recognizes the
-variant's shape. Generic calls require the defining type's identity.
+Today `CIO.NextByte(input)?` works because [checked propagation](TYPED_ERROR_PROPAGATION_DESIGN.md)
+recognizes the variant's shape. Yet `CIO.NextByte(input) |> R.Map(F)`
+fails with `expected an instance of Result` even for a matching `BYTE`
+callback. The current `CIO.ReadValue<T>` and `R.Result<T,CIO.ReadError>`
+are separate nominal types. Generic calls require the same definition.
 
-Put the single public definition of `Result<T,E>` in `RESULTS.TYPES`.
-In `RESULTS`, import that module as `RT` and expose
-`PUBLIC TYPE Result<T,E>=RT.Result<T,E>` alongside the existing operations.
-Use the same definition in `ATARI.CIO`.
+Give the two success forms one definition each in a type-only module.
+
+```text
+MODULE RESULTS.TYPES
+PUBLIC TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]
+PUBLIC TYPE Status<E>=VARIANT [OK ERROR [E reason]]
+ENDMODULE
+```
+
+In [`RESULTS`](../../embedded/modules/results.act), add
+`USE RESULTS.TYPES AS RT` and replace the old definition with
+`PUBLIC TYPE Result<T,E>=RT.Result<T,E>`. Existing `R.Result` spellings
+and operations stay available. In `ATARI.CIO` use the following declarations.
 
 ```text
 USE RESULTS.TYPES AS RT
 
-PUBLIC TYPE Result=VARIANT [OK ERROR [BYTE status]]
+PUBLIC TYPE Result=RT.Status<BYTE>
 PUBLIC TYPE ReadError=VARIANT [END_OF_FILE DEVICE [BYTE status]]
-PUBLIC TYPE ReadStatus=VARIANT [OK ERROR [ReadError reason]]
+PUBLIC TYPE ReadStatus=RT.Status<ReadError>
 PUBLIC TYPE ReadValue<T>=RT.Result<T,ReadError>
 
-PUBLIC TYPE Block=VARIANT [DATA [CARD count] END_OF_FILE [CARD count]]
+PUBLIC TYPE Block=[CARD count BYTE atEnd]
 PUBLIC TYPE BlockResult=RT.Result<Block,BYTE>
 ```
 
-The aliases share constructor identities, layout and generic specializations
-with `RESULTS.Result`. A named alias introduces no conversion. Keep the two
-variants with payload-free `OK` for operations checked as statements.
-`R.Map` and `R.AndThen` operate on value-bearing results. `AndThen` requires
-the same error type at each step.
+* `Status<E>` has a payload-free `OK`. Check it as a statement, as in
+  `CIO.Close(channel)?`. A status can forward its error to a value-returning
+  function with exactly the same error type.
+* `Result<T,E>` carries a value on success. A check yields that value.
+  `R.Map` changes the success type. `R.AndThen` chains operations with
+  the same error type. The CIO aliases share type identity, layout and
+  specializations with their targets and require no conversion.
+* `CIO.ReadError` distinguishes EOF from a status code. The inner
+  `.DEVICE(status)` carries the original byte, including a failure
+  detected by the channel checks in the library.
 
-This dependency split matters on Atari. The classic backend accepts
-generic types but rejects a module containing generic routines, even when
-the caller never invokes them. A selective import controls visibility.
-The shared module must compile without those routines. Keep the core CIO
-bodies usable with explicit `CASE` in modern classic and MIR6502. Client
-examples using `?` and generic operations target MIR6502.
+Both `RESULTS` and `ATARI.CIO` depend on `RESULTS.TYPES`. Keep that
+module free of routines. A selective import such as `USE Result FROM RESULTS`
+limits visible names, but the classic backend still checks the generic
+routines in the imported module and rejects them. Use explicit `CASE`
+inside the core library to keep both modern Atari backends supported.
 
-The library has no dependency on `OPTIONS`. A client decides when absence
-is meaningful. A matching `OPTIONS.TYPES` split can serve clients needing
-only that type. No compiler rule should recognize any of these module names.
+CIO has no dependency on `OPTIONS`. The client decides when absence is
+meaningful. Defer `OPTIONS.TYPES` until a classic client needs the type
+independently of its operations.
 
 ## End of file depends on the request
 
 | Operation | Device reports EOF | Other failure |
 | --- | --- | --- |
-| `GetD` or buffered `GetD` | `.ERROR(.END_OF_FILE)` | `.ERROR(.DEVICE(status))` |
-| `ReadExact` or `SkipExact` | Same failure if the requested count cannot be satisfied | `.ERROR(.DEVICE(status))` |
-| `BGet` | `.OK(.END_OF_FILE(n))` with `n` usable bytes | `.ERROR(status)` |
+| `GetD` or `NextByte` | `.ERROR(.END_OF_FILE)` once no character or buffered byte remains | `.ERROR(.DEVICE(status))` |
+| `ReadExact` or `SkipExact` | `.ERROR(.END_OF_FILE)` if the request cannot be satisfied | `.ERROR(.DEVICE(status))` |
+| `BGet` | `.OK(part)` with `part.atEnd=1` and `part.count` usable bytes | `.ERROR(status)` |
+| `ReadBlock` | `.END_OF_FILE(n)` with `n` usable bytes | `.ERROR(status)` |
 
-A character request needs one character. A block request can end normally
-with a short block. Preserve the actual count from the IOCB, even when
-it is zero. Only the status identifies EOF. A successful character with
+A character request needs one character. A successful character with
 value `$88` is data. For an exact read, a copied prefix and the advance
 of the input position survive a failure.
+
+A block request may succeed with a short final block. Both ordinary
+and final blocks carry a count, so put the count and EOF flag in one
+record. Set `count` from the actual IOCB transfer length. Set `atEnd`
+to 1 only when CIO reports EOF and to 0 on ordinary success. A zero
+count alone says nothing about EOF. On Atari, the record takes three
+bytes and the complete `BlockResult` takes four.
 
 ### Copy a block without losing its tail
 
@@ -118,32 +145,31 @@ the original block description after the write succeeds.
 ```text
 CIO.BlockResult FUNC CopyBlock(BYTE src,dst BYTE POINTER buffer CARD size)
   LET part=CIO.BGet(src,buffer,size)?
-  LET count=CASE part OF
-    WHEN .DATA(n) THEN n
-    WHEN .END_OF_FILE(n) THEN n
-  ESAC
-  CIO.BPut(dst,buffer,count)?
+  CIO.BPut(dst,buffer,part.count)?
 RETURN(.OK(part))
 ```
 
-For a 261-byte file and 256-byte requests, the existing
+For a 261-byte file and 256-byte requests, the
 [burst transfer test](../../tools/vm-runtime-tests/fixtures/cio-burst.act)
-copies 256 bytes, then five more. The second call must write those five
-bytes before the caller stops. For a zero-byte request on a valid channel,
-`BGet` returns `.OK(.DATA(0))` and `BPut` returns `.OK`. Neither advances
-the stream. On a device error, do not assume the device rolled back a
-partial transfer.
+copies 256 bytes, then five more. Write all five before acting on
+`part.atEnd`. If EOF arrives on a later transfer with zero bytes, the
+same code works because `BPut` accepts a zero count.
+
+After channel validation, a zero-byte `BGet` returns a successful block
+with `count=0` and `atEnd=0`. A zero-byte `BPut` returns `.OK`. Neither
+calls CIOV or advances the stream. On a device error, a partial transfer
+may already have taken place.
 
 ## Read a digit and close the channel
 
-The first character can be a digit, another character, or missing. A
-device failure needs its status. The following proposed replacement for
-the digit sample uses one direct character read and no reader allocation.
+The [current digit sample](../../samples/option-result/main.act) sets up
+a reader for a single byte. This proposed replacement makes one direct
+character request. The key is to save the read result, close the channel,
+then check the saved results in order of priority.
 
 ```text
 MODULE DIGITS
 USE ATARI.CIO
-USE RESULTS AS R
 USE Option FROM OPTIONS
 USE SYS
 
@@ -154,18 +180,17 @@ Option<BYTE> FUNC Digit(CHAR ch)
   IF ch<'0 OR ch>'9 THEN RETURN(.NONE) FI
 RETURN(.SOME(BYTE(ch-'0)))
 
-DigitRead FUNC ReadDigit(BYTE channel)
-  USE ALL FROM CIO
-RETURN(GetD(channel) |> R.Map(Digit))
-
 DigitRead FUNC FirstDigit(STRING path)
   ON BYTE(status) RETURN(.ERROR(.DEVICE(status)))
 
   CIO.Open(DIGIT_CHANNEL,path,CIO.READ_ONLY,0)?
-  LET outcome=ReadDigit(DIGIT_CHANNEL)
+  LET input=CIO.GetD(DIGIT_CHANNEL)
   LET closed=CIO.Close(DIGIT_CHANNEL)
-  IF R.IsOk(outcome) THEN closed? FI
-RETURN(outcome)
+
+  LET ch=input?
+  LET value=Digit(ch)
+  closed?
+RETURN(.OK(value))
 
 PROC Main()
   CASE FirstDigit("D:DIGIT.TXT") OF
@@ -180,21 +205,40 @@ RETURN
 ENDMODULE
 ```
 
-`Map` calls `Digit` once for a character and skips it on failure. The
-input character `0` yields `.OK(.SOME(0))`. A letter yields `.OK(.NONE)`.
+The character `0` yields `.OK(.SOME(0))`. A letter yields `.OK(.NONE)`.
+An empty file yields `.ERROR(.END_OF_FILE)`.
 
-`FirstDigit` owns the channel. A failed open returns without closing.
-After a successful open, save the read result, close exactly once and
-report a close failure only if the read succeeded. The `ON BYTE` handler
-converts open and close statuses to `ReadError`. A check on `ReadDigit`
-before the close would bypass cleanup. There is no implicit resource
-management in [checked propagation](TYPED_ERROR_PROPAGATION_DESIGN.md).
+| Operation | Effect on ownership and error reporting |
+| --- | --- |
+| `Open(...)?` | On failure, the `ON BYTE` handler returns a device error. The caller has no channel to close. |
+| `GetD(...)` then `Close(...)` | Save both results. Every successful open has exactly one close, even on EOF or a device error. |
+| `input?` | Forward the saved read failure, including EOF, even if the close also failed. |
+| `Digit(ch)` then `closed?` | Convert a successful read once. A failed close goes to `ON BYTE`. Otherwise return the converted value. |
+
+The read carries `CIO.ReadError`, so the `BYTE` handler only receives
+open and close failures. Checking the read at the call site would
+return before cleanup. The same ordering works for any resource whose
+release can fail.
+
+### Composing a read on a borrowed channel
+
+For a helper that borrows an open channel, add `USE RESULTS AS R` in
+the module header. The caller remains responsible for closing it.
+
+```text
+DigitRead FUNC ReadDigit(BYTE channel)
+RETURN(CIO.GetD(channel) |> R.Map(Digit))
+```
+
+This means `R.Map(CIO.GetD(channel),@Digit)`. The callback runs once
+on success and skips EOF and device failures. Its input must match
+`CHAR`. A callback for the buffered `CIO.NextByte` takes `BYTE`.
 
 ### Where Option propagation fits
 
-To turn a digit into points, apply `?` inside the function responsible
-for absence. Applying it to an option inside `FirstDigit` would be a
-type error because that function returns a result.
+With the same `R` import, add these functions after `FirstDigit`.
+Apply `?` to an option inside `Points`, which can return its own `.NONE`.
+`FirstDigit` returns a result, so it must preserve absence inside `.OK`.
 
 ```text
 Option<CARD> FUNC Points(Option<BYTE> item)
@@ -210,50 +254,46 @@ For a letter, `Points` returns `.NONE` and `Map` preserves it inside
 
 ## Buffered input
 
-Offer `ATARI.CIO.BUFFER` for repeated small reads such as decoding a
-[Koala picture](../../samples/graphics/koala/koala.act). A reader borrows
-one open channel and caller-owned storage. It never opens or closes the
-channel. Use a separate reader and storage for each concurrent stream.
+Keep the existing `CIO.Reader` interface for repeated small reads such
+as decoding a [Koala picture](../../samples/graphics/koala/koala.act).
+A reader borrows an open channel and caller-owned storage. It never
+opens or closes the channel. Give each stream its own reader and buffer.
 
 ```text
-USE ATARI.CIO.BUFFER AS BUF
-
-BUF.Reader input
+CIO.Reader input
 BYTE ARRAY cache(2048)
 
-BUF.Init(@input,channel,@cache(0),SIZEOF(cache))
-LET first=BUF.GetD(@input)?
-BUF.SkipExact(@input,1)?
-BUF.ReadExact(@input,dest,count)?
+CIO.InitReader(@input,channel,@cache(0),SIZEOF(cache))
+LET first=CIO.NextByte(@input)?
+CIO.SkipExact(@input,1)?
+CIO.ReadExact(@input,dest,count)?
 ```
 
-This fragment assumes an enclosing routine that can forward or handle
-`CIO.ReadError`. `BUF.GetD` returns `CIO.ReadValue<CHAR>`. The exact
-operations return `CIO.ReadStatus`. Keep the existing byte-oriented
-`CIO.NextByte` result as `CIO.ReadValue<BYTE>`. A capacity of zero uses
-the reader's single-byte storage. An exact request for zero bytes succeeds
-without a refill.
+The enclosing routine must handle or forward `CIO.ReadError`.
+`NextByte` returns `CIO.ReadValue<BYTE>`. The exact operations return
+`CIO.ReadStatus`. Keep the flag-returning `ReadByte`, `ReadBytes` and
+`SkipBytes` interfaces. A capacity of zero selects the reader's
+single-byte storage. An exact request for zero bytes succeeds without
+a refill.
 
-Drain the last block before reporting EOF. Once a reader has prefetched
-bytes, a direct `GetD` or `BGet` on its channel would skip those bytes.
-Use one read path for the stream. After reopening or explicitly repositioning
-the channel, reinitialize the reader to discard stale data. Keep allocation
-under caller control.
+When refilling, expose all `part.count` bytes before reporting the EOF
+recorded in `part.atEnd`. Once a reader has prefetched bytes, a direct
+`GetD` or `BGet` on its channel would skip those bytes. Use one read path
+per stream. Reinitialize the reader after reopening or repositioning
+the channel.
 
-Initially let `ATARI.CIO.BUFFER` depend on `ATARI.CIO` and alias its
-`Reader`. Forward to the existing implementation so the old and new names
-share one position and one error state. This keeps module dependencies
-acyclic and lets existing `CIO.InitReader`, flag-returning reads and checked
-exact reads continue to work.
+Defer `ATARI.CIO.BUFFER`. The existing routines already share one
+position and one error state. A separate module would add another set
+of names for the same operations.
 
 ## CIOV boundary
 
 Keep the volatile IOCB table and the call to `$E456` in the
 [driver](../../embedded/modules/atari/cio/driver.act). The channel routines
-validate channel 0 through 7 before preparing its IOCB. Preserve status 134 for an
-invalid channel and 129 for opening a busy one. Use the returned status
-in Y, with bit 7 set for failure, and snapshot any count before the next
-operation. The [Atari Technical Reference Notes](https://www.atarimania.com/documents/atari-800-technical-reference-notes.pdf#page=41)
+check that the channel number is between 0 and 7 before accessing its IOCB.
+Preserve status 134 for an invalid channel and 129 for opening a busy
+one. Test bit 7 of the status returned in Y for failure. Snapshot any
+count before the next operation. The [Atari Technical Reference Notes](https://www.atarimania.com/documents/atari-800-technical-reference-notes.pdf#page=41)
 describe the IOCB fields and actual transfer count.
 
 - **Character transfers.** Use commands `$07` and `$0B` with IOCB length
@@ -279,48 +319,99 @@ Keep these operations in the library. The compiler resolves aliases,
 calls and checks using ordinary language rules. Preserve the existing
 target ABI and conservative treatment of device effects.
 
+## Prototype measurements
+
+These are whole-program measurements from temporary library modules
+on standalone Atari MIR6502 with the compiler at `3c1f956d`. Sizes
+cover the entire XEX file, including the linked runtime. Cycles cover
+the VM run through printing the answer for the character `7` and
+returning to the caller.
+
+| Digit program | XEX bytes at `-O2` | XEX bytes at `-Os` | Cycles at `-O2` |
+| --- | ---: | ---: | ---: |
+| [Current single-byte reader](../../samples/option-result/main.act) | 3,612 | 3,496 | 6,363 |
+| `GetD`, `R.Map(Digit)` and `R.IsOk` before checking the close | 2,621 | 2,539 | 4,672 |
+| Same helper with `LET ch=CIO.GetD(channel)?` and a direct call to `Digit` | 2,462 | 2,377 | 4,484 |
+| [One direct read and two saved results](#read-a-digit-and-close-the-channel) | 2,201 | 2,114 | 4,228 |
+
+The pipeline and the explicit call `R.Map(CIO.GetD(channel),@Digit)`
+produced byte-identical XEX files at both goals. The last row also
+removes the separate read helper and the call to `R.IsOk`.
+
+A separate block-copy driver used both the byte count and EOF flag.
+The record version measured 2,105 bytes at `-O2` and 2,078 at `-Os`.
+Using a nested variant with `DATA(n)` and `END_OF_FILE(n)` measured
+2,172 and 2,140 bytes respectively. Both complete results take four
+bytes of data. The record lets the caller read the count directly.
+
+Repeat these comparisons with the bundled implementation. Use these
+figures to investigate extra calls and copies. Keep acceptance tests
+focused on behavior and report size changes separately.
+
 ## Migration decisions
 
-Introduce the shared type and direct character calls first. Provide the
-buffered interface without removing the current reader entry points.
-Two proposed changes require targeted source migrations. Land each with
-its affected library code, samples, tests and manual changes.
+Two changes require source edits. Ship each with its affected library
+code, samples, fixtures and documentation.
 
-| Existing use on `main` | Proposed migration |
+| Current use | Migration |
 | --- | --- |
-| `CASE CIO.BGet(...) OF` with three `CIO.ReadResult` arms | Change the call to `CIO.ReadBlock(...)` to retain those arms, or adopt `CIO.BlockResult` and match the nested block. |
-| `CIO.ReadError.ERROR(status)` | Rename this inner case to `CIO.ReadError.DEVICE(status)`. The outer result still uses `ERROR`. Update `ATARI.IMAGE`, both reader fixtures, the digit example and Koala together. |
+| `CASE CIO.BGet(...) OF` with three `CIO.ReadResult` arms | Switch to `CIO.ReadBlock(...)` to retain the arms. For checked code, bind `LET part=CIO.BGet(...)?` and use `part.count` and `part.atEnd`. |
+| `CIO.ReadError.ERROR(status)` | Use `CIO.ReadError.DEVICE(status)`. In a nested pattern, write `.ERROR(.DEVICE(status))`. The outer result still uses `ERROR`. |
 
-Keep `CIO.ReadResult` as the original three-way type for `ReadBlock`.
-Implement that adapter by matching one `BGet` result and returning
-`DATA(n)`, `END_OF_FILE(n)` or `ERROR(status)`. Keep `ReadBlock(...)?`
-invalid. Check that `BGet(...)?` now succeeds in a value context with a
-valid `BYTE` failure path. Do not overload `BGet` by expected return type.
+Give `BGet` a single return type. Keep `ReadBlock` as a compatibility
+adapter over one call to `BGet`. On success, return `DATA(part.count)`
+when `part.atEnd=0` and `END_OF_FILE(part.count)` otherwise. Forward
+`ERROR(status)` unchanged. The adapter keeps `CIO.ReadResult` and
+performs no second transfer.
 
-The `DEVICE` rename is a separate readability decision. It avoids nested
-`.ERROR(.ERROR(status))`. It can be deferred without affecting either
-the shared type or the block protocol. A transparent alias cannot provide
-two spellings for a constructor.
+The `DEVICE` rename affects both qualified constructors and nested
+dotted patterns. A transparent type alias cannot add a second spelling
+for a constructor. Update [ATARI.IMAGE](../../embedded/modules/atari/image.act),
+[Koala](../../samples/graphics/koala/koala.act), the reader fixtures,
+the [digit example](../../samples/option-result/main.act) and
+[Chapter 18](../../manual/chapters/18-errors.md) together.
 
-## Acceptance before switching the examples
+### Delivery order
 
-1. Check that `CIO.ReadValue<CHAR>` and `R.Result<CHAR,CIO.ReadError>`
-   select one specialization. Compare the pipeline with a direct checked
-   read and conversion. Reject a callback expecting the wrong nominal type.
+1. Introduce `RESULTS.TYPES` and preserve `RESULTS.Result` through an alias.
+2. Adopt the shared types for `CIO.Result`, `ReadStatus` and `ReadValue<T>`.
+3. Add checked `GetD` and `PutD` with their CIOV driver support.
+4. Introduce the block record, migrate `BGet` and the reader refill path,
+   and retain the three-way `ReadBlock` adapter.
+5. Rename the inner read error constructor to `DEVICE` across consumers.
+6. Add the five-argument checked `XIO` and test it separately.
+7. Publish the channel and reader examples, update the manual and
+   record the final comparisons.
+
+## Acceptance checks
+
+1. Confirm that `CIO.ReadValue<CHAR>` and `R.Result<CHAR,CIO.ReadError>`
+   select one specialization of the same generic routine. Check
+   `R.Map` and `R.AndThen` across the alias boundary. Reject a `BYTE`
+   callback for `GetD` and mismatched error types for `AndThen`.
+   Confirm that `CIO.Close(channel)?` works as a statement and a
+   value-bearing check requires a value context.
 2. Extend the [CIO VM tests](../../tools/vm-runtime-tests/tests/cio.rs).
-   Cover `$00`, `$88`, `$9B` and `$FF` as data, EOF with zero and nonzero
-   counts, closed and invalid channels, a busy open, empty requests,
-   short exact reads and two independent buffers. Check the actual IOCB
-   commands, counts, auxiliary bytes and untouched neighboring channels.
-3. Use a controlled handler for `XIO`. Check zero auxiliaries, empty and
+   Cover `$00`, `$88`, `$9B` and `$FF` as data, closed and invalid channels,
+   a busy open, short exact reads and two independent buffers. Check
+   actual commands, counts, auxiliary bytes and untouched neighboring
+   channels. Verify that empty block requests bypass CIOV.
+3. Exercise EOF with zero and nonzero counts, including the 261-byte
+   copy. Verify that the reader drains the final block. Accept
+   `LET part=CIO.BGet(...)?` with a `BYTE` failure path. Retain the
+   rejection of `ReadBlock(...)?` and flag-returning `SkipBytes(...)?`.
+   A standalone `BGet(...)?` statement must diagnose a discarded
+   success value now that the result has two alternatives.
+4. Use a controlled handler for `XIO`. Check zero auxiliaries, empty and
    maximum-length specifications, preserved caller strings, a rejected
-   ordinary command and a device error. Compare the legacy `SYS` fixtures
+   ordinary command and a device error. Keep the legacy `SYS` fixtures
    unchanged.
-4. Run the digit example for `0`, `7`, a letter, an empty file, failed open,
-   failed read, failed close and both failures together. Verify conversion
-   counts, exactly one close per successful open and the first error.
-5. Exercise explicit `CASE` clients on both Atari backends and runtimes.
-   Check the modern examples on standalone MIR6502 at `-O2` and `-Os`.
-   Compare linked bytes, static storage, device calls and cycles against
-   the current reader and block examples. Verify a direct character-only
-   program pulls in no reader buffer or unused generic operations.
+5. Run the [digit cases](../../tools/vm-runtime-tests/tests/option_result.rs)
+   for `0`, `7`, a letter, an empty file, failed open, failed read, failed
+   close and both failures together. Verify conversion counts, exactly
+   one close per successful open and the first error.
+6. Exercise explicit `CASE` clients on both modern Atari backends and
+   runtimes. Check the modern examples on standalone MIR6502 at `-O2`
+   and `-Os`. Compare linked bytes, static storage, device calls and
+   cycles. Verify that a direct character-only program pulls in no
+   reader buffer or unused generic operations.
