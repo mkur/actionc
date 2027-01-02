@@ -59,6 +59,10 @@ arguments, including `O.Option<CARD>.NONE` and
 `R.Result<CARD,BYTE>.ERROR(8)`. Qualifying the constructors also avoids
 a collision between `ERROR` and the built-in `Error` routine.
 
+The proposed [contextual member syntax](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#contextual-member-syntax)
+uses a leading dot at each level in both `RETURN(.OK(.SOME(7)))` and
+`WHEN .OK(.SOME(n)) THEN`. The qualified forms remain valid.
+
 Choose `Option<T>` when an absent value is an expected answer and no
 explanation is needed. Choose `Result<T,E>` when callers must be able to
 distinguish failure from success and inspect a reason. Keep a domain

@@ -129,6 +129,10 @@ Members are qualified: `RunState.Idle`, not bare `Idle`. They are not inserted
 into the surrounding ordinary symbol namespace. Two enums can both have an
 `Idle` member without a collision.
 
+The proposed [contextual member syntax](MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md#contextual-member-syntax)
+allows `mode=.Idle` and `WHEN .Idle THEN` when the expected type is
+`RunState`. The leading dot keeps lookup within that enum.
+
 The enum type itself occupies the existing ordinary namespace, with existing
 case-insensitive duplicate and shadowing rules. Consequently, `RunState mode`
 is valid, but an enum named `State` and a variable named `state` in the same

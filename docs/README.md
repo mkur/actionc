@@ -573,6 +573,10 @@ crowding the active reference set.
     [CIO and stack examples](../samples/option-result/README.md).
   - [Implementation plan](Action_2027/OPTION_RESULT_LIBRARY_IMPLEMENTATION_PLAN.md)
   - [Standalone measurements](Action_2027/OPTION_RESULT_LIBRARY_RESULTS.md)
+- [Type aliases and expression syntax](Action_2027/MODERN_EXPRESSION_AND_TYPE_SYNTAX_DESIGN.md)
+  - Proposed rules for imports, aliases, contextual members, callbacks,
+    pipelines and propagation of absent values.
+  - [Implementation order](Action_2027/OPTION_RESULT_SYNTAX_IMPLEMENTATION_ORDER.md)
 - [Direct calls for known callbacks](Action_2027/KNOWN_CALLBACK_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
   - [Dispatch and capture audit](Action_2027/KNOWN_CALLBACK_AUDIT.md)
   - [Standalone results](Action_2027/KNOWN_CALLBACK_RESULTS.md)
