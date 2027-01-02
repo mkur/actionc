@@ -113,7 +113,7 @@ impl Analyzer {
         } else {
             let resolution = resolve_semantic_name(&self.symbols, &self.modules, parent, target);
             let variant = match resolution {
-                SemanticNameResolution::Symbol(owner) => self.variants.types.get(&owner).cloned(),
+                SemanticNameResolution::Symbol(owner) => self.variant_owner(owner).and_then(|id| self.variants.types.get(&id)).cloned(),
                 _ => None,
             };
             let Some(variant) = variant else {
@@ -555,6 +555,14 @@ impl Analyzer {
             .get(&ty.as_aggregate_identity()?.symbol?)
     }
 
+    fn variant_owner(&self, id: SymbolId) -> Option<SymbolId> {
+        if self.symbols.symbols[id.0].class != SymbolClass::Type { return None; }
+        if let Some(ty) = self.generics.bindings.get(&id) {
+            return self.variant_for_type(ty)?.identity.symbol;
+        }
+        self.variants.types.contains_key(&id).then_some(id)
+    }
+
     pub(super) fn variant_type_for_expr(
         &mut self,
         scope: ScopeId,
@@ -573,9 +581,7 @@ impl Analyzer {
         else {
             return None;
         };
-        (self.symbols.symbols[id.0].class == SymbolClass::Type
-            && self.variants.types.contains_key(&id))
-        .then_some(id)
+        self.variant_owner(id)
     }
 
     pub(super) fn variant_constructor_head(

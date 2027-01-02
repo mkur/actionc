@@ -1,0 +1,77 @@
+use actionc::{
+    includes::{ModuleLoadOptions, load_compilation_from_provider},
+    semantic::{self, SemanticModel, SemanticOptions},
+    source::{InMemorySourceProvider, SourceOrigin},
+};
+
+fn check(app: &str, library: &str) -> Result<SemanticModel, String> {
+    let root = SourceOrigin::host("project/main.act");
+    let provider = InMemorySourceProvider::default()
+        .with_source(root.clone(), app.as_bytes().to_vec())
+        .with_source(
+            SourceOrigin::host("project/lib.act"),
+            library.as_bytes().to_vec(),
+        );
+    let loaded = load_compilation_from_provider(root, &provider, &ModuleLoadOptions::default())
+        .map_err(|d| format!("{d:?}"))?;
+    let model = semantic::analyze_compilation_with_options(&loaded, SemanticOptions::modern())
+        .map_err(|d| format!("{d:?}"))?;
+    let ir = semantic::ir::lower_compilation(&loaded, &model);
+    let nir = actionc::nir::lower_program(&ir);
+    actionc::nir::verify_program(&nir).unwrap();
+    actionc::nir::optimize_program(&nir).unwrap();
+    Ok(model)
+}
+
+#[atari_test::case]
+fn concrete_aliases_share_identities_across_modules() {
+    let lib = "MODULE Lib
+PUBLIC TYPE Maybe=Option<Id>
+PUBLIC TYPE Id=BYTE
+PUBLIC TYPE Option<T>=VARIANT [NONE SOME [T value]]
+PUBLIC TYPE Mask=BYTE POINTER
+PUBLIC TYPE RunState=ENUM [Idle Running]
+ENDMODULE";
+    let app = "MODULE App USE Lib AS L USE Maybe FROM Lib
+TYPE Key=Maybe
+TYPE Mode=L.RunState
+Mode state
+BYTE answer
+L.Mask addr
+Key FUNC Make(L.Id n) RETURN(Key.SOME(n))
+PROC Main()
+  TYPE Local=Key
+  state=Mode.Idle
+  addr=@answer
+  LET L.Option<BYTE> k=Make(7)
+  CASE k OF
+    WHEN Local.SOME(n) THEN addr^=n
+    WHEN L.Maybe.NONE THEN answer=0
+  ESAC
+RETURN ENDMODULE";
+    assert_eq!(check(app, lib).unwrap().generics.instances.len(), 1);
+    let private = lib.replace("PUBLIC TYPE Maybe", "TYPE Maybe");
+    assert!(check(app, &private).unwrap_err().contains("no public type"));
+}
+
+#[atari_test::case]
+fn alias_cycles_and_distinct_nominal_types_fail() {
+    for (body, needle) in [
+        (
+            "TYPE Left=Right TYPE Right=Left PROC Main() RETURN",
+            "cyclic type alias",
+        ),
+        (
+            "TYPE X=BYTE POINTER TYPE Y=X POINTER PROC Main() RETURN",
+            "cannot itself be a pointer",
+        ),
+        ("TYPE X=Missing PROC Main() RETURN", "unknown type"),
+        (
+            "TYPE A=[BYTE n] TYPE B=[BYTE n] TYPE Other=B A first Other second PROC Main() first=second RETURN",
+            "assign",
+        ),
+    ] {
+        let errors = check(&format!("MODULE App {body} ENDMODULE"), "").unwrap_err();
+        assert!(errors.contains(needle), "{errors}");
+    }
+}

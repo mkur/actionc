@@ -330,6 +330,7 @@ pub struct GenericArgument {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeDefinition {
+    Alias(TypeRef),
     Record(Vec<VarDecl>),
     Union(Vec<VarDecl>),
     Enum(Vec<EnumMember>),

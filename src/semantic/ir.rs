@@ -3060,7 +3060,7 @@ impl<'a> IrBuilder<'a> {
     }
 
     fn lower_type_decl(&mut self, scope: ScopeId, decl: &TypeDecl) -> Vec<SemDeclaration> {
-        if !decl.parameters.is_empty() { return Vec::new(); }
+        if !decl.parameters.is_empty() || matches!(decl.definition, TypeDefinition::Alias(_)) { return Vec::new(); }
         if let TypeDefinition::Variant(_) = &decl.definition {
             let symbol = self.symbol_ref(scope, &decl.name, decl.span).expect("validated variant symbol");
             let layout = self.model.layout.record_for_owner(symbol.id).expect("complete variant layout");

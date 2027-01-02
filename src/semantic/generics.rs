@@ -247,6 +247,10 @@ impl Analyzer {
                 ));
             }
         }
+        if matches!(declaration.definition, TypeDefinition::Alias(_)) {
+            self.diagnostics.push(Diagnostic::new(declaration.span, "generic type aliases are not enabled"));
+            return;
+        }
         if matches!(declaration.definition, TypeDefinition::Enum(_)) {
             self.diagnostics.push(Diagnostic::new(
                 declaration.span,
@@ -286,7 +290,7 @@ impl Analyzer {
             TypeDefinition::Variant(alternatives) => {
                 alternatives.iter().flat_map(|a| &a.fields).collect()
             }
-            TypeDefinition::Enum(_) => Vec::new(),
+            TypeDefinition::Alias(_) | TypeDefinition::Enum(_) => Vec::new(),
         };
         for field in fields {
             self.validate_template_type(template.scope, &parameters, &field.ty, field.span);

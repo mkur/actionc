@@ -95,6 +95,7 @@ impl Materializer<'_> {
                     TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                         for field in &mut alternative.fields { self.var_declaration(scope, field); }
                     },
+                    TypeDefinition::Alias(_) => {},
                     TypeDefinition::Enum(members) => for member in members {
                         if let Some(value) = &mut member.value { self.expr(scope, value); }
                     },

@@ -473,7 +473,7 @@ fn unprojected_type_span(program: &Program) -> Option<Span> {
     fn declaration(decl: &Decl) -> Option<Span> {
         match decl {
             Decl::Type(decl) => match &decl.definition {
-                TypeDefinition::Enum(_) | TypeDefinition::Variant(_) | TypeDefinition::Union(_) => Some(decl.span),
+                TypeDefinition::Alias(_) | TypeDefinition::Enum(_) | TypeDefinition::Variant(_) | TypeDefinition::Union(_) => Some(decl.span),
                 TypeDefinition::Record(fields) => fields.iter().find_map(variable),
             },
             Decl::Record(decl) => decl.fields.iter().find_map(variable),

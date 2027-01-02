@@ -21,6 +21,7 @@ struct LayoutDeclaration {
 
 #[derive(Clone)]
 enum LayoutDeclarationKind {
+    Alias { target: TypeRef, span: Span },
     // Grouped entries share one declaration. Resolving a node only borrows
     // its source, even if a nested layout query re-enters this resolver.
     InferredArray { declaration: Rc<VarDecl>, entry: usize },
@@ -67,6 +68,9 @@ impl Analyzer {
             let (name, class, span, kind) = match declaration {
                 Decl::Type(decl) => {
                     let kind = match &decl.definition {
+                        TypeDefinition::Alias(target) => LayoutDeclarationKind::Alias {
+                            target: target.clone(), span: decl.span,
+                        },
                         TypeDefinition::Record(fields) => LayoutDeclarationKind::Record {
                             name: decl.name.clone(), fields: fields.clone(),
                         },
@@ -126,6 +130,13 @@ impl Analyzer {
                     Item::Declaration(Decl::Type(decl)) => {
                         if !decl.parameters.is_empty() {
                             self.register_generic_definition(scope, decl);
+                            continue;
+                        }
+                        if let TypeDefinition::Alias(target) = &decl.definition {
+                            if let Some(id) = self.register_named_layout_declaration(scope, &decl.name,
+                                LayoutDeclarationKind::Alias { target: target.clone(), span: decl.span }) {
+                                records.push(id);
+                            }
                             continue;
                         }
                         if let TypeDefinition::Variant(alternatives) = &decl.definition {
@@ -273,7 +284,7 @@ impl Analyzer {
             TypeDefinition::Record(fields) => LayoutDeclarationKind::Record { name: name.into(), fields: fields.clone() },
             TypeDefinition::Union(fields) => LayoutDeclarationKind::Union { fields: fields.clone(), span },
             TypeDefinition::Variant(alternatives) => LayoutDeclarationKind::Variant { alternatives: alternatives.clone(), span },
-            TypeDefinition::Enum(_) => return,
+            TypeDefinition::Alias(_) | TypeDefinition::Enum(_) => return,
         };
         self.register_named_layout_declaration(scope, name, kind);
     }
@@ -311,9 +322,9 @@ impl Analyzer {
         self.resolve_named_layout_declaration(id, span)
     }
 
-    pub(super) fn ensure_named_enum_type(&mut self, id: SymbolId, span: Span) -> bool {
+    pub(super) fn ensure_named_type_identity(&mut self, id: SymbolId, span: Span) -> bool {
         if self.named_layout_declarations.nodes.get(&id)
-            .is_some_and(|node| matches!(node.kind, LayoutDeclarationKind::Enum { .. }))
+            .is_some_and(|node| matches!(node.kind, LayoutDeclarationKind::Enum { .. } | LayoutDeclarationKind::Alias { .. }))
         {
             self.resolve_named_layout_declaration(id, span)
         } else { true }
@@ -356,7 +367,9 @@ impl Analyzer {
                 let category = if active[start..].iter().any(|id| matches!(
                     self.named_layout_declarations.nodes[id].kind,
                     LayoutDeclarationKind::InferredArray { .. }
-                )) { "array length" } else { "constant/record layout" };
+                )) { "array length" } else if active[start..].iter().any(|id| matches!(
+                    self.named_layout_declarations.nodes[id].kind, LayoutDeclarationKind::Alias { .. }
+                )) { "type alias" } else { "constant/record layout" };
                 let chain = active[start..]
                     .iter()
                     .chain(std::iter::once(&id))
@@ -386,6 +399,20 @@ impl Analyzer {
         let in_query = std::mem::take(&mut self.in_layout_query);
         let in_generator = std::mem::take(&mut self.in_generator_expression);
         match kind {
+            LayoutDeclarationKind::Alias { target, span } => {
+                if !self.options.algebraic_types.aggregate_values {
+                    self.diagnostics.push(Diagnostic::new(span, "type aliases require the modern profile"));
+                } else if is_string_type_ref(&target) {
+                    self.diagnostics.push(Diagnostic::new(span, "STRING storage cannot be a type alias"));
+                } else {
+                    self.validate_type_ref(scope, &target, span);
+                    let value = self.value_type_from_type_ref(scope, &target);
+                    if !value.is_error() && self.diagnostics.len() == diagnostic_count {
+                        self.symbols.symbols[id.0].ty = Some(value.clone());
+                        self.generics.bindings.insert(id, value);
+                    }
+                }
+            }
             LayoutDeclarationKind::Generator(generator) => self.bind_generator(scope, &generator),
             LayoutDeclarationKind::InferredArray { declaration, entry } => {
                 let ty = self.value_type_from_type_ref(scope, &declaration.ty);

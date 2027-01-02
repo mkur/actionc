@@ -781,6 +781,7 @@ fn rewrite_decl_names(decl: &mut Decl, replacements: &BTreeMap<String, String>) 
                 TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                     for field in &mut alternative.fields { rewrite_var_names(field, replacements); }
                 },
+                TypeDefinition::Alias(_) => {},
                 TypeDefinition::Enum(members) => for member in members {
                     if let Some(value) = &mut member.value { rewrite_expr_names(value, replacements); }
                 },
@@ -1005,6 +1006,7 @@ fn collect_decl_names(decl: &Decl, candidates: &BTreeSet<String>, output: &mut B
                 TypeDefinition::Variant(alternatives) => for alternative in alternatives {
                     for field in &alternative.fields { collect_var_names(field, candidates, output); }
                 },
+                TypeDefinition::Alias(_) => {},
                 TypeDefinition::Enum(members) => for member in members {
                     if let Some(value) = &member.value { collect_expr_names(value, candidates, output); }
                 },

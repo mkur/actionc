@@ -4555,6 +4555,10 @@ impl Analyzer {
             Decl::Var(var) => self.analyze_var_decl(scope, var, is_param),
             Decl::Const(constants) => self.analyze_const_decl(scope, constants),
             Decl::Type(type_decl) => {
+                if matches!(type_decl.definition, TypeDefinition::Alias(_)) {
+                    self.diagnostics.push(Diagnostic::new(type_decl.span, "type aliases require the modern profile"));
+                    return;
+                }
                 if let TypeDefinition::Union(fields) = &type_decl.definition {
                     if let Some(owner) = self.declare(scope, type_decl.name.clone(), SymbolClass::Type, None, type_decl.span) {
                         self.define_union(scope, owner, fields, type_decl.span);
@@ -4873,7 +4877,7 @@ impl Analyzer {
             self.prepare_type_applications(scope, &field.ty, field.span);
             if let TypeBase::Named(name) = &field.ty.base
                 && let SemanticNameResolution::Symbol(id) = resolve_semantic_name(&self.symbols, &self.modules, scope, name)
-                && !self.ensure_named_enum_type(id, field.span)
+                && !self.ensure_named_type_identity(id, field.span)
             { continue; }
             let ty = self.value_type_from_type_ref(scope, &field.ty);
             if !ty.pointer && !self.ensure_named_record_layout(&ty, field.span) {
@@ -5839,13 +5843,13 @@ impl Analyzer {
                     self.diagnostics.push(Diagnostic::new(span, format!("generic TYPE `{name}` requires explicit type arguments")));
                     return;
                 }
+                self.ensure_named_type_identity(symbol_id, span);
                 if let Some(bound) = self.generics.bindings.get(&symbol_id) {
                     if ty.pointer && bound.pointer {
                         self.diagnostics.push(Diagnostic::new(span, "a POINTER-qualified type parameter cannot itself be a pointer"));
                     }
                     return;
                 }
-                self.ensure_named_enum_type(symbol_id, span);
                 let symbol = &self.symbols.symbols[symbol_id.0];
                 if !matches!(
                     symbol.class,

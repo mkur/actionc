@@ -727,6 +727,16 @@ impl<'a> Parser<'a> {
         let is_enum = self.is_contextual_at(self.pos, "ENUM");
         let is_variant = self.is_contextual_at(self.pos, "VARIANT");
         let is_union = self.is_contextual_at(self.pos, "UNION");
+        if !is_enum && !is_variant && !is_union && !self.check(TokenKind::LBracket) {
+            let target = self.parse_result_type_ref().unwrap_or(TypeRef {
+                base: TypeBase::Fund(FundType::Byte), pointer: false,
+            });
+            return TypeDecl {
+                visibility: Visibility::Private, name, parameters,
+                definition: TypeDefinition::Alias(target),
+                span: Span::new(start, self.previous_end()),
+            };
+        }
         if is_union { self.bump(); }
         if is_variant { self.bump(); }
         if is_enum {
