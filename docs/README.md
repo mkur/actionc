@@ -509,8 +509,9 @@ crowding the active reference set.
   - [CIO implementation plan](Action_2027/ATARI_CIO_LIBRARY_IMPLEMENTATION_PLAN.md)
   - [Standalone CIO results](Action_2027/ATARI_CIO_LIBRARY_RESULTS.md)
   - [Buffered input with ATARI.CIO.BUFFER](Action_2027/ATARI_CIO_BUFFER_DESIGN.md)
-    proposes a separate reader with checked byte, block and skip operations.
+    covers checked byte, block and skip operations.
     - [Buffer and Koala implementation plan](Action_2027/ATARI_CIO_BUFFER_IMPLEMENTATION_PLAN.md)
+    - [Standalone buffer and Koala results](Action_2027/ATARI_CIO_BUFFER_RESULTS.md)
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
   unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,

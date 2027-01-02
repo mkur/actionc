@@ -1,6 +1,7 @@
 # Implementing ATARI.CIO.BUFFER and the Koala viewer
 
-**Proposed.** Follow the [buffer design](ATARI_CIO_BUFFER_DESIGN.md).
+**Implemented.** See the [buffer design](ATARI_CIO_BUFFER_DESIGN.md) and
+[standalone measurements](ATARI_CIO_BUFFER_RESULTS.md).
 Ship one Koala viewer and one checked reader interface. Keep the buffer
 library usable with explicit `CASE` on both modern Atari backends. The
 Koala sample uses `?` and `ON` and requires MIR6502. Leave the compiler, CIOV

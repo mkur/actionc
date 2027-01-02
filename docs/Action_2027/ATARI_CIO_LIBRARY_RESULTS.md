@@ -7,6 +7,9 @@ Programs that already use block reads show smaller changes in both directions.
 
 [Library design](ATARI_CIO_LIBRARY_DESIGN.md) · [Implementation plan](ATARI_CIO_LIBRARY_IMPLEMENTATION_PLAN.md)
 
+These figures predate the [separate buffer module and single Koala viewer](ATARI_CIO_BUFFER_RESULTS.md).
+Use the revisions below to reproduce the original comparisons.
+
 ## Matched programs
 
 * **Original** uses `b2f20a1d`, before the library changes.

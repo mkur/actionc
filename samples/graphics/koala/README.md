@@ -130,6 +130,11 @@ after `03`, the result is `READ_FAILED(CIO.IOError.END_OF_FILE)`. The
 picture loader translates these into `INVALID_RUN` and `TRUNCATED`,
 respectively. A device failure keeps its CIO status in `IO_ERROR(status)`.
 
+Keeping `READ_FAILED` in `Run` lets `Decode` distinguish malformed data
+from a failed transfer with one match. A [comparison on the island
+picture](../../../docs/Action_2027/ATARI_CIO_BUFFER_RESULTS.md) also
+found it smaller and faster than wrapping each run in a second result.
+
 The `Bitmap` union gives two views of the same screen memory. Horizontal
 runs use `linear(offset)` for block copies and fills. Vertical runs use
 `pixels(row,column)`. `DrawVertical` visits the even rows of a column, then

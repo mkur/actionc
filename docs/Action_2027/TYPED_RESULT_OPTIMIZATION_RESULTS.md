@@ -6,9 +6,10 @@ byte reads use the buffer directly. Both refills still execute. At
 `-Os` the compiler keeps the calls and saves 68 bytes and 12,600 cycles
 by dispatching on the outer tag once.
 
-These results apply to the generated comparison readers. The shipped
-[viewer](../../samples/graphics/koala/viewer.act), [reader](../../samples/graphics/koala/koala.act),
-CIO interfaces and public ABI are unchanged.
+These results apply to the generated comparison readers. The
+[viewer](../../samples/graphics/koala/viewer.act) and
+[decoder](../../samples/graphics/koala/koala.act) have since migrated to
+[direct checked reads](ATARI_CIO_BUFFER_RESULTS.md).
 
 ## Separating the changes
 

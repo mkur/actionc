@@ -170,7 +170,9 @@ the branch on a present value costs one extra cycle. Falling through on
 absence saves one cycle. Failure paths are unchanged. The counters are
 absent from both timed programs.
 
-Run the paired syntax comparison from the repository root.
+Run the paired syntax comparison from the repository root at `e9229753`
+to reproduce these figures. The current reader fixtures exercise a real
+refill through a controlled CIO device, so their timings include that work.
 
 ```sh
 cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml \

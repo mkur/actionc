@@ -1,14 +1,10 @@
 # Buffered input with ATARI.CIO.BUFFER
 
-**Proposed library change.** Move the reader out of
-[ATARI.CIO](ATARI_CIO_LIBRARY_DESIGN.md)
-and give it one checked interface. Keep the familiar names `ReadByte`,
-`ReadBytes` and `SkipBytes`. A successful call always completes the request.
-The [shipped library](../../embedded/modules/atari/cio.act) still exposes
-both the flag and checked interfaces.
-
-The [implementation plan](ATARI_CIO_BUFFER_IMPLEMENTATION_PLAN.md)
-separates the Koala migration from the change to the reader itself.
+**Implemented.** [ATARI.CIO.BUFFER](../../embedded/modules/atari/cio/buffer.act)
+provides checked `ReadByte`, `ReadBytes` and `SkipBytes` operations on a
+borrowed channel. A successful call always completes the request.
+See the [source migration](#source-migration), [implementation plan](ATARI_CIO_BUFFER_IMPLEMENTATION_PLAN.md)
+and [standalone results](ATARI_CIO_BUFFER_RESULTS.md).
 
 ## Where buffering belongs
 
@@ -18,7 +14,7 @@ copier can use `BGet` to process whatever the device returned, including
 a short final block. A decoder asking for a two-byte field needs both bytes.
 It should be able to read them across two blocks in one call.
 
-Put that policy in `embedded/modules/atari/cio/buffer.act`. The new module
+The [buffer module](../../embedded/modules/atari/cio/buffer.act)
 imports `ATARI.CIO` for `BGet` and the result types, and `SYS` for
 `MoveBlock`. The channel module has no dependency on the reader. A program
 that only calls `GetD` needs no reader code, storage or initialization.
@@ -113,8 +109,7 @@ checks the returned result. The sample uses modern Atari MIR6502.
 Consume buffered bytes first. Only the private `Refill` routine calls
 `CIO.BGet`, always with a positive capacity. Copy contiguous spans with
 `SYS.MoveBlock`. Skipping advances the same cursor and refills as needed.
-Each public function constructs its result directly. Remove the flag
-interface and the extra calls through `NextByte`, `ReadExact` and `SkipExact`.
+Each public function constructs its result directly.
 
 | Condition | Reader behavior |
 | --- | --- |
@@ -134,34 +129,32 @@ caller needs a partial count.
 
 ## Source migration
 
-This is a breaking change. Move the bundled callers with the reader.
-Do not re-export the old names from `ATARI.CIO` or add a second error type.
+Add `USE ATARI.CIO.BUFFER AS Buf` to modules that read through a buffer.
+Keep `USE ATARI.CIO` for channel operations and the shared error type.
+`ATARI.CIO` no longer exports a reader or flag-returning operations.
 
-| Currently shipped | Proposed |
+| Previous interface | Current interface |
 | --- | --- |
 | `CIO.Reader`, `CIO.InitReader(...)` | `Buf.Reader`, `Buf.InitReader(...)` |
 | `b=CIO.NextByte(p)?` or a flag check on `CIO.ReadByte(p,@b)` | `b=Buf.ReadByte(p)?` |
 | `CIO.ReadExact(p,d,n)?` or a flag check on `CIO.ReadBytes(p,d,n)` | `Buf.ReadBytes(p,d,n)?` |
 | `CIO.SkipExact(p,n)?` or a flag check on `CIO.SkipBytes(p,n)` | `Buf.SkipBytes(p,n)?` |
 
-Keep the buffer library usable with explicit `CASE` on both modern Atari
-backends. The `?` and `ON` examples require MIR6502.
-Migrate the [explicit](../../fixtures/runtime/option-result/reader-explicit.act)
-and [modern](../../fixtures/runtime/option-result/reader-modern.act)
-examples together. They currently seed reader fields directly. Keep their
-input, EOF and device-error cases independent of the new record layout.
-Update the [Koala guide](../../samples/graphics/koala/README.md),
+Explicit `CASE` works on both modern Atari backends. The `?` and `ON`
+examples require MIR6502. The [explicit](../../fixtures/runtime/option-result/reader-explicit.act)
+and [modern](../../fixtures/runtime/option-result/reader-modern.act) examples use
+the public interface. The [Koala guide](../../samples/graphics/koala/README.md),
 [variant tutorial](../tutorials/VARIANTS.md) and
-[manual](../../manual/chapters/18-errors.md) when the module ships.
+[manual](../../manual/chapters/18-errors.md) show how to handle failures.
 
 ### One Koala decoder
 
-Keep the [KOALA decoder](../../samples/graphics/koala/koala.act) and use
-the current high-level viewer as `samples/graphics/koala/viewer.act`.
-This preserves the [documented disk build](../../samples/graphics/koala/README.md#run-from-disk).
-Retire the low-level viewer and the bundled `ATARI.IMAGE` module. Its only
-in-tree caller is that viewer. Both decoders already handle raw pictures
+The [viewer](../../samples/graphics/koala/viewer.act) uses the
+[KOALA decoder](../../samples/graphics/koala/koala.act) for raw pictures
 and horizontal and vertical runs, including runs that cross columns.
+The [disk build](../../samples/graphics/koala/README.md#run-from-disk)
+still uses `viewer.act`. The separate `high-level.act` entry point has
+been retired.
 
 Removing `ATARI.IMAGE` breaks external imports. To migrate, put `koala.act`
 beside the program or on its module search path, change `USE ATARI.IMAGE`
@@ -175,16 +168,20 @@ truncated input. Keep channel ownership in `LoadPIC`. Close once after a
 successful open, preserve the first failure and install the palette only
 after decoding and closing both succeed.
 
-## Cost and verification
+`ReadRun` translates a checked failure into `READ_FAILED(e)`.
+`Decode` passes the cause to `ReadFailure`. The [matched comparison](ATARI_CIO_BUFFER_RESULTS.md#matched-viewers)
+shows why the decoder keeps this case in `Run`.
+
+## Prototype measurements
 
 A temporary embedded module built from `02fc0fe9` used the existing refill
 and span loops, returned typed results directly and checked for stalled
 refills. The comparison used the program above and the same program with
-the current checked names. Sizes cover the complete standalone XEX.
+the checked names from that revision. Sizes cover the complete standalone XEX.
 Cycles cover the VM call through printing 300 and returning, with the
 five-byte input above and no physical disk latency.
 
-| MIR6502 | Current XEX bytes | Proposed XEX bytes | Current cycles | Proposed cycles |
+| MIR6502 | Earlier XEX bytes | Prototype XEX bytes | Earlier cycles | Prototype cycles |
 | --- | ---: | ---: | ---: | ---: |
 | `-O2` | 4,080 | 4,023 | 7,366 | 7,056 |
 | `-Os` | 4,052 | 3,937 | 7,861 | 7,483 |
@@ -196,27 +193,10 @@ for a 64-byte request. The prototype returned `.ERROR(.DEVICE_ERROR)` and
 closed once. A separate caller using explicit `CASE` passed all eleven cases
 on the standalone classic backend in modern mode.
 
-These numbers compare two checked interfaces. The [previous Koala
-comparison](ATARI_CIO_LIBRARY_RESULTS.md#matched-koala-readers) also changed
-how the decoder read run lengths. Use the current high-level viewer as
-the baseline for the migrated Koala sample.
-
-Verify the split with the [CIO tests](../../tools/vm-runtime-tests/tests/cio.rs)
-and [picture tests](../../tools/vm-runtime-tests/tests/koala.rs).
-
-- Check explicit matches and checked calls against the same bytes,
-  untouched destination suffixes, channel isolation and refill counts.
-  Include zero capacity, zero counts, exact boundaries, final partial
-  blocks, stalled devices and saved errors after reader reuse.
-- Replace the old negative test for `CIO.SkipBytes(...)?`. A checked
-  `Buf.SkipBytes` is a valid statement. A checked `Buf.ReadByte` must
-  supply a value. Keep a plain `BYTE` rejection case for the language rule.
-- Compare the Koala viewer before and after migration at `-O2` and `-Os`
-  on standalone MIR6502. Keep the 2 KiB buffer and the single two-byte
-  read for extended lengths. Check the expected pixels and palette for
-  all three layouts, runs split across refills, device requests and
-  failures during both reading and closing. Record linked bytes, storage
-  and cycles. Verify that direct channel clients link no buffer routines.
+The [final measurements](ATARI_CIO_BUFFER_RESULTS.md) cover the shipped
+score example and viewer. The [previous Koala comparison](ATARI_CIO_LIBRARY_RESULTS.md#matched-koala-readers)
+also changed how the decoder read run lengths. The new comparison keeps
+the 2 KiB buffer and the single two-byte length read unchanged.
 
 Buffered output, line input, typed number readers and a portable stream
 interface are separate proposals. This split requires no compiler changes.
